@@ -234,19 +234,6 @@ jobs:
       - name: Check that every security matrix cell is tested or exempted
         run: npm --prefix app-generator run check:security-matrix
       - name: Check hand-written code writes through the checked entry points
-        run: |
-          set -o pipefail
-          out=$(npm --prefix app-generator run --silent check:handwritten-routes 2>&1) || true
-          echo "$out"
-          found=$(echo "$out" | grep -oE '^[^ :]+\.tsx?:' | tr -d ':' | sort -u)
-          unexpected=$(comm -23 <(echo "$found") <(echo "$known" | sed 's/^ *//' | sort -u) | sed '/^$/d')
-          if [ -n "$unexpected" ]; then
-            echo "::error::Direct Prisma writes outside the checked entry points: $unexpected"
-            exit 1
-          fi
-          if echo "$out" | grep -qE '[1-9][0-9]* stale entr'; then
-            echo "::error::check:handwritten-routes reports stale allowlist entries"
-            exit 1
-          fi
+        run: npm --prefix app-generator run check:handwritten-routes
       - name: Run API E2E tests
         run: npm run test:e2e:cy:start
