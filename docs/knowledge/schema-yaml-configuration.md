@@ -3032,6 +3032,31 @@ and the composition rule with org isolation and `x-self-only`.
 
 ---
 
+## 17.1 `x-cache` — Opt-in List Read Cache
+
+Off unless declared. Caches the raw result of the entity's generated list query
+(`get<Entity>Page()`: list page, DataGrid paging, `GET /api/<entity>`) in process memory.
+
+```yaml
+role:
+  x-generate: { ... }
+  x-cache:
+    ttl_seconds: 60              # required, 1..3600
+    max_entries: 500             # optional, 1..100000, default 500
+    allow_sensitive_fields: true # required when the entity has x-pii or write-only fields
+```
+
+View-scoped like `x-filter-values`: a proxy view declares its own. Permission checks run on
+every request before the cache; the key is the whole query (organization ids and, for a
+Creator / Assignee / self-only reader, the user id are in it); every Prisma write to the entity
+or to a model the query reads invalidates the entry on the instance that handled it. Other
+instances catch up when the TTL ends.
+
+See `docs/knowledge/entity-read-cache.md` for the rules, what the cache does not see, and the
+tests.
+
+---
+
 ## Appendix
 
 For detailed subsystem documentation, see:

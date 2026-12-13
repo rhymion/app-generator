@@ -8,6 +8,7 @@ import { assertSecureDatabaseUrl } from './transport-security';
 import { resolvePrismaPoolMax } from './prisma-pool';
 import { cacheOnGlobal } from './global-singleton';
 import { auditLogAppendOnlyExtension } from './audit-log-integrity/guard';
+import { entityReadCacheInvalidationExtension } from './_entity_read_cache_extension';
 import { formatSlowQueryLog } from './prisma-slow-query';
 
 const globalForPrisma = global as unknown as Record<string, unknown>;
@@ -220,10 +221,14 @@ const createBasePrismaClient = () => {
 };
 
 // Every client the application uses rejects update/delete on audit_log (the
-// append-only guard, docs/knowledge/audit-log-append-only.md). The cast keeps
-// the plain PrismaClient type the rest of the code base already relies on.
+// append-only guard, docs/knowledge/audit-log-append-only.md) and records each
+// write for the opt-in entity read cache (`x-cache`,
+// docs/knowledge/entity-read-cache.md). The cast keeps the plain PrismaClient
+// type the rest of the code base already relies on.
 const createPrismaClient = () =>
-  createBasePrismaClient().$extends(auditLogAppendOnlyExtension) as unknown as PrismaClient;
+  createBasePrismaClient()
+    .$extends(auditLogAppendOnlyExtension)
+    .$extends(entityReadCacheInvalidationExtension) as unknown as PrismaClient;
 
 // Cache unconditionally, in every environment (see lib/global-singleton.ts
 // for why). This used to skip the cache outside dev

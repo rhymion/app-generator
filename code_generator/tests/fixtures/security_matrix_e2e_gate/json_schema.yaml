@@ -10,7 +10,8 @@
 # entity here is generated with `api: true` and `test: true`, so the generated API spec and its
 # security-cell markers cover it, and the gate runs `check:security-matrix` on the result.
 #
-#   sx_account   organization-scoped, with an assignee, invalidation and a comment thread.
+#   sx_account   organization-scoped, with an assignee, invalidation and a comment thread; its list query
+#                is cached (`x-cache`, entity_read_cache.cy.ts).
 #   sx_task      organization-scoped, with a foreign key to sx_account (two organization-scoped
 #                entities referring to each other's rows), an assignee whose picker is narrowed by
 #                the chosen account (`x-autocomplete-context`), approval and attachments.
@@ -51,6 +52,10 @@ definitions:
       invalidate: true
       api: true
       test: true
+    # The list query is cached (Issue #1500); cypress/e2e/entity_read_cache.cy.ts checks that every
+    # permission and organization check still applies past a warm entry and that writes invalidate it.
+    x-cache:
+      ttl_seconds: 60
     x-display:
       table:
         - name:

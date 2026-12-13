@@ -194,6 +194,8 @@ generated_marks = {
     "x-custom-component view (embedded child)": ("components/sx_account/FormView.tsx", "<SxContactsView"),
     # An x-bridge child's own foreign key (Issue #1466): the delete check reads it through the bridge row.
     "x-bridge child FK (delete check)": ("lib/sx_order/service.ts", "..._row.sx_placementable.sx_placements.flatMap("),
+    # x-cache (Issue #1500): the list query reads through the per-process entity read cache.
+    "x-cache": ("lib/sx_account/getters_internal.ts", "await readThroughEntityCache("),
 }
 for key, (path, mark) in generated_marks.items():
     try:
