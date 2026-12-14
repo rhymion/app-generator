@@ -34,6 +34,10 @@ import { trigramPattern, TRIGRAM_ID_LIMIT } from '@/lib/_trigram_match';
 import { selectTrigramIds } from '@/lib/_trigram_query';
 {% endif %}
 import { filterListQuery } from '@/lib/{{ parent }}/list_filter';
+{% if read_cache %}
+import { readThroughEntityCache, type EntityReadCacheConfig } from '@/lib/_entity_read_cache';
+import { ENTITY_READ_CACHE_RELATIONS } from '@/lib/entity_read_cache_relations';
+{% endif %}
 {% if unindexed_search_fields_quoted %}
 import { type ListQueryDb, searchesUnindexed, withListStatementTimeout } from '@/lib/_list_query_timeout';
 {% endif %}
@@ -70,6 +74,10 @@ const ENUM_MEMBERS: EnumMembersMap = { {{ enum_members_quoted }} };
 // native number input round-trips through an imprecise double) back to
 // the column's real precision before it reaches Prisma.
 const DECIMAL_SCALES: DecimalScalesMap = { {{ decimal_scales_quoted }} };
+{% if read_cache %}
+// x-cache: this view's list query cache (lib/_entity_read_cache.ts).
+const READ_CACHE: EntityReadCacheConfig = { name: '{{ parent }}', model: '{{ model }}', ttlMs: {{ read_cache.ttl_ms }}, maxEntries: {{ read_cache.max_entries }} };
+{% endif %}
 
 /** Build the where clauses that enforce read scope (org + Creator/Assignee{% if is_self_only %} / self-only{% endif %}). */
 export async function build{{ parent_pascal }}AccessWhere(
@@ -424,6 +432,7 @@ export async function get{{ parent_pascal }}Page(
   // real-scale load testing found non-transactional endpoints error-free
   // while this transactional pair alone produced P2028 (see
   // docs/knowledge/performance-improvements.md, "List Pagination" section).
+{% set page_query %}
 {% if unindexed_search_fields_quoted %}
   // A filter or sort on an unindexed enum / boolean column runs both queries
   // in one transaction under a statement timeout, one after the other on its
@@ -463,6 +472,23 @@ export async function get{{ parent_pascal }}Page(
     prisma.{{ model }}.count({ where }),
   ]);
 {% endif %}
+{% endset %}
+{% if read_cache %}
+  // x-cache (Issue #1500, docs/knowledge/entity-read-cache.md): the raw rows and count come from the
+  // per-process cache when this exact query (access scope included, in `where`) was answered within
+  // the TTL and no model it reads was written since. The caller's permission check already ran;
+  // virtual columns and the row mapping below run on every request.
+  const [rowsRaw, total] = await readThroughEntityCache(
+    READ_CACHE,
+    ENTITY_READ_CACHE_RELATIONS,
+    'page',
+    { where, orderBy, skip, take{% if include_props_list %}, include: { {{ include_props_list }} }{% endif %} },
+    async () => {
+{{ page_query | indent(4, true) }}      return [rowsRaw, total] as const;
+    },
+  );
+{% else %}
+{{ page_query }}{% endif %}
 
 {% if non_creator_virtual_columns %}
   let virtualData: Map<string, Record<string, string>>;

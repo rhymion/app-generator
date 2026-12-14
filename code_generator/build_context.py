@@ -32,6 +32,7 @@ from helpers.schema_helpers import (
 )
 from keys import x_approval as approval_key
 from version_of import version_of_entities, version_of_for
+from entity_read_cache import CACHE_KEY as READ_CACHE_KEY, read_cache_context
 from payment_config import PAYMENT_PRICE_ID_FIELD
 from helpers.label_field import build_label_expression, label_parts, render_prisma_include, resolve_label_paths
 from helpers.bridge_direction import (
@@ -2859,6 +2860,9 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
     filter_values: dict[str, list] = {
         field: list(values) for field, values in _filter_values_raw.items()
     }
+    # x-cache (Issue #1500): opt-in cache for this view's list query, read from the view entry like
+    # x-filter-values. validate.py has already checked its shape.
+    read_cache = read_cache_context(_view_entry.get(READ_CACHE_KEY))
     # Select clause to re-fetch a pre-image row's filter_values fields at the
     # actual write (service.ts update<Entity>), mirroring is_self_only's own
     # _selfOnlyExisting pre-check — see that block for why this must be a
@@ -5258,6 +5262,7 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
         is_self_only=is_self_only,
         self_only_admin_bypass=self_only_admin_bypass,
         filter_values=filter_values,  # cmd_874/subtask_874f
+        read_cache=read_cache,  # Issue #1500, x-cache
         filter_values_select=filter_values_select,  # cmd_874/subtask_874f
         # CSV export (Phase 1): natural-key columns + FK flatten metadata
         import_key_fields=import_key_fields,

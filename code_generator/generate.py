@@ -114,6 +114,7 @@ from generators_test import (
     set_prisma_uniques,
 )
 from schema_deriver import collect_unique_columns, parse_prisma_schema
+from entity_read_cache import CACHE_KEY as READ_CACHE_KEY, relation_map as read_cache_relation_map
 from validation_context import build_validation_context
 from manifest import ManifestRecorder, sha256_file, sha256_text
 import security_matrix
@@ -2758,6 +2759,26 @@ def generate(schema_path: str, output_dir: str) -> None:
         print(f'  State-transition gatekeeper table → lib/state_transitions.ts ({len(state_transition_entries)} governed field(s))')
     else:
         print('  State-transition gatekeeper table → skipped (no state-transition-governed fields in this schema)')
+
+    # --- Opt-in entity read cache relation map (lib/entity_read_cache_relations.ts, Issue #1500) ---
+    # Imported only by the getters of an entity that declares x-cache, so like
+    # lib/state_transitions.ts it is written only when one does: a schema without x-cache generates
+    # byte-identical output to before the feature existed.
+    read_cache_entities = sorted(
+        key for key, defn in schema.get('definitions', {}).items()
+        if not key.startswith('__') and isinstance(defn, dict) and READ_CACHE_KEY in defn
+    )
+    if read_cache_entities:
+        _write(
+            out / 'lib' / 'entity_read_cache_relations.ts',
+            _render(env, 'entity_read_cache_relations.ts.jinja2', {
+                'cached_entities': read_cache_entities,
+                'relations': read_cache_relation_map(_prisma_models),
+            }),
+        )
+        print(f'  Entity read cache relations → lib/entity_read_cache_relations.ts (x-cache on {", ".join(read_cache_entities)})')
+    else:
+        print('  Entity read cache relations → skipped (no entity declares x-cache)')
 
     # --- anonymize_user.ts (lib/compliance/anonymize_user.ts) ---
     # Emitted when the user entity has at least one x-pii annotated field.
