@@ -64,7 +64,9 @@ The `x-generate` block in the entity definition controls which outputs are activ
 Two cross-entity files are also regenerated on every run:
 
 - `lib/dashboard/catalog.ts` — aggregates all entities for the dashboard widget catalog
-- `lib/dashboard/access-scope.ts` — per-entity row-level read scope facts the dashboard aggregate applies (see `schema-yaml-configuration.md` §10)
+- `lib/dashboard/access-scope.ts` — per-entity row-level read scope facts, turned into Prisma `where` clauses by the
+  hand-written `lib/_read_scope.ts` for features that read many entities through one code path (the dashboard aggregate;
+  the top page, Issue #1517). See `schema-yaml-configuration.md` §10
 - `lib/attachment/bridge_actions.ts` — polymorphic attachment bridge for entities that own `attachable`,
   always emitted (`components/_standard/AttachmentSection.tsx` unconditionally imports from it). This
   file was renamed from `lib/attachment/actions.ts` — that name collided with the standard per-entity

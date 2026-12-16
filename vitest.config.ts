@@ -6,19 +6,31 @@ import fs from "fs";
 // lib/dashboard/{catalog,access-scope}.ts are generated and gitignored, so a checkout without
 // generate-code (the CI Unit Tests job) cannot resolve them. Unit tests mock both modules, but
 // Vite's import analysis still needs the specifier to resolve, so fall back to an empty stub
-// only when the generated file is missing; a generated file always wins.
+// only when the generated file is missing; a generated file always wins. Every spelling of the
+// import resolves to the same stub: './access-scope' from lib/dashboard/, and
+// '@/lib/dashboard/access-scope' from anywhere (lib/_read_scope.ts, Issue #1517), which reaches
+// this hook already rewritten to an absolute path by the '@' alias. A vi.mock of either
+// spelling therefore replaces the one module both importers share.
 const DASHBOARD_GENERATED_STUBS: Record<string, string> = {
-  "./catalog": "test/stubs/dashboard-catalog.ts",
-  "./access-scope": "test/stubs/dashboard-access-scope.ts",
+  catalog: "test/stubs/dashboard-catalog.ts",
+  "access-scope": "test/stubs/dashboard-access-scope.ts",
 };
 const dashboardDir = path.resolve(__dirname, "lib/dashboard") + path.sep;
+function dashboardModuleName(source: string, importer: string): string | null {
+  if (source.startsWith("@/lib/dashboard/")) return source.slice("@/lib/dashboard/".length);
+  if (source.startsWith(dashboardDir)) return source.slice(dashboardDir.length);
+  if (source.startsWith("./") && importer.startsWith(dashboardDir)) return source.slice(2);
+  return null;
+}
 const dashboardGeneratedFallback = {
   name: "dashboard-generated-fallback",
   enforce: "pre" as const,
   resolveId(source: string, importer?: string) {
-    const stub = DASHBOARD_GENERATED_STUBS[source];
-    if (!stub || !importer || !importer.startsWith(dashboardDir)) return null;
-    if (fs.existsSync(path.resolve(dashboardDir, `${source}.ts`))) return null;
+    if (!importer) return null;
+    const name = dashboardModuleName(source, importer);
+    const stub = name ? DASHBOARD_GENERATED_STUBS[name] : undefined;
+    if (!stub) return null;
+    if (fs.existsSync(path.resolve(dashboardDir, `${name}.ts`))) return null;
     return path.resolve(__dirname, stub);
   },
 };

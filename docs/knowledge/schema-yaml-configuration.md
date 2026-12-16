@@ -2370,8 +2370,11 @@ user's id, which:
   label the viewer cannot read is shown as `(unknown)`.
 
 The scope facts are generated into `lib/dashboard/access-scope.ts` (one entry per
-generated entity); `lib/dashboard/access-where.ts` turns them into Prisma `where`
-clauses. An entity with no recorded entry is never readable through the dashboard.
+generated entity); `lib/_read_scope.ts` (`requireReadScope` / `tryReadScope` /
+`combineWhere`) turns them into Prisma `where` clauses. The module is shared: any
+hand-written code that reads records of many entities through one code path (the
+top page, Issue #1517) uses it instead of building its own scope. An entity with no
+recorded entry is never readable through it.
 
 ---
 
