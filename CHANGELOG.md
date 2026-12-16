@@ -42,6 +42,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   of drawing their bars on top of each other. See `docs/knowledge/dashboard-guide.md` ("Problem messages").
 
 ### Fixed
+- **The gitleaks push and weekly scans read only the checked-out branch's history** (`--log-opts="--full-history
+  HEAD"`). They scanned every fetched branch against the checked-out branch's `.gitleaksignore`, so a finding
+  allowlisted on develop failed every push to main. See `docs/knowledge/ci-security-workflows.md` ("gitleaks").
 - **Next.js stamps its own inline scripts with the CSP nonce on Vercel.** The proxy also sets the policy as a
   `Content-Security-Policy` request header (the report-only request header does not reach the page render on Vercel),
   so pages no longer report `script-src-elem` / `inline`. The response headers are unchanged. See
