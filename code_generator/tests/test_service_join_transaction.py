@@ -73,10 +73,15 @@ def test_notifications_wait_for_the_commit():
         < upd.index("notify(_newAssigneeId, 'assigned'")
 
 
-def test_no_after_commit_without_post_commit_work():
+def test_every_write_invalidates_the_top_page_after_the_commit():
+    # Issue #1517: every write has post-commit work now, the top page's cache invalidation.
     out = _render(with_assignee=False)
-    assert "import { runInTransaction } from '@/lib/_transaction';" in out
-    assert 'afterCommit' not in out
+    assert "import { runInTransaction, afterCommit } from '@/lib/_transaction';" in out
+    assert "import { invalidateHomeTags } from '@/lib/home/invalidate';" in out
+    for fn in ('addTicket', 'updateTicket', 'deleteTicket'):
+        body = _body(out, fn)
+        assert body.count('await afterCommit(() => invalidateHomeTags(["home:model:ticket"]));') == 1, fn
+        assert body.index('await runInTransaction(') < body.index('invalidateHomeTags('), fn
 
 
 def test_unused_prisma_import_is_dropped_and_a_used_one_kept():

@@ -64,6 +64,34 @@ export async function resolveApprovableOrganization(
 }
 
 /**
+ * resolveApprovableOrganization() for many approvables of one entity in one query (the top
+ * page's approval inbox, Issue #1517). An approvable whose row does not exist is missing from
+ * the map; callers must treat that as "not found" (fail closed).
+ */
+export async function resolveApprovableOrganizations(
+  {% if entities %}tx{% else %}_tx{% endif %}: Tx,
+  {% if entities %}entityType{% else %}_entityType{% endif %}: string,
+  approvableIds: string[],
+): Promise<Map<string, ApprovableOrganization>> {
+  const out = new Map<string, ApprovableOrganization>();
+  if (approvableIds.length === 0) return out;
+{% for entity in entities %}
+  if (entityType === '{{ entity.parent }}') {
+{% if entity.org_scoped %}
+    const rows = await tx.{{ entity.model }}.findMany({ where: { approvable_id: { in: approvableIds } }, select: { approvable_id: true, organization_id: true } });
+    for (const row of rows) if (row.approvable_id) out.set(row.approvable_id, { scoped: true, organizationId: row.organization_id });
+{% else %}
+    const rows = await tx.{{ entity.model }}.findMany({ where: { approvable_id: { in: approvableIds } }, select: { approvable_id: true } });
+    for (const row of rows) if (row.approvable_id) out.set(row.approvable_id, { scoped: false });
+{% endif %}
+    return out;
+  }
+{% endfor %}
+  for (const id of approvableIds) out.set(id, { scoped: false });
+  return out;
+}
+
+/**
  * Resolve entityType (approval_flow.entity_name, a view key) to the Prisma
  * model backing it. cmd_818: on_approved_dispatch.ts/on_rejected_dispatch.ts
  * key their own per-entity blocks by MODEL (x-approval is a raw-entity-level

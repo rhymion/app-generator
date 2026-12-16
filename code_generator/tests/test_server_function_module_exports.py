@@ -265,6 +265,9 @@ ALLOWLIST: list[tuple[str, str, str]] = [
      'Session actor handed to aggregateForWidgetCore, which raises PERMISSION_DENIED per entity.'),
     (r'lib/dashboard/readable-entities\.ts', r'getReadableDashboardEntityNames',
      'Session actor; returns only entity names the actor may read.'),
+    (r'lib/\w+/home\.ts', r'fetch\w+HomePage',
+     'Session actor; get<Entity>HomePage (home_internal.ts) reads the actor\'s permissions and returns nothing '
+     'without read, then get<Entity>Page applies the read scope before the top-page section narrows it (Issue #1517).'),
     (r'lib/mention/search\.ts', r'searchMentionUserOptions',
      'Session actor; getModelPermissions(\'user\', sessionUserId) and organization scope before the query.'),
 ]
@@ -277,6 +280,8 @@ INLINE_DIRECTIVE_ALLOWLIST = {
 }
 INLINE_DIRECTIVE_TEMPLATE_ALLOWLIST = {
     'code_generator/templates/page_list.tsx.jinja2',
+    # Opts-only closure over fetch<Entity>HomePage(section, opts), which takes the user from the session.
+    'code_generator/templates/home_list.tsx.jinja2',
 }
 
 

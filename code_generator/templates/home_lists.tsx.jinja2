@@ -1,0 +1,18 @@
+// AUTO-GENERATED - DO NOT EDIT
+// The top page's list component per entity (Issue #1517), keyed like lib/home/sources.ts.
+import type { ReactElement } from 'react';
+import type { ReadableHomePage } from '@/lib/home/scope';
+{% for e in entities %}
+import type { {{ e.pascal }} } from '@/lib/{{ e.parent }}/types';
+import {{ e.pascal }}HomeList from '@/components/{{ e.parent }}/HomeList';
+{% endfor %}
+
+export type HomeListRenderer = (props: { section: string; data: ReadableHomePage<unknown> }) => ReactElement;
+
+export const HOME_LISTS: Record<string, HomeListRenderer> = {
+{% for e in entities %}
+  '{{ e.parent }}': ({ section, data }) => (
+    <{{ e.pascal }}HomeList section={section} data={data as ReadableHomePage<{{ e.pascal }}>} />
+  ),
+{% endfor %}
+};

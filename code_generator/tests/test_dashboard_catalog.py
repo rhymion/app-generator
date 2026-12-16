@@ -380,7 +380,7 @@ def test_aggregate_route_passes_the_caller_to_the_core():
 
 def test_access_scope_template_renders_every_scope_fact():
     env = _make_env()
-    result = env.get_template('dashboard_access_scope.ts.jinja2').render(scopes={
+    result = env.get_template('access_scope.ts.jinja2').render(scopes={
         'ticket': {
             'should_filter_by_org': True,
             'org_relationship_optional': False,
@@ -399,8 +399,8 @@ def test_access_scope_template_renders_every_scope_fact():
 
 def test_access_scope_template_renders_with_no_entities():
     env = _make_env()
-    result = env.get_template('dashboard_access_scope.ts.jinja2').render(scopes={})
-    assert 'DASHBOARD_ACCESS_SCOPES: Record<string, DashboardAccessScope> = {\n};' in result
+    result = env.get_template('access_scope.ts.jinja2').render(scopes={})
+    assert 'ENTITY_ACCESS_SCOPES: Record<string, EntityAccessScope> = {\n};' in result
 
 
 def test_aggregate_route_takes_group_by_bucket_as_an_enum_string_literal():

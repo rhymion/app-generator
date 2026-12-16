@@ -11,13 +11,13 @@ vi.mock('@/lib/organization/associated_internal', () => ({
   getAssociatedOrganizations: m.getAssociatedOrganizations,
 }));
 vi.mock('@/lib/self_only', () => ({ trySelfOnlyAdminBypass: m.trySelfOnlyAdminBypass }));
-vi.mock('@/lib/dashboard/access-scope', () => {
+vi.mock('@/lib/_access_scope', () => {
   const none = {
     should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false,
     is_self_only: false, self_only_admin_bypass: false, filter_values: {},
   };
   return {
-    DASHBOARD_ACCESS_SCOPES: {
+    ENTITY_ACCESS_SCOPES: {
       plain: none,
       org_ticket: { ...none, should_filter_by_org: true, has_assignee_id: true },
       org_optional: { ...none, should_filter_by_org: true, org_relationship_optional: true },

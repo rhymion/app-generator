@@ -1,9 +1,10 @@
 // AUTO-GENERATED - DO NOT EDIT
 // Row-level read scope of every generated entity, as the entity's own list getters apply it:
-// organization isolation, x-self-only and x-filter-values. The dashboard aggregate reads this
-// so a widget sees exactly the rows its viewer could list.
+// organization isolation, x-self-only and x-filter-values. lib/_read_scope.ts turns it into
+// Prisma `where` clauses for code that reads many entities through one path (the dashboard
+// aggregate, the top page), so it sees exactly the rows its viewer could list.
 
-export type DashboardAccessScope = {
+export type EntityAccessScope = {
   should_filter_by_org: boolean;
   org_relationship_optional: boolean;
   has_assignee_id: boolean;
@@ -12,7 +13,7 @@ export type DashboardAccessScope = {
   filter_values: Record<string, (string | number | boolean)[]>;
 };
 
-export const DASHBOARD_ACCESS_SCOPES: Record<string, DashboardAccessScope> = {
+export const ENTITY_ACCESS_SCOPES: Record<string, EntityAccessScope> = {
 {% for name, sc in scopes.items() %}
   '{{ name }}': {
     should_filter_by_org: {{ 'true' if sc.should_filter_by_org else 'false' }},

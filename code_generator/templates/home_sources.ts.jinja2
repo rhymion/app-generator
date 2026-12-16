@@ -1,0 +1,21 @@
+// AUTO-GENERATED - DO NOT EDIT
+// The top page's data source per entity (Issue #1517): `get<Entity>HomePage` of every entity
+// some section of lib/home/catalog.ts lists. Internal: each takes the acting user's id.
+import type { PageOpts } from '@/lib/_pagination';
+import type { HomePage, HomeScopeOptions } from '@/lib/home/scope';
+{% for e in entities %}
+import { get{{ e.pascal }}HomePage } from '@/lib/{{ e.parent }}/home_internal';
+{% endfor %}
+
+export type HomeSource = (
+  userId: string,
+  section: string,
+  opts: PageOpts,
+  options?: HomeScopeOptions,
+) => Promise<HomePage<unknown> | null>;
+
+export const HOME_SOURCES: Record<string, HomeSource> = {
+{% for e in entities %}
+  '{{ e.parent }}': get{{ e.pascal }}HomePage,
+{% endfor %}
+};

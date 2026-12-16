@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invalidateHomeTags } from '@/lib/home/invalidate';
 import { requireCaller, handleApiError } from '@/lib/api-auth';
 import { enforceApiRateLimit } from '@/lib/api-auth';
 import { ApiError } from '@/lib/api-auth';
@@ -9,7 +10,7 @@ import { resolveApprovableOrganization } from '@/lib/approval_request/resolve_ta
 import { assertApprovalOrder } from '@/lib/approval_request/order-check';
 import { isTerminalReject, dispatchOnRejected } from '@/lib/approval_request/on_rejected_dispatch';
 import { dispatchBeforeReject } from '@/lib/approval_request/on_before_reject_dispatch';
-import { getApprovalRequestRecipient } from '@/lib/approval_request/actions_internal';
+import { getApprovalRequestRecipient, homeTagsForApproval } from '@/lib/approval_request/actions_internal';
 import { notify } from '@/lib/_notifier';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -158,6 +159,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         message: message ?? null,
       });
     }
+    // The top page's approval sections and the entity's lists are stale now (Issue #1517).
+    await invalidateHomeTags(await homeTagsForApproval({ requestId: id }));
     return NextResponse.json(updated);
   } catch (error) {
     return handleApiError(error);

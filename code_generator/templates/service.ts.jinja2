@@ -242,6 +242,8 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
 {% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_create_code %}
   });
 {% endif %}
+  // The top page's cached sections over this data are stale now (Issue #1517).
+  await afterCommit(() => invalidateHomeTags({{ home_invalidate_tags | default(['home:model:' ~ model]) | tojson }}));
 {% if is_payment %}
   // x-payment: open the Stripe Checkout Session now that the create has
   // committed. Every caller of add{{ parent_pascal }}() -- the form's Server
@@ -530,6 +532,8 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
 {% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_update_code %}
   });
 {% endif %}
+  // The top page's cached sections over this data are stale now (Issue #1517).
+  await afterCommit(() => invalidateHomeTags({{ home_invalidate_tags | default(['home:model:' ~ model]) | tojson }}));
 }
 {% endif %}
 {% if can_delete %}
@@ -651,6 +655,8 @@ export async function delete{{ parent_pascal }}(actorId: string | null, ids: str
 {% if invalidates_permission_cache or invalidates_api_key_cache or bridge_attachment_cleanup %}
   });
 {% endif %}
+  // The top page's cached sections over this data are stale now (Issue #1517).
+  await afterCommit(() => invalidateHomeTags({{ home_invalidate_tags | default(['home:model:' ~ model]) | tojson }}));
 }
 {% else %}
 export async function delete{{ parent_pascal }}(ids: string[]): Promise<void> {
@@ -733,6 +739,8 @@ export async function delete{{ parent_pascal }}(ids: string[]): Promise<void> {
 {% if invalidates_permission_cache or invalidates_api_key_cache or bridge_attachment_cleanup %}
   });
 {% endif %}
+  // The top page's cached sections over this data are stale now (Issue #1517).
+  await afterCommit(() => invalidateHomeTags({{ home_invalidate_tags | default(['home:model:' ~ model]) | tojson }}));
 }
 {% endif %}
 {% endif %}

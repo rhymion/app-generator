@@ -126,6 +126,12 @@ GATES: dict[str, list[str]] = {
         # x-bridge: its only gate-run schema is this fixture (sx_memo), and the split route's fresh bridge rows.
         'code_generator/helpers/bridge_direction.py',
         'code_generator/templates/split_action_route.ts.jinja2',
+        # x-home (Issue #1517): the only gate-run schema with an entity in the assigned and approval sections
+        # (sx_task); its build type-checks the home modules against an approvable entity.
+        'code_generator/home_config.py',
+        'code_generator/templates/home_*.jinja2',
+        'code_generator/templates/resolve_approvable_target.ts.jinja2',
+        'lib/home/',
     ],
     # 14g: secret markers must not leak through any GET route, export, header, log or bundle.
     'test:leak-canary-gate': [

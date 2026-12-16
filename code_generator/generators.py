@@ -32,6 +32,7 @@ from helpers.schema_helpers import (
 )
 from keys import x_approval as approval_key
 from version_of import version_of_for, version_of_identity_for
+from home_config import has_approvable_bridge
 from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry
 
 
@@ -3633,6 +3634,24 @@ def _build_submit_for_approval_action_code(
     )
 
 
+def home_tags_for_write(model: str, raw_def: dict, invalidates_permission_cache: bool) -> list[str]:
+    """The top-page cache tags a committed write to `model` invalidates (Issue #1517).
+
+    - `home:model:<model>`: every section list of an entity over this model;
+    - `home:approval`: a write to an approvable entity can submit it, which creates approval
+      requests the approval sections read;
+    - `home:authz`: role, permission and user writes (the same models that drop the permission
+      cache) and organization writes change what every user may see.
+    See docs/knowledge/home-page.md "Cache invalidation".
+    """
+    tags = [f'home:model:{model}']
+    if has_approvable_bridge((raw_def or {}).get('properties') or {}):
+        tags.append('home:approval')
+    if invalidates_permission_cache or model == 'organization':
+        tags.append('home:authz')
+    return tags
+
+
 def service_context(ctx: dict, schema: dict | None = None) -> dict:
     parent                  = ctx['parent']
     parent_def              = _raw_def(parent, schema) if schema else {}
@@ -4236,12 +4255,10 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     # Issue #1502: every write runs in runInTransaction (lib/_transaction.ts), so a hook can
     # join it through joinTransaction; work after the commit goes through afterCommit. The
     # conditions mirror the afterCommit blocks of service.ts.jinja2.
-    _uses_after_commit = (
-        (can_create and (invalidates_permission_cache or has_assignee_id or child_assignee_notify_create_code))
-        or (can_update and (invalidates_permission_cache or has_assignee_id or child_assignee_notify_update_code))
-        or (can_delete and (invalidates_permission_cache or ctx.get('invalidates_api_key_cache')
-                            or ctx.get('bridge_attachment_cleanup')))
-    )
+    # Every write also invalidates the top page's cached sections once it commits (Issue #1517),
+    # so any write function uses afterCommit.
+    _uses_after_commit = bool(can_create or can_update or can_delete)
+    home_invalidate_tags = home_tags_for_write(model, parent_def, invalidates_permission_cache)
     _transaction_imports = [
         'runInTransaction' if (can_create or can_update or can_delete) else '',
         'afterCommit' if _uses_after_commit else '',
@@ -4251,6 +4268,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     utility_code = (
         f"import prisma from '@/lib/prisma';\n"
         + (f"import {{ {', '.join(_transaction_imports)} }} from '@/lib/_transaction';\n" if _transaction_imports else '')
+        + ("import { invalidateHomeTags } from '@/lib/home/invalidate';\n" if _uses_after_commit else '')
         + (f"import {{ Prisma }} from '@/app/generated/prisma/client';\n" if has_item_reservation or can_create or can_update else '')
         + (
             # normalizeChildRefs is only ever referenced inside
@@ -4379,6 +4397,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
 
     return {
         'utility_code':                       utility_code,
+        'home_invalidate_tags':               home_invalidate_tags,
         'child_params_for_add':               child_params_for_add,
         'child_params_for_update':            child_params_for_update,
         'flatten_update_params':              flatten_update_params,

@@ -4,13 +4,13 @@
 // the top page; Issue #1517) may only return the rows the viewer could list on the entity's own
 // page. This module builds that restriction as Prisma `where` clauses from the same facts the
 // entity getters apply (organization isolation, x-self-only, x-filter-values, Creator/Assignee
-// read). The facts are generated per entity into `lib/dashboard/access-scope.ts`.
+// read). The facts are generated per entity into `lib/_access_scope.ts`.
 import { getModelPermissions } from '@/lib/authz';
 import type { RichPermissions } from '@/lib/authz';
 import { AppError } from '@/lib/_errors';
 import { getAssociatedOrganizations } from '@/lib/organization/associated_internal';
 import { trySelfOnlyAdminBypass } from '@/lib/self_only';
-import { DASHBOARD_ACCESS_SCOPES } from '@/lib/dashboard/access-scope';
+import { ENTITY_ACCESS_SCOPES } from '@/lib/_access_scope';
 
 export type Where = Record<string, unknown>;
 
@@ -19,7 +19,7 @@ async function buildAccessWhere(
   perms: RichPermissions,
   userId: string,
 ): Promise<Where[]> {
-  const scope = DASHBOARD_ACCESS_SCOPES[entityName];
+  const scope = ENTITY_ACCESS_SCOPES[entityName];
   // An entity without recorded scope facts is never readable here (fail closed).
   if (!scope) return [{ id: '__no_access__' }];
 

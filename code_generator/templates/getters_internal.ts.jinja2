@@ -13,7 +13,7 @@ import { getModelPermissions } from '@/lib/authz';
 import type { RichPermissions } from '@/lib/authz';
 import {
   type PageOpts, type PageResult, type ColumnFilterKind, type RelationFilterMap, type EnumMembersMap, type DecimalScalesMap,
-  clampPage, buildOrderBy, buildFilter,
+  type ListScope, clampPage, buildOrderBy, buildFilter,
 } from '@/lib/_pagination';
 {% if should_filter_by_org %}
 import { getAssociatedOrganizations } from '@/lib/organization/associated_internal';
@@ -367,11 +367,16 @@ async function trigramWhere(columns: readonly string[], term: string) {
  * where clause so the DB never has to scan the full table for restricted users.
  * `perms` and `userId` must already be loaded by the caller (so server actions
  * and route handlers can reuse the permission lookup they already did).
+ *
+ * `scope` narrows the list further (the top page's sections, Issue #1517): its
+ * clauses are ANDed after the read scope, never instead of it, and its order
+ * applies when the request names no sort. The caller builds it on the server.
  */
 export async function get{{ parent_pascal }}Page(
   opts: PageOpts,
   perms: RichPermissions,
   userId: string | null,
+  scope?: ListScope,
 ): Promise<PageResult<{{ parent_pascal }}>> {
   const { page, pageSize, skip, take } = clampPage(opts);
 {% if should_filter_by_org %}
@@ -400,6 +405,7 @@ export async function get{{ parent_pascal }}Page(
   const where = {
     AND: [
       ...accessAnd,
+      ...(scope?.where ?? []),
       ...filterAnd,
 {% if trigram_search_fields %}
       ...trigramAnd,
@@ -407,7 +413,9 @@ export async function get{{ parent_pascal }}Page(
       ...(customWhere && Object.keys(customWhere).length > 0 ? [customWhere] : []),
     ],
   };
-  const orderBy = buildOrderBy(opts.sort, SORTABLE_FIELDS, RELATION_FILTER_FIELDS);
+  const orderBy = !opts.sort?.length && scope?.orderBy?.length
+    ? scope.orderBy
+    : buildOrderBy(opts.sort, SORTABLE_FIELDS, RELATION_FILTER_FIELDS);
 
   // findMany and count run as two independent queries (Promise.all), NOT
   // bundled into a single prisma.$transaction([...]). A batch $transaction
