@@ -4,7 +4,7 @@
 // 'use server' aggregateForWidget wrapper (session auth) and the REST API route (API-key auth).
 import prisma from '@/lib/prisma';
 import { DASHBOARDABLE_ENTITIES, findDashboardEntity, findDashboardField, DashboardField } from './catalog';
-import { requireDashboardReadScope, tryDashboardReadScope, combineWhere } from './access-where';
+import { requireReadScope, tryReadScope, combineWhere } from '@/lib/_read_scope';
 import {
   duplicateLabelsProblem,
   findWidgetProblems,
@@ -122,7 +122,7 @@ async function lookupFkLabels(
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (ids.length === 0) return map;
-  const targetAccess = await tryDashboardReadScope(field.fk_target, userId);
+  const targetAccess = await tryReadScope(field.fk_target, userId);
   if (!targetAccess) return map;
   const targets = await getModelClient(field.fk_target).findMany({
     where: combineWhere(targetAccess, { id: { in: ids } }),
@@ -328,7 +328,7 @@ export async function aggregateForWidgetCore(
   const clauses = conditionClauses(spec, parseFilterConditions(filterConditions) ?? []);
 
   const zone = resolveBucketZone(timezone, field, groupByField);
-  const access = await requireDashboardReadScope(entityName, userId);
+  const access = await requireReadScope(entityName, userId);
   // The row scope first, then one clause per condition, all ANDed.
   const where = combineWhere([...access, ...clauses], undefined);
   // The checks above accepted the measure: a sum names a value field of the data source.

@@ -42,10 +42,10 @@ exemptions:
       - lib/approval_request/on_withdrawn_dispatch
       - lib/approval_request/resolve_target
     reason: Hand-written approval actions call the generated dispatch/resolver modules, which exist only in generated apps.
-  - path: lib/dashboard/access-where.ts
+  - path: lib/_read_scope.ts
     targets:
       - lib/dashboard/access-scope.ts
-    reason: Dashboard helpers read the generated catalog/access-scope modules, which exist only in generated apps.
+    reason: The shared row-level read scope (dashboard, top page) reads the generated access-scope facts, which exist only in generated apps.
   - path: lib/dashboard/aggregate-core.ts
     targets:
       - lib/dashboard/catalog.ts

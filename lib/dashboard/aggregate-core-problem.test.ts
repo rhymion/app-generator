@@ -38,9 +38,9 @@ vi.mock('@/lib/api-auth', () => ({
   },
 }));
 // Permission and row scope are covered by aggregate.test.ts; here the request is allowed.
-vi.mock('./access-where', () => ({
-  requireDashboardReadScope: vi.fn().mockResolvedValue([]),
-  tryDashboardReadScope: vi.fn().mockResolvedValue([]),
+vi.mock('@/lib/_read_scope', () => ({
+  requireReadScope: vi.fn().mockResolvedValue([]),
+  tryReadScope: vi.fn().mockResolvedValue([]),
   combineWhere: (_access: unknown, where: unknown) => where,
 }));
 
