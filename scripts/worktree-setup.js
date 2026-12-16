@@ -13,15 +13,17 @@
 //
 //   1. Copies .env.test.local from the main checkout when the worktree has
 //      none (Orca copies it through .worktreeinclude; this is the fallback).
-//   2. Picks the smallest slot number no other worktree uses (slot 0 is the
+//   2. Picks the smallest slot number no other worktree records, whose ports
+//      are free and which has no running `-wt<slot>-` container (slot 0 is the
 //      main checkout, which this script never changes).
 //   3. Writes WORKTREE_SLOT, PORT, POSTGRES_PORT, REDIS_PORT, DATABASE_URL,
 //      NEXTAUTH_URL, REDIS_URL and COMPOSE_PROJECT_NAME, derived from the
 //      defaults in .env.test, into .env.test.local. Other lines (AUTH_SECRET,
 //      MOCK_GOOGLE_OAUTH_TEST, ...) are kept.
 //
-// Re-running keeps the slot already recorded in .env.test.local. Create
-// worktrees one at a time: two setups running at once can pick the same slot.
+// Re-running keeps the slot already recorded in .env.test.local, and warns when
+// one of its ports is busy. Create worktrees one at a time: two setups running
+// at once can pick the same slot.
 // See docs/knowledge/orca-worktree-setup.md.
 const { execFileSync } = require('node:child_process');
 const {
@@ -41,6 +43,9 @@ const path = require('node:path');
 const BASE_FILE = '.env.test';
 const LOCAL_FILE = '.env.test.local';
 const SLOT_STEP = 10;
+// Stops the search when every port looks busy (for example a sandbox that forbids listening).
+const MAX_SLOT = 100;
+const PORT_KEYS = ['PORT', 'POSTGRES_PORT', 'REDIS_PORT'];
 const MANAGED_HEADER = '# --- per-worktree values (scripts/worktree-setup.js) ---';
 
 // No existsSync() before the read: a check followed by a separate use of the
@@ -123,12 +128,18 @@ function listWorktrees(cwd) {
     .map((line) => path.resolve(line.slice('worktree '.length)));
 }
 
-function pickSlot(current, usedSlots) {
+// A recorded slot is kept as it is. A new one must be unrecorded and pass
+// `busyReason` (async; a text says why the slot is taken on this machine).
+async function pickSlot(current, usedSlots, busyReason = async () => null) {
   if (current > 0) return current;
   const used = new Set(usedSlots);
-  let slot = 1;
-  while (used.has(slot)) slot++;
-  return slot;
+  for (let slot = 1; slot <= MAX_SLOT; slot++) {
+    if (used.has(slot)) continue;
+    const reason = await busyReason(slot);
+    if (!reason) return slot;
+    console.log(`[worktree-setup] Skipping slot ${slot}: ${reason}.`);
+  }
+  throw new Error(`no free slot between 1 and ${MAX_SLOT}`);
 }
 
 // Docker Compose project names: lowercase letters, digits, '-' and '_', starting with a letter or digit.
@@ -153,6 +164,10 @@ function withPort(urlText, port, fallback) {
   }
 }
 
+function composeBase(base) {
+  return base.COMPOSE_PROJECT_NAME || 'app-test';
+}
+
 // The values a worktree in `slot` gets, offset from the defaults in .env.test.
 function computeValues(base, slot, worktreeDir) {
   const offset = slot * SLOT_STEP;
@@ -172,11 +187,7 @@ function computeValues(base, slot, worktreeDir) {
     ),
     NEXTAUTH_URL: withPort(base.NEXTAUTH_URL, port, `http://localhost:${port}`),
     REDIS_URL: withPort(base.REDIS_URL, redisPort, `redis://localhost:${redisPort}`),
-    COMPOSE_PROJECT_NAME: composeName(
-      base.COMPOSE_PROJECT_NAME || 'app-test',
-      `wt${slot}`,
-      path.basename(worktreeDir),
-    ),
+    COMPOSE_PROJECT_NAME: composeName(composeBase(base), `wt${slot}`, path.basename(worktreeDir)),
   };
 }
 
@@ -196,13 +207,48 @@ function mergeLocalEnv(existingText, values) {
   return [...kept, ...(kept.length ? [''] : []), ...block].join('\n') + '\n';
 }
 
-function portInUse(port) {
+function cannotListen(port, host) {
   return new Promise((resolve) => {
     const server = net.createServer();
     server.once('error', () => resolve(true));
     server.once('listening', () => server.close(() => resolve(false)));
-    server.listen(port, '127.0.0.1');
+    server.listen({ port, host });
   });
+}
+
+// Both the wildcard and the loopback address: on some systems (macOS) a bind to
+// one succeeds while another process holds the port on the other.
+async function portInUse(port) {
+  return (await cannotListen(port)) || (await cannotListen(port, '127.0.0.1'));
+}
+
+// Names of the running containers; empty when docker is missing or not running.
+function runningContainers() {
+  try {
+    return execFileSync('docker', ['ps', '--format', '{{.Names}}'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10000,
+    })
+      .split(/\r?\n/)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+// Why a new worktree must not take `slot`, or null when it is free. Catches what
+// `git worktree list` cannot see: containers left by a removed worktree, another
+// clone of the repository, or any other process on the ports.
+async function slotBusyReason(base, slot, worktreeDir, containers) {
+  const prefix = `${composeName(composeBase(base), `wt${slot}`)}-`;
+  const container = containers.find((name) => name.startsWith(prefix));
+  if (container) return `container ${container} is running`;
+  const values = computeValues(base, slot, worktreeDir);
+  for (const key of PORT_KEYS) {
+    if (await portInUse(Number(values[key]))) return `port ${values[key]} (${key}) is already in use`;
+  }
+  return null;
 }
 
 async function main() {
@@ -239,9 +285,12 @@ async function main() {
     process.exit(1);
   }
   const base = parseEnv(baseText);
-  const slot = pickSlot(
-    slotOf(here),
+  const recorded = slotOf(here);
+  const containers = recorded ? [] : runningContainers();
+  const slot = await pickSlot(
+    recorded,
     worktrees.filter((dir) => dir !== here).map(slotOf),
+    (candidate) => slotBusyReason(base, candidate, here, containers),
   );
   const values = computeValues(base, slot, here);
   updateFile(localPath, (text) => mergeLocalEnv(text, values));
@@ -250,11 +299,22 @@ async function main() {
   for (const key of ['PORT', 'POSTGRES_PORT', 'REDIS_PORT', 'COMPOSE_PROJECT_NAME']) {
     console.log(`  ${key}=${values[key]}`);
   }
-  // Report a busy port; never stop the process that holds it.
-  for (const key of ['PORT', 'POSTGRES_PORT', 'REDIS_PORT']) {
-    if (await portInUse(Number(values[key]))) {
-      console.warn(`[worktree-setup] Warning: port ${values[key]} (${key}) is already in use on this machine.`);
-    }
+  // A new slot was just checked. A recorded one is kept even when busy: report
+  // it, and never stop the process that holds the port.
+  if (!recorded) return;
+  const busy = [];
+  for (const key of PORT_KEYS) {
+    if (await portInUse(Number(values[key]))) busy.push(key);
+  }
+  for (const key of busy) {
+    console.warn(`[worktree-setup] Warning: port ${values[key]} (${key}) is already in use on this machine.`);
+  }
+  if (busy.length) {
+    console.warn(
+      `[worktree-setup] Slot ${slot} is recorded, so it is kept. Nothing to do if this worktree's own server or ` +
+        `containers hold the port. Otherwise, to move to a new slot, run "npm run docker:down:test", remove the ` +
+        `WORKTREE_SLOT line from ${LOCAL_FILE} and run this script again.`,
+    );
   }
 }
 
