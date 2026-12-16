@@ -86,6 +86,7 @@ from generators_i18n import (
     _merge_file_wins_messages,
 )
 from payment_config import payment_context
+import home_config
 from validate import (
     validate_schema, validate_prisma_indexes,
     validate_self_only_creator_id_columns, validate_defaults_cross_schema,
@@ -1585,6 +1586,7 @@ def generate(schema_path: str, output_dir: str) -> None:
         validate_attachment_provenance_columns(Path(output_dir) / 'prisma' / 'schema.prisma')
         validate_direct_attachment_prerequisite(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
         validate_direct_attachment_reverse_fields(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
+        home_sections = home_config.resolve_home_sections(schema)
     except SchemaValidationError as exc:
         print(f'\n{exc}', file=sys.stderr)
         sys.exit(1)
@@ -1665,6 +1667,10 @@ def generate(schema_path: str, output_dir: str) -> None:
     # Per-entity read-scope facts (organization isolation, x-self-only, x-filter-values) for the
     # dashboard aggregate, which applies the same scope as the entity's own list getters.
     dashboard_access_scopes: dict[str, dict] = {}
+    # Top page (x-home, Issue #1517): per entity in schema order, the record sections it can
+    # appear in and the list-page context its home list is rendered with.
+    home_eligibility: dict[str, set[str]] = {}
+    home_list_contexts: dict[str, dict] = {}
     # Per-entity filter allow-list for dashboard widget conditions (Issue #907): the list's own
     # buildFilter inputs, taken from the same per-entity context (generators.dashboard_filter_spec).
     dashboard_filter_specs: dict[str, dict] = {}
@@ -2265,9 +2271,20 @@ def generate(schema_path: str, output_dir: str) -> None:
         show_table = (not xdisplay) or (xdisplay_table is not None)
 
         # --- page list ---
-        if can_list and show_table:
+        has_list_page = bool(can_list and show_table)
+        if has_list_page:
             pl_ctx = {**ctx, **page_list_context(ctx, schema)}
             _write(app_dir / 'page.tsx', _render(env, 'page_list.tsx.jinja2', pl_ctx))
+
+        # --- top page eligibility (written after the loop, once x-home has picked the entities) ---
+        _home_types = home_config.eligible_section_types(
+            ctx,
+            has_list_page=has_list_page,
+            approvable=home_config.has_approvable_bridge(_raw_properties(entity, schema)),
+        )
+        if _home_types:
+            home_eligibility[parent] = _home_types
+            home_list_contexts[parent] = pl_ctx
 
         # --- chart pages ---
         if has_chart:
@@ -2604,10 +2621,32 @@ def generate(schema_path: str, output_dir: str) -> None:
         )
         print(f'  Dashboard catalog → lib/dashboard/catalog.ts ({len(dashboard_catalog)} entities)')
         _write(
-            out / 'lib' / 'dashboard' / 'access-scope.ts',
-            _render(env, 'dashboard_access_scope.ts.jinja2', {'scopes': dashboard_access_scopes}),
+            out / 'lib' / '_access_scope.ts',
+            _render(env, 'access_scope.ts.jinja2', {'scopes': dashboard_access_scopes}),
         )
-        print(f'  Dashboard access scope → lib/dashboard/access-scope.ts ({len(dashboard_access_scopes)} entities)')
+        print(f'  Entity access scope → lib/_access_scope.ts ({len(dashboard_access_scopes)} entities)')
+
+    # --- Top page (x-home, Issue #1517) ---
+    try:
+        home_catalog = home_config.build_home_catalog(home_sections, home_eligibility)
+    except SchemaValidationError as exc:
+        print(f'\n{exc}', file=sys.stderr)
+        sys.exit(1)
+    _home_listed = {name for section in home_catalog for name in section['entities']}
+    home_entities = [
+        {'parent': name, 'pascal': home_list_contexts[name]['parent_pascal']}
+        for name in home_eligibility
+        if name in _home_listed
+    ]
+    for _home in home_entities:
+        _hctx = home_list_contexts[_home['parent']]
+        _write(out / 'lib' / _home['parent'] / 'home_internal.ts', _render(env, 'home_internal.ts.jinja2', _hctx))
+        _write(out / 'lib' / _home['parent'] / 'home.ts', _render(env, 'home_actions.ts.jinja2', _hctx))
+        _write(out / 'components' / _home['parent'] / 'HomeList.tsx', _render(env, 'home_list.tsx.jinja2', _hctx))
+    _write(out / 'lib' / 'home' / 'catalog.ts', _render(env, 'home_catalog.ts.jinja2', {'sections': home_catalog}))
+    _write(out / 'lib' / 'home' / 'sources.ts', _render(env, 'home_sources.ts.jinja2', {'entities': home_entities}))
+    _write(out / 'components' / 'home' / 'lists.tsx', _render(env, 'home_lists.tsx.jinja2', {'entities': home_entities}))
+    print(f'  Top page → lib/home/catalog.ts ({len(home_catalog)} sections, {len(home_entities)} entities)')
 
     # --- Dashboard aggregate REST endpoint (app/api/dashboard/aggregate/route.ts) ---
     # Emitted when at least one dashboardable entity exists so the endpoint
@@ -3123,13 +3162,7 @@ def generate(schema_path: str, output_dir: str) -> None:
     for entity in entities:
         def_val = defs.get(f"__{entity['model']}", {})
         props = def_val.get('properties', {})
-        has_approvable_bridge = any(
-            isinstance(p, dict)
-            and (p.get('x-relationship') or {}).get('type') == 'one-to-one_bridge'
-            and (p.get('x-relationship') or {}).get('target') == 'approvable'
-            for p in props.values()
-        )
-        if not has_approvable_bridge:
+        if not home_config.has_approvable_bridge(props):
             continue
         approvable_bridge_entities.append({
             'parent': entity['parent'],

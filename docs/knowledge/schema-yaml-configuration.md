@@ -222,6 +222,44 @@ x-generator:
     enabled: true
 ```
 
+## 1.3 Top-level `x-home` — the signed-in top page
+
+`x-home.sections` lists what the top page shows after sign-in, in order (Issue #1517). Without `x-home`
+every section is shown, in the order of the table, with the defaults; `sections: []` shows none. The
+default schema declares the full list, so it doubles as the example.
+
+| `type` | Shows | Keys |
+|---|---|---|
+| `profile` | the user's roles and organizations | none |
+| `approval_inbox` | records the user can approve or reject now | `limit`, `entities` |
+| `assigned` | records whose `assignee_id` is the user | `limit`, `entities` |
+| `my_submissions` | records the user submitted that are still in review | `limit`, `entities` |
+| `my_decisions` | records the user submitted that were approved or rejected within `days` | `limit`, `days`, `entities` |
+| `recent` | records the user created or last updated within `days` | `limit`, `days`, `entities` |
+
+- `limit` (1-50, default 10) is the default page size of each entity's list in the section.
+- `days` (1-365, default 14) is the default period.
+- `entities` narrows the section to these entities, in this order. Without it the section lists every entity
+  that can appear in it, in schema order.
+
+Which entities can appear: an entity needs its list page (with a table) and its view page. Then `assigned` needs an
+`assignee_id` column, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
+an `x-self-only` one. An unknown `type`, a repeated `type`, a key the section does not take, a value out of range, or
+an `entities` name that cannot appear in the section fails generation (`code_generator/home_config.py`).
+
+```yaml
+x-home:
+  sections:
+    - type: profile
+    - type: approval_inbox
+    - type: assigned
+      entities: [ticket]
+    - type: recent
+      days: 30
+```
+
+What the generator writes and how the page reads it: [home-page.md](home-page.md).
+
 ## 2. Single-File Entity Format
 
 Declare an entity as a single top-level key under `definitions:`. Generation flags, relationship
@@ -2369,7 +2407,7 @@ user's id, which:
 - resolves FK labels through the **target** entity's read permission and scope. A
   label the viewer cannot read is shown as `(unknown)`.
 
-The scope facts are generated into `lib/dashboard/access-scope.ts` (one entry per
+The scope facts are generated into `lib/_access_scope.ts` (one entry per
 generated entity); `lib/_read_scope.ts` (`requireReadScope` / `tryReadScope` /
 `combineWhere`) turns them into Prisma `where` clauses. The module is shared: any
 hand-written code that reads records of many entities through one code path (the

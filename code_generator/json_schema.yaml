@@ -118,6 +118,26 @@ x-nav-groups:
     order: 900
     icon: Settings
 
+# Signed-in top page (Issue #1517): the sections it shows, in order. This is also what a
+# schema without `x-home` gets. A record section can narrow its entities (`entities: [...]`)
+# and set the default page size (`limit`, 1-50) and, for `recent` / `my_decisions`, the
+# default period (`days`, 1-365). See docs/knowledge/home-page.md.
+x-home:
+  sections:
+    - type: profile
+    - type: approval_inbox
+      limit: 10
+    - type: assigned
+      limit: 10
+    - type: my_submissions
+      limit: 10
+    - type: my_decisions
+      limit: 10
+      days: 14
+    - type: recent
+      limit: 10
+      days: 14
+
 definitions:
   user:
     x-nav:

@@ -3,35 +3,38 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 import fs from "fs";
 
-// lib/dashboard/{catalog,access-scope}.ts are generated and gitignored, so a checkout without
-// generate-code (the CI Unit Tests job) cannot resolve them. Unit tests mock both modules, but
+// Some hand-written modules import generated, gitignored ones, so a checkout without
+// generate-code (the CI Unit Tests job) cannot resolve them. Unit tests mock those modules, but
 // Vite's import analysis still needs the specifier to resolve, so fall back to an empty stub
-// only when the generated file is missing; a generated file always wins. Every spelling of the
-// import resolves to the same stub: './access-scope' from lib/dashboard/, and
-// '@/lib/dashboard/access-scope' from anywhere (lib/_read_scope.ts, Issue #1517), which reaches
-// this hook already rewritten to an absolute path by the '@' alias. A vi.mock of either
-// spelling therefore replaces the one module both importers share.
-const DASHBOARD_GENERATED_STUBS: Record<string, string> = {
-  catalog: "test/stubs/dashboard-catalog.ts",
-  "access-scope": "test/stubs/dashboard-access-scope.ts",
+// only when the generated file is missing; a generated file always wins. The specifier is
+// matched by the file it names, whatever its spelling: relative ('./catalog'), aliased
+// ('@/lib/home/catalog') or already rewritten to an absolute path by the '@' alias. Every
+// spelling resolves to the same stub, so a vi.mock of any of them replaces the one module all
+// importers share.
+const GENERATED_STUBS: Record<string, string> = {
+  "lib/dashboard/catalog": "test/stubs/dashboard-catalog.ts",
+  "lib/_access_scope": "test/stubs/access-scope.ts",
+  "lib/home/catalog": "test/stubs/home-catalog.ts",
+  "lib/approval_request/resolve_target": "test/stubs/resolve-target.ts",
 };
-const dashboardDir = path.resolve(__dirname, "lib/dashboard") + path.sep;
-function dashboardModuleName(source: string, importer: string): string | null {
-  if (source.startsWith("@/lib/dashboard/")) return source.slice("@/lib/dashboard/".length);
-  if (source.startsWith(dashboardDir)) return source.slice(dashboardDir.length);
-  if (source.startsWith("./") && importer.startsWith(dashboardDir)) return source.slice(2);
-  return null;
+function generatedModuleKey(source: string, importer: string): string | null {
+  let absolute: string;
+  if (source.startsWith("@/")) absolute = path.resolve(__dirname, source.slice(2));
+  else if (source.startsWith("./") || source.startsWith("../")) absolute = path.resolve(path.dirname(importer), source);
+  else if (path.isAbsolute(source)) absolute = source;
+  else return null;
+  const key = path.relative(__dirname, absolute).split(path.sep).join("/").replace(/\.ts$/, "");
+  return key in GENERATED_STUBS ? key : null;
 }
-const dashboardGeneratedFallback = {
-  name: "dashboard-generated-fallback",
+const generatedFallback = {
+  name: "generated-module-fallback",
   enforce: "pre" as const,
   resolveId(source: string, importer?: string) {
     if (!importer) return null;
-    const name = dashboardModuleName(source, importer);
-    const stub = name ? DASHBOARD_GENERATED_STUBS[name] : undefined;
-    if (!stub) return null;
-    if (fs.existsSync(path.resolve(dashboardDir, `${name}.ts`))) return null;
-    return path.resolve(__dirname, stub);
+    const key = generatedModuleKey(source, importer);
+    if (!key) return null;
+    if (fs.existsSync(path.resolve(__dirname, `${key}.ts`))) return null;
+    return path.resolve(__dirname, GENERATED_STUBS[key]);
   },
 };
 
@@ -41,8 +44,8 @@ const dashboardGeneratedFallback = {
 // after generate-code vi.mock('./catalog') no longer matches and the dashboard tests fail with
 // a TypeError (Issue #1185). Give each generated/stub state its own cache directory so a cache
 // never outlives the state it was written under.
-const dashboardGeneratedState = Object.keys(DASHBOARD_GENERATED_STUBS)
-  .map((source) => (fs.existsSync(path.resolve(dashboardDir, `${source}.ts`)) ? "1" : "0"))
+const generatedState = Object.keys(GENERATED_STUBS)
+  .map((key) => (fs.existsSync(path.resolve(__dirname, `${key}.ts`)) ? "1" : "0"))
   .join("");
 
 // prj:sync lists generator tests whose script the consumer replaces (Issue #1070); a
@@ -59,14 +62,14 @@ function prjSyncExcludedTests(): string[] {
 }
 
 export default defineConfig({
-  plugins: [react(), dashboardGeneratedFallback],
+  plugins: [react(), generatedFallback],
   test: {
     typecheck: { tsconfig: "./tsconfig.test.json" },
     fsModuleCachePath: path.resolve(
       __dirname,
       "node_modules",
       ".vitest-cache",
-      `dashboard-generated-${dashboardGeneratedState}`,
+      `generated-${generatedState}`,
     ),
     environment: "jsdom",
     globals: true,

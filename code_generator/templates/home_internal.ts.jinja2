@@ -1,0 +1,29 @@
+// AUTO-GENERATED - DO NOT EDIT
+// Plain internal module -- no module-level directive on purpose. It takes the acting user's id
+// and trusts it, so only code that took the id from the session (./home.ts) or that keeps the
+// result to that user (the top page) may call it. See docs/knowledge/home-page.md.
+
+import { getModelPermissions, toPermissions } from '@/lib/authz';
+import type { PageOpts } from '@/lib/_pagination';
+import type { {{ parent_pascal }} } from '@/lib/{{ parent }}/types';
+import { homeScopeFor, type HomePage, type HomeScopeOptions } from '@/lib/home/scope';
+import { get{{ parent_pascal }}Page } from './getters_internal';
+
+/**
+ * One page of {{ parent }} in top-page section `section` for `userId`: the entity's own list
+ * query (read permission and read scope included) narrowed to the section. Null when the
+ * section does not list {{ parent }}.
+ */
+export async function get{{ parent_pascal }}HomePage(
+  userId: string,
+  section: string,
+  opts: PageOpts,
+  options: HomeScopeOptions = {},
+): Promise<HomePage<{{ parent_pascal }}> | null> {
+  const home = await homeScopeFor('{{ parent }}', section, userId, options);
+  if (!home) return null;
+  const { permissions } = await getModelPermissions('{{ parent }}', userId);
+  if (!permissions.read) return { readable: false, candidateCount: home.candidateCount };
+  const page = await get{{ parent_pascal }}Page(opts, permissions, userId, home.scope);
+  return { readable: true, page, permissions: await toPermissions(permissions), candidateCount: home.candidateCount };
+}

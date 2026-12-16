@@ -84,13 +84,13 @@ vi.mock('./catalog', () => {
     findDashboardField: (n: string, f: string) => (n === 'ticket' ? fields.find((x) => x.name === f) : undefined),
   };
 });
-vi.mock('./access-scope', () => {
+vi.mock('@/lib/_access_scope', () => {
   const none = {
     should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false,
     is_self_only: false, self_only_admin_bypass: false, filter_values: {},
   };
   return {
-    DASHBOARD_ACCESS_SCOPES: {
+    ENTITY_ACCESS_SCOPES: {
       ticket: { ...none, should_filter_by_org: true, has_assignee_id: true },
       selfonly_ticket: { ...none, is_self_only: true },
       user: { ...none, should_filter_by_org: true },
@@ -235,7 +235,7 @@ describe.each(entryPoints)('dashboard aggregate via $name', ({ actor, call, deni
 describe('x-self-only and x-filter-values scope', () => {
   async function withScope(scope: Record<string, unknown>) {
     vi.resetModules();
-    vi.doMock('./access-scope', () => ({ DASHBOARD_ACCESS_SCOPES: { ticket: scope } }));
+    vi.doMock('@/lib/_access_scope', () => ({ ENTITY_ACCESS_SCOPES: { ticket: scope } }));
     return (await import('./aggregate-core')).aggregateForWidgetCore;
   }
   const base = {
@@ -259,7 +259,7 @@ describe('x-self-only and x-filter-values scope', () => {
 
   it('refuses an entity with no recorded scope facts', async () => {
     vi.resetModules();
-    vi.doMock('./access-scope', () => ({ DASHBOARD_ACCESS_SCOPES: {} }));
+    vi.doMock('@/lib/_access_scope', () => ({ ENTITY_ACCESS_SCOPES: {} }));
     const { aggregateForWidgetCore: core } = await import('./aggregate-core');
     await core('api-user', 'ticket', 'status');
     expect(m.ticketGroupBy.mock.calls[0][0].where).toEqual({ id: '__no_access__' });

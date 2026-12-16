@@ -1,0 +1,32 @@
+// AUTO-GENERATED - DO NOT EDIT
+// The sections of the signed-in top page and the entities each record section lists, in order.
+// Source: the top-level `x-home` key of code_generator/json_schema.yaml (all sections with the
+// defaults when it is absent); see docs/knowledge/home-page.md (Issue #1517).
+
+export type HomeSectionType =
+  | 'profile'
+  | 'approval_inbox'
+  | 'assigned'
+  | 'my_submissions'
+  | 'my_decisions'
+  | 'recent';
+
+export type HomeSection = {
+  type: HomeSectionType;
+  /** Default page size of each entity list; null for `profile`. */
+  limit: number | null;
+  /** Default period in days of `recent` / `my_decisions`; null for the others. */
+  days: number | null;
+  /** Entities (view keys) the section lists, in schema order; empty for `profile`. */
+  entities: string[];
+};
+
+export const HOME_SECTIONS: readonly HomeSection[] = [
+{% for s in sections %}
+  { type: '{{ s.type }}', limit: {{ s.limit if s.limit is not none else 'null' }}, days: {{ s.days if s.days is not none else 'null' }}, entities: {{ s.entities | tojson }} },
+{% endfor %}
+];
+
+export function findHomeSection(type: string): HomeSection | undefined {
+  return HOME_SECTIONS.find((s) => s.type === type);
+}
