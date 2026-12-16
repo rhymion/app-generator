@@ -1,6 +1,28 @@
 {
   "Home": {
-    "welcome": "アプリ自動生成PoCサイトへようこそ"
+    "welcome": "ようこそ、{name} さん",
+    "welcomeGuest": "アプリ自動生成PoCサイトへようこそ",
+    "sectionProfile": "ロールと組織",
+    "sectionApprovalInbox": "あなたの承認待ち",
+    "sectionAssigned": "あなたが担当者のもの",
+    "sectionMySubmissions": "審査中の申請",
+    "sectionMyDecisions": "最近承認・却下された申請",
+    "sectionRecent": "最近作成・更新したもの",
+    "roles": "ロール",
+    "organizations": "組織",
+    "noRoles": "ロールはありません。",
+    "noOrganizations": "所属している組織はありません。",
+    "empty": "該当するものはありません。",
+    "period": "過去 {days} 日",
+    "hiddenRecords": "ほかに読み取り権限のない{entity}が {count} 件あります。",
+    "settings": "表示設定",
+    "pageSize": "1 ページの件数",
+    "periodLabel": "期間",
+    "days": "{count} 日",
+    "save": "保存",
+    "reset": "既定に戻す",
+    "cancel": "キャンセル",
+    "saveFailed": "表示設定を保存できませんでした。"
   },
   "Common": {
     "add": "追加",

@@ -221,10 +221,8 @@ definitions:
         - image_id
         - password
         - mfa_enabled
-    x-relationships:
-      roles:
-        type: many-to-many
-        target: role
+    # The user's roles and organizations are shown on the top page (`x-home` profile section,
+    # Issue #1517), not here; administrators edit a user's roles on the `user` pages.
     # x-self-only (cmd_536): `setting` is a proxy view of the acting
     # user's OWN `user` row — id === creator_id always holds for every
     # real account (see lib/auth/creator-id-self-reference-guard.test.ts),
@@ -249,14 +247,6 @@ definitions:
         path: "@/components/setting/ApiKeyPanel"
         target:
           - view
-    required:
-      - roles
-    properties:
-      roles:
-        type: array
-        x-outputType: list
-        items:
-          $ref: "#/definitions/role"
 
   role:
     x-nav:

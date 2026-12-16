@@ -9,9 +9,51 @@ The schema decides which sections appear (`x-home`, see
 [schema-yaml-configuration.md](schema-yaml-configuration.md) §1.3). This document describes what the generator writes,
 how a section reads its records, and how the cached sections are invalidated.
 
-Status: the generated modules, the section scopes and the cache invalidation exist. The page itself
-(`app/[locale]/page.tsx`), the caching wrapper, the per-user page size and period, and the move of `setting.roles`
-are the next stages of the design (`app-generator-project-docs/planning/top-page-user-info-design.md`).
+Signed out, `/` shows only the welcome line.
+
+## The page
+
+`app/[locale]/page.tsx` (hand-written) greets the user and renders one card per section of `HOME_SECTIONS`, in the
+declared order. A record section with no entity to list (for example the approval sections when no entity has the
+`approvable` bridge) is not shown. Each card's content is behind its own `<Suspense>`, so a slow section does not hold
+up the others.
+
+| Part | File |
+|---|---|
+| Card: title, period, display settings | `components/home/HomeSectionCard.tsx`, `components/home/HomePreferencesControl.tsx` |
+| Profile: roles and organizations, each a link to its view page | `components/home/ProfileSection.tsx` |
+| Record section: one list per entity with records (the generated `HomeList`), and the count of records the user cannot read | `components/home/RecordSection.tsx` |
+| Data, cached per user | `lib/home/sections.ts` (`loadRecordSection`, `loadProfile`) |
+| Display settings | `lib/home/preferences.ts`, `lib/home/preferences-actions.ts` |
+
+An entity with nothing to show in a section is left out of it; a section with nothing at all says so. Within a section
+the entities keep the catalog's order (schema order, or the declared `entities:`). Messages are in the `Home` namespace
+of `messages/*.json`; entity names come from `EntityLabel`.
+
+## The user's display settings
+
+`x-home`'s `limit` and `days` are defaults. A user can choose, per record section, the page size (10, 20, 50 and the
+section's default) and, for `recent` and `my_decisions`, the period (7, 14, 30, 90 days and the default). The choice is
+stored on the user's own row, in `user.home_preferences` (Json, Prisma only, not in `json_schema.yaml`):
+
+```json
+{ "recent": { "limit": 20, "days": 30 }, "assigned": { "limit": 50 } }
+```
+
+- `saveHomePreferences(section, { limit, days })` and `resetHomePreferences(section)` (Server Actions) take the user
+  from the session, never from an argument, write only that user's row, and accept only the offered values. They are
+  the top page's only write; the direct `user.update` is listed in `check_handwritten_routes_allowlist.yaml`. The
+  security cases (no session, another user's row, invalid values, rate limit) are tested in
+  `lib/home/preferences-actions.test.ts`.
+- Reading (`readHomePreferences`) drops an unknown section and any value outside the choices, so a stale or
+  hand-edited document falls back to the defaults.
+- The next-page Server Action (`fetch<Entity>HomePage`) reads the period from the saved settings on the server.
+
+## `setting.roles` moved here
+
+The settings page used to show the user's roles (`roles` on the `setting` view). The default schema no longer declares
+it there, so the settings page and the `setting` API no longer show or return them; the roles and organizations are on
+the top page. The `user` pages still show and edit a user's roles for administrators.
 
 ## What the generator writes
 
@@ -20,7 +62,7 @@ are the next stages of the design (`app-generator-project-docs/planning/top-page
 | `lib/home/catalog.ts` | `HOME_SECTIONS`: each section's `type`, default `limit` and `days`, and the entities it lists |
 | `lib/<entity>/home_internal.ts` | `get<Entity>HomePage(userId, section, opts, options?)`: one page of the entity in a section. Internal: it trusts `userId` |
 | `lib/<entity>/home.ts` | `fetch<Entity>HomePage(section, opts)`: the Server Action a list calls for its next page. The user comes from the session |
-| `components/<entity>/HomeList.tsx` | the list: the list page's columns (`display_fields_code`, the same formatting), no create, delete or invalidate, the edit link when the entity has an edit page |
+| `components/<entity>/HomeList.tsx` | the list: the list page's columns (`display_fields_code`, the same formatting), no create, delete, invalidate or row selection (`selectable={false}`), the edit link when the entity has an edit page |
 | `lib/home/sources.ts` | `HOME_SOURCES`: entity -> `get<Entity>HomePage` |
 | `components/home/lists.tsx` | `HOME_LISTS`: entity -> its `HomeList` |
 | `lib/approval_request/resolve_target.ts` | also `resolveApprovableOrganizations()`, the batched organization lookup the approval inbox uses |
@@ -64,14 +106,28 @@ permission on the entity at all, it returns `{ readable: false, candidateCount }
 
 ## Cache invalidation
 
-The top page caches each section's data per user (next stage). A committed write expires the affected entries at
-once through `invalidateHomeTags()` (`lib/home/invalidate.ts`, `revalidateTag(tag, { expire: 0 })`):
+`lib/home/sections.ts` caches each entity list of each section, and the profile, with Next's data cache
+(`unstable_cache`). An entry belongs to one user: its key holds the user id, the section, the entity, the page size and
+the period. The cached function reads with the generated `get<Entity>HomePage`, so the read permission and read scope
+apply as on the entity's list page. Dates are kept through the cache's JSON storage by `lib/home/cache-codec.ts`.
+
+| Entry | Tags | Time limit |
+|---|---|---|
+| an entity list | `home:model:<model>`, `home:authz`, `home:user:<userId>`, plus `home:approval` in the approval sections | 30 s in `approval_inbox`, 60 s otherwise |
+| the profile | `home:authz`, `home:user:<userId>` | 300 s |
+
+A committed write expires the affected entries at once through `invalidateHomeTags()` (`lib/home/invalidate.ts`,
+`revalidateTag(tag, { expire: 0 })`, so the writer sees the change on the next visit):
 
 | Tag | Expired by |
 |---|---|
 | `home:model:<model>` | every generated service create, update and delete of the model, after the commit (`afterCommit`, so a write that joined an outer transaction waits for it) |
 | `home:approval` | a write to an entity with the `approvable` bridge (a submission creates approval requests); approve, reject and withdraw, through the Server Actions (`lib/approval_request/actions.ts`) and the REST routes (`app/api/approval_request/[id]/*`) |
 | `home:authz` | writes to `role`, `permission`, `user` and `organization`: they change what every user may see |
+| `home:user:<userId>` | the user's own display settings (`saveHomePreferences` / `resetHomePreferences`) |
+
+Every entry carries `home:authz`, so expiring it clears the whole top-page cache; `/api/test-utils/reset-caches`
+(called after every Cypress `db:reset`) does that.
 
 The approval actions also expire the model tag of the approved entity (`homeTagsForApproval()` in
 `lib/approval_request/actions_internal.ts`), since `on_approved` / `on_rejected` / `on_withdrawn` may change its rows.
@@ -79,7 +135,13 @@ The approval actions also expire the model tag of the approved entity (`homeTags
 The service tags come from `home_tags_for_write()` in `code_generator/generators.py`. Outside a Next.js request (vitest,
 the seed, scripts) `revalidateTag` throws; `invalidateHomeTags()` ignores that. A write that bypasses the generated
 services and the approval actions does not invalidate anything; the sections' time limit bounds how long a stale copy
-lives.
+lives. So does a self-hosted deployment with several instances: Next's data cache is per instance there, and
+`revalidateTag` reaches only the instance that handled the write. A revoked read permission can also show in a list
+for up to the time limit (plus the 30-second permission cache); the record's own page always checks the current
+permission.
+
+A list labels a relation column from another model; a write to that model does not expire the list, so a changed
+label shows within the time limit.
 
 ## Tests
 
@@ -87,5 +149,10 @@ lives.
   the generated modules (the list has no create, delete or invalidate).
 - `lib/home/scope.test.ts`, `lib/home/approvals.test.ts`, `lib/home/invalidate.test.ts`: the section scopes, the
   approval rules and the invalidation.
+- `lib/home/preferences.test.ts`, `lib/home/preferences-actions.test.ts`, `lib/home/sections.test.ts`,
+  `lib/home/cache-codec.test.ts`: the display settings and their action, the cache keys, tags and time limits.
+- `components/home/*.test.tsx`: the settings control, the record and profile sections.
+- `cypress/e2e/home_page.cy.ts`: the page in the browser: greeting, profile links, a recent record with the list
+  columns and no create or delete, saving, keeping and resetting a period, nothing without a session.
 - The generated home modules compile in `test:e2e:build` (the default schema's `recent` section) and in the
   security-matrix fixture gate (`assigned` and the approval sections).

@@ -384,6 +384,20 @@ describe('DataGridClient', () => {
   });
 
   describe('Additional Functionality', () => {
+    it('has row selection checkboxes by default and none when selectable is false (top page, Issue #1517)', async () => {
+      const { container, unmount } = renderWithIntl(
+        <DataGridClient primaryField="name" src={createMockData(2)} basePath="/books" entityLabel="Book" />
+      );
+      await waitFor(() => expect(container.querySelectorAll('input[type="checkbox"]').length).toBeGreaterThan(0));
+      unmount();
+
+      const view = renderWithIntl(
+        <DataGridClient primaryField="name" src={createMockData(2)} basePath="/books" entityLabel="Book" selectable={false} />
+      );
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Item 1' })).toBeInTheDocument());
+      expect(view.container.querySelectorAll('input[type="checkbox"]').length).toBe(0);
+    });
+
     it('renders create new button with correct label', async () => {
       const mockData = createMockData(2);
       renderWithIntl(

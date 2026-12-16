@@ -2634,7 +2634,13 @@ def generate(schema_path: str, output_dir: str) -> None:
         sys.exit(1)
     _home_listed = {name for section in home_catalog for name in section['entities']}
     home_entities = [
-        {'parent': name, 'pascal': home_list_contexts[name]['parent_pascal']}
+        {
+            'parent': name,
+            'pascal': home_list_contexts[name]['parent_pascal'],
+            # The Prisma model behind the entity (a proxy view shares its model): the cache tag
+            # `home:model:<model>` the generated service expires on a write.
+            'model': home_list_contexts[name]['model'],
+        }
         for name in home_eligibility
         if name in _home_listed
     ]

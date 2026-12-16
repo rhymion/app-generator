@@ -16,14 +16,20 @@ const GENERATED_STUBS: Record<string, string> = {
   "lib/_access_scope": "test/stubs/access-scope.ts",
   "lib/home/catalog": "test/stubs/home-catalog.ts",
   "lib/approval_request/resolve_target": "test/stubs/resolve-target.ts",
+  "lib/home/sources": "test/stubs/home-sources.ts",
+  "components/home/lists": "test/stubs/home-lists.ts",
 };
+// A generated module is a .ts or a .tsx file.
+function generatedExists(key: string): boolean {
+  return fs.existsSync(path.resolve(__dirname, `${key}.ts`)) || fs.existsSync(path.resolve(__dirname, `${key}.tsx`));
+}
 function generatedModuleKey(source: string, importer: string): string | null {
   let absolute: string;
   if (source.startsWith("@/")) absolute = path.resolve(__dirname, source.slice(2));
   else if (source.startsWith("./") || source.startsWith("../")) absolute = path.resolve(path.dirname(importer), source);
   else if (path.isAbsolute(source)) absolute = source;
   else return null;
-  const key = path.relative(__dirname, absolute).split(path.sep).join("/").replace(/\.ts$/, "");
+  const key = path.relative(__dirname, absolute).split(path.sep).join("/").replace(/\.tsx?$/, "");
   return key in GENERATED_STUBS ? key : null;
 }
 const generatedFallback = {
@@ -33,7 +39,7 @@ const generatedFallback = {
     if (!importer) return null;
     const key = generatedModuleKey(source, importer);
     if (!key) return null;
-    if (fs.existsSync(path.resolve(__dirname, `${key}.ts`))) return null;
+    if (generatedExists(key)) return null;
     return path.resolve(__dirname, GENERATED_STUBS[key]);
   },
 };
@@ -45,7 +51,7 @@ const generatedFallback = {
 // a TypeError (Issue #1185). Give each generated/stub state its own cache directory so a cache
 // never outlives the state it was written under.
 const generatedState = Object.keys(GENERATED_STUBS)
-  .map((key) => (fs.existsSync(path.resolve(__dirname, `${key}.ts`)) ? "1" : "0"))
+  .map((key) => (generatedExists(key) ? "1" : "0"))
   .join("");
 
 // prj:sync lists generator tests whose script the consumer replaces (Issue #1070); a

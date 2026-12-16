@@ -103,6 +103,9 @@ export default async function {{ parent_pascal }}HomeList({
       permissions={data.permissions}
       basePath="/{{ parent }}"
       allowCreate={false}
+{% if list_component != 'CardListClient' %}
+      selectable={false}
+{% endif %}
       allowEdit={ {{ 'true' if can_update else 'false' }} }
 {% if display_fields_code %}
       displayFields={[

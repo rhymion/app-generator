@@ -239,6 +239,8 @@ default schema declares the full list, so it doubles as the example.
 
 - `limit` (1-50, default 10) is the default page size of each entity's list in the section.
 - `days` (1-365, default 14) is the default period.
+- Both are defaults: each user can choose another page size and period on the top page (stored in
+  `user.home_preferences`, see [home-page.md](home-page.md) "The user's display settings").
 - `entities` narrows the section to these entities, in this order. Without it the section lists every entity
   that can appear in it, in schema order.
 

@@ -208,6 +208,17 @@ def test_internal_module_has_no_directive_and_the_action_takes_the_user_from_the
     assert action.startswith("'use server';")
     assert 'export async function fetchTicketHomePage(section: string, opts: PageOpts)' in action
     assert 'const userId = await getSessionUserIdOrThrow();' in action
+    # The period comes from the user's own saved settings, read on the server (never from the client).
+    assert "const { days } = await readSectionSettings(userId, section);" in action
+    assert 'getTicketHomePage(userId, section, opts, { days: days ?? undefined })' in action
+
+
+def test_sources_map_each_entity_to_its_model_for_the_cache_tags():
+    out = _env().get_template('home_sources.ts.jinja2').render(
+        entities=[{'parent': 'setting', 'pascal': 'Setting', 'model': 'user'}],
+    )
+    assert "'setting': getSettingHomePage," in out
+    assert "HOME_ENTITY_MODELS: Record<string, string> = {\n  'setting': 'user',\n};" in out
 
 
 def _list_ctx(**overrides) -> dict:
@@ -233,6 +244,7 @@ def _list_ctx(**overrides) -> dict:
 def test_home_list_is_read_only_apart_from_the_edit_link():
     out = _env().get_template('home_list.tsx.jinja2').render(**_list_ctx())
     assert 'allowCreate={false}' in out
+    assert 'selectable={false}' in out
     assert 'allowEdit={ true }' in out
     assert 'removeAction' not in out
     assert 'invalidateAction' not in out

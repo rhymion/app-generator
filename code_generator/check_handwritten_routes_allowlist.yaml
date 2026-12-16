@@ -87,6 +87,8 @@ direct_writes:
     reason: Mobile sign-in; password (and MFA) is the credential; creates the caller's mobile_session row.
   - path: app/api/notifications/mark-read/route.ts
     reason: Marks the caller's own notifications as read (filtered by recipient).
+  - path: lib/home/preferences-actions.ts
+    reason: Saves the signed-in user's own top-page display settings (user.update on the session user only, the Prisma-only home_preferences column); only offered values are accepted.
   - path: lib/_notifier.ts
     reason: Notification fan-out called by the generated service after a checked write; notification has no generated service.
   - path: lib/account-link/index.ts

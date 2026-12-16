@@ -253,6 +253,9 @@ ALLOWLIST: list[tuple[str, str, str]] = [
      'Subject is the session user; lists, issues, limits, re-dates or revokes only that user\'s own API keys '
      '(rows found by id AND user_id, another user\'s key id is answered as not found); a key may be limited only to '
      'roles the user holds and Creator / Assignee; the new key is returned once.'),
+    (r'lib/home/preferences-actions\.ts', r'(?:save|reset)HomePreferences',
+     'Subject is the session user; writes only that user\'s own top-page display settings, and only values the '
+     'section offers (Issue #1517).'),
     (r'lib/attachment/direct_actions\.ts', r'createDirectAttachment',
      'Actor comes from the session and the update is scoped to rows that actor uploaded and not yet linked.'),
     # --- delegating wrappers: the check lives in the delegate ---
