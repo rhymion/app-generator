@@ -215,8 +215,10 @@ relation `assignees` when its members should get the Assignee role.
 - **Proxy views** use the same assignees: both fields are decided by the model, so every view of it (an
   `x-view-of` proxy included) applies them. The grants are still per view: the proxy view's own `Assignee` permission
   rows decide what an assignee may do there, so a view without Assignee grants gives an assignee nothing.
-- **Notifications are not part of it**: the `assigned` notification (`notification-triggers.md`) and the comment
-  recipients still follow `assignee_id` only. Being one of several `assignees` grants access, not a notification.
+- **Notifications**: a user the write adds to `assignees` gets the same `assigned` notification as a new
+  `assignee_id`, and a new comment notifies every member too (`notification-triggers.md`, "Members of `assignees`").
+- **Top page**: the `assigned` section (`home-page.md`) lists the records the user is a member of `assignees` of, as
+  well as those whose `assignee_id` is the user.
 
 Where the generated code decides the grant:
 
@@ -228,6 +230,9 @@ Where the generated code decides the grant:
 | Global search (raw SQL) | `assignee_id = $userId` | `id IN (SELECT …)` over the join table `_<RelationName>` (or the `user` foreign key for a one-to-many) |
 | Reachability of a referenced row (`lib/_reachability.ts`) | the row's `assignee_id` | the loader includes the ids (`_fk_load_query` in `build_context.py`) |
 | Bulk routes and the Server Action delete | `isRecordAssignee(existing, actorId)` | same |
+| Top page `assigned` section (`lib/home/scope.ts`, facts from `lib/_access_scope.ts`) | `{ assignee_id: userId }` | `{ assignees: { some: { id: userId } } }` (`OR` of both when the entity has both) |
+| `assigned` notification (`service.ts`, after the commit) | the new `assignee_id`, when it changed | the members the create / update added (read after `afterCreate` / `afterUpdate`) |
+| Comment notification recipients (`_comment_recipient_list` in `build_context.py`) | `parentRow.assignee_id` | every id of `parentRow.assignees` |
 
 A record loaded without these fields has no assignee: the check fails closed. Every place that reads a record for a
 record-scoped check must load it through `item_context_select` or `get<Entity>Detail` (or add the same select).

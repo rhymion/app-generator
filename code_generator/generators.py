@@ -3671,6 +3671,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     child_params_for_add    = ctx['child_params_for_add']
     child_params_for_update = ctx['child_params_for_update']
     has_assignee_id         = ctx.get('has_assignee_id', False)
+    has_assignees           = ctx.get('has_assignees', False)
     child_assignee_notify_create_code = ctx.get('child_assignee_notify_create_code', '')
     child_assignee_notify_update_code = ctx.get('child_assignee_notify_update_code', '')
     # cmd_846(c): post-approval edit/delete lockdown -- see
@@ -4335,7 +4336,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
         # _build_approval_create_block_for_entity, which emits the call).
         + (f"\nimport {{ afterSubmit }} from '@/lib/{model}/service_after_submit';" if has_approvable_bridge else '')
         + (f"\nimport {{ notify }} from '@/lib/_notifier';"
-           if has_assignee_id or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
+           if has_assignee_id or has_assignees or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
         + (f"\nimport {{ notifyApprovalRequestCreated }} from '@/lib/_notifyApprovalRequest';"
            f"\nimport {{ resolveApprovableOrganization }} from '@/lib/approval_request/resolve_target';"
            if (approval_lines_post_create_code or approval_lines_post_update_code

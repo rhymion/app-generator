@@ -1850,15 +1850,25 @@ def _build_mention_record_resolver(parent: str, model: str, item_select: str, sc
     )
 
 
+def _comment_recipient_list(has_assignee_id: bool, item_select: str) -> str:
+    """The users a new comment notifies (trigger #4): the record's creator, its `assignee_id`
+    and, when the record has an `assignees` relation (Issue #1521), every member of it. The
+    parent row is read with ``item_select`` (the entity's item_context_select), which selects
+    the members' ids exactly when the model has that relation."""
+    parts = ['parentRow.creator_id']
+    if has_assignee_id:
+        parts.append('parentRow.assignee_id')
+    if ASSIGNEES_ID_SELECT in item_select:
+        parts.append('...parentRow.assignees.map((a) => a.id)')
+    return '[' + ', '.join(parts) + ']'
+
+
 def _build_comment_actions(comment_children: list[dict], parent: str, model: str, has_assignee_id: bool, comment_has_mention: bool = False,
                            item_select: str = '{ id: true, creator_id: true }', scope: dict | None = None) -> str:
     scope = scope or {}
     item_select, org_expr = _mention_record_org(comment_has_mention, item_select, scope)
     parent_pascal = to_pascal_case(parent)
-    recipient_list = (
-        "[parentRow.creator_id, parentRow.assignee_id]"
-        if has_assignee_id else "[parentRow.creator_id]"
-    )
+    recipient_list = _comment_recipient_list(has_assignee_id, item_select)
     lines = []
     for c in comment_children:
         child_model   = c['name']
@@ -1905,7 +1915,7 @@ export async function add{parent_pascal}Comment({parent_id_prop}: string, messag
     select: {{ id: true }},
   }});
   // Trigger #4 (notification design 2026-05-11): notify the entity creator
-  // and (if present) assignee; never the commenter themselves.
+  // and (if present) assignee and assignees members; never the commenter themselves.
   const recipients = new Set<string>(
     {recipient_list}.filter((id): id is string => Boolean(id) && id !== userId)
   );
@@ -1952,10 +1962,7 @@ def _build_comment_actions_bridge(parent: str, model: str, has_assignee_id: bool
     scope = scope or {}
     item_select, org_expr = _mention_record_org(comment_has_mention, item_select, scope)
     parent_pascal = to_pascal_case(parent)
-    recipient_list = (
-        "[parentRow.creator_id, parentRow.assignee_id]"
-        if has_assignee_id else "[parentRow.creator_id]"
-    )
+    recipient_list = _comment_recipient_list(has_assignee_id, item_select)
     # Mention notifications (cmd_522): encodeMentions() retired from the save
     # path — see _build_comment_actions for the rationale. The bridge variant
     # has no direct parent FK on the comment row (only commentable_id), so the
@@ -1994,7 +2001,7 @@ export async function add{parent_pascal}Comment(commentable_id: string, message:
   await enforceActionRateLimit(userId);
 {add_access}  const created = await createComment({{ message, commentable_id, creator_id: userId }});
   // Trigger #4 (notification design 2026-05-11): notify the entity creator
-  // and (if present) assignee; never the commenter themselves.
+  // and (if present) assignee and assignees members; never the commenter themselves.
   const recipients = new Set<string>(
     {recipient_list}.filter((id): id is string => Boolean(id) && id !== userId)
   );

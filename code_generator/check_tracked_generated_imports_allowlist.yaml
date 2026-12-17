@@ -49,7 +49,8 @@ exemptions:
   - path: lib/home/scope.ts
     targets:
       - lib/home/catalog.ts
-    reason: The top page's section scopes read the generated x-home catalog, which exists only in generated apps.
+      - lib/_access_scope.ts
+    reason: The top page's section scopes read the generated x-home catalog and, for the assigned section, the generated access-scope facts (assignee_id / assignees), which exist only in generated apps.
   - path: lib/home/preferences.ts
     targets:
       - lib/home/catalog.ts

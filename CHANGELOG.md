@@ -18,8 +18,11 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `user`) gives each member the `Assignee` role's permissions on the record: record checks, list and dashboard read
   scope, global search, bulk routes, reachability of a referenced row. It is read from the Prisma model, so it applies
   on every view of the model (proxy views included) whether or not the screens show the field; any other shape under
-  that name fails generation. Members get no `assigned` notification. See
-  `docs/knowledge/multi-tenancy-and-permissions.md` ("Who is assigned to a record").
+  that name fails generation. A user a create or update adds to `assignees` gets the `assigned` notification (not
+  the actor, nor a user already told through `assignee_id`), a new comment notifies every member, and the top page's
+  `assigned` section lists the records the user is a member of. See
+  `docs/knowledge/multi-tenancy-and-permissions.md` ("Who is assigned to a record") and
+  `docs/knowledge/notification-triggers.md`.
 - **An after-hook can write another entity in the parent's transaction through a checked entry point** (Issue
   #1502): `lib/<entity>/checked.ts` gets `checkedAdd<Entity>InTx(tx, actorId, ...)` and the update / delete forms.
   They run the same permission, validation, audit and hook steps inside the hook's `tx`; a failure there rolls back

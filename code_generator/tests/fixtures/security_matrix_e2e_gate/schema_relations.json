@@ -7,6 +7,7 @@
     "updated_sx_tasks sx_task[] @relation(\"SxTaskUpdater\")",
     "assigned_sx_tasks sx_task[] @relation(\"SxTaskAssignee\")",
     "team_sx_tasks sx_task[] @relation(\"SxTaskAssignees\")",
+    "team_sx_accounts sx_account[] @relation(\"SxAccountAssignees\")",
     "created_sx_splits sx_split[] @relation(\"SxSplitCreator\")",
     "updated_sx_splits sx_split[] @relation(\"SxSplitUpdater\")",
     "created_sx_profiles sx_profile[] @relation(\"SxProfileCreator\")",

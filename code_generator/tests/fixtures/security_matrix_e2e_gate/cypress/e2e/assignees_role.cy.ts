@@ -6,7 +6,8 @@
 //   - the list, the detail, single and bulk update and delete, and the global search reach only the
 //     first task, and a refused write leaves the database unchanged;
 //   - the proxy view sx_open_task applies the same assignees with its own Assignee grant;
-//   - taking the actor out of `assignees` takes the task out of their reach.
+//   - taking the actor out of `assignees` takes the task out of their reach;
+//   - the top page's "Assigned to you" section lists a task the signed-in user is a member of.
 import { seedRow, seedScopedActor, type SecurityActor } from '../../support/security_helpers';
 import { TEST_CREDENTIALS } from '../../support/test-credentials';
 
@@ -164,5 +165,31 @@ describe('Assignee role through the many-to-many `assignees` of sx_task (Issue #
     cy.task('security:updateRow', { model: 'sx_task', id: mine.id, data: { assignees: { set: [{ id: adminId }] } } });
     listIds(actor, TASK_API).then((ids) => expect(ids).not.to.include(mine.id));
     send(actor, 'GET', `${TASK_API}/${mine.id}`).its('status').should('eq', 403);
+  });
+});
+
+describe('the top page lists the tasks the user is a member of (Issue #1521)', () => {
+  it('shows a task in "Assigned to you" through assignees, and not a task the user is not on', () => {
+    let memberTitle = '';
+    let otherTitle = '';
+    seedWorld();
+    cy.then(() =>
+      teamMember().then((a) => {
+        // Neither task names the administrator in assignee_id; only the first has them among its assignees.
+        memberTitle = uniq('home member task');
+        otherTitle = uniq('home other task');
+        newTask(memberTitle, [adminId]);
+        newTask(otherTitle, [a.userId]);
+      }),
+    );
+    Cypress.session.clearAllSavedSessions();
+    cy.clearCookies();
+    cy.visit('/en/');
+    cy.login(TEST_CREDENTIALS.email, TEST_CREDENTIALS.password);
+    cy.visit('/en/');
+    cy.get('section[aria-label="Assigned to you"]', { timeout: 15000 }).within(() => {
+      cy.then(() => cy.contains(memberTitle).should('be.visible'));
+      cy.then(() => cy.contains(otherTitle).should('not.exist'));
+    });
   });
 });

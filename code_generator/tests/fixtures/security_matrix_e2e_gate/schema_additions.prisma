@@ -30,6 +30,9 @@ model sx_account {
   organization    organization @relation(fields: [organization_id], references: [id])
   assignee_id     String?
   assignee        user?        @relation("SxAccountAssignee", fields: [assignee_id], references: [id])
+  // Issue #1521: editable members (x-relationships in json_schema.yaml); each gets the Assignee role and the
+  // `assigned` notification when a write adds them (assignees_notify.cy.ts).
+  assignees       user[]       @relation("SxAccountAssignees")
   commentable_id  String       @unique
   commentable     commentable  @relation(fields: [commentable_id], references: [id], onDelete: Cascade)
   sx_tasks        sx_task[]

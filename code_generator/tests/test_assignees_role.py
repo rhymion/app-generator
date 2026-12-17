@@ -31,6 +31,7 @@ model thing {
 }
 model user {
   id     String  @id
+  name   String
   things thing[] @relation("ThingAssignees")
 }
 '''
@@ -301,3 +302,85 @@ def test_attachment_owner_selects_assignee_ids(tmp_path):
     assert owners == [{'name': 'thing', 'has_assignee': False, 'has_assignees': True}]
     out = _env().get_template('attachment_actions.ts.jinja2').render(owners=owners)
     assert 'thing: { select: { id: true, creator_id: true, assignees: { select: { id: true } } } },' in out
+
+
+# --- notifications (assigned, comments) and the top page --------------------------
+
+def _service_out(ctx: dict, schema: dict) -> str:
+    from generators import service_context
+    return _env().get_template('service.ts.jinja2').render(**{**ctx, **service_context(ctx, schema)})
+
+
+def test_service_notifies_members_added_by_create_and_update(thing_ctx):
+    out = _service_out(thing_ctx, _schema())
+    assert "import { notify } from '@/lib/_notifier';" in out
+    # Read in the transaction after the hooks, so a member an after-hook adds is told too.
+    after_create = out.index('await afterCreate(tx, created.id);')
+    assert out.index('_newAssigneeIds = ((await tx.thing.findUnique(', after_create) > after_create
+    after_update = out.index('await afterUpdate(tx, id);')
+    assert out.index('_newAssigneeIds = ((await tx.thing.findUnique(', after_update) > after_update
+    assert out.index('_prevAssigneeIds = ((await tx.thing.findUnique(') < out.index('await tx.thing.update(')
+    # Create: every member but the actor, never on an idempotent replay.
+    create_notify = out[out.index('if (!_idempotentReplay) {'):]
+    assert 'for (const _assigneeId of _newAssigneeIds) {' in create_notify
+    assert "    if (_assigneeId === actorId) continue;" in out
+    # Update: only the members the update added.
+    assert 'if (_prevAssigneeIds.includes(_assigneeId) || _assigneeId === actorId) continue;' in out
+    assert out.count("notify(_assigneeId, 'assigned', {") == 2
+    # Nothing about the assignee_id column on an entity that has none.
+    assert '_newAssigneeId ' not in out and 'result.assignee_id' not in out
+
+
+def test_service_with_both_fields_tells_a_user_once(tmp_path):
+    set_prisma_models(_models(tmp_path, _M2M))
+    try:
+        schema = _schema(with_assignee_id=True)
+        ctx = build_context(_entity(), schema)
+        out = _service_out(ctx, schema)
+    finally:
+        set_prisma_models({})
+    assert 'if (_assigneeId === actorId || _assigneeId === result.assignee_id) continue;' in out
+    assert 'if (_assigneeId === _newAssigneeId && _newAssigneeId !== _prevAssigneeId) continue;' in out
+
+
+def test_service_without_assignees_reads_no_members(tmp_path):
+    set_prisma_models({})
+    try:
+        ctx = build_context(_entity(), _schema())
+        out = _service_out(ctx, _schema())
+    finally:
+        set_prisma_models({})
+    assert '_newAssigneeIds' not in out and '_prevAssigneeIds' not in out
+    assert "import { notify } from '@/lib/_notifier';" not in out
+
+
+def test_comment_recipients_include_assignees_members():
+    from build_context import _comment_recipient_list
+    with_members = '{ id: true, creator_id: true, assignees: { select: { id: true } } }'
+    assert _comment_recipient_list(False, with_members) == (
+        '[parentRow.creator_id, ...parentRow.assignees.map((a) => a.id)]'
+    )
+    assert _comment_recipient_list(True, with_members) == (
+        '[parentRow.creator_id, parentRow.assignee_id, ...parentRow.assignees.map((a) => a.id)]'
+    )
+    assert _comment_recipient_list(True, '{ id: true, creator_id: true, assignee_id: true }') == (
+        '[parentRow.creator_id, parentRow.assignee_id]'
+    )
+    assert _comment_recipient_list(False, '{ id: true, creator_id: true }') == '[parentRow.creator_id]'
+
+
+def test_comment_actions_notify_assignees_members(thing_ctx):
+    from build_context import _build_comment_actions_bridge
+    code = _build_comment_actions_bridge('thing', 'thing', False, False, thing_ctx['item_context_select'], {})
+    assert '[parentRow.creator_id, ...parentRow.assignees.map((a) => a.id)].filter(' in code
+    assert ASSIGNEES_ID_SELECT in code
+
+
+def test_home_assigned_section_takes_an_entity_with_assignees():
+    import home_config
+    types = home_config.eligible_section_types(
+        {'can_view': True, 'has_assignees': True}, has_list_page=True, approvable=False)
+    assert home_config.ASSIGNED in types
+    types = home_config.eligible_section_types(
+        {'can_view': True}, has_list_page=True, approvable=False)
+    assert home_config.ASSIGNED not in types

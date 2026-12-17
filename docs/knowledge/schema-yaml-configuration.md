@@ -232,7 +232,7 @@ default schema declares the full list, so it doubles as the example.
 |---|---|---|
 | `profile` | the user's roles and organizations | none |
 | `approval_inbox` | records the user can approve or reject now | `limit`, `entities` |
-| `assigned` | records whose `assignee_id` is the user | `limit`, `entities` |
+| `assigned` | records whose `assignee_id` is the user, or with the user among the members of an `assignees` relation (Issue #1521) | `limit`, `entities` |
 | `my_submissions` | records the user submitted that are still in review | `limit`, `entities` |
 | `my_decisions` | records the user submitted that were approved or rejected within `days` | `limit`, `days`, `entities` |
 | `recent` | records the user created or last updated within `days` | `limit`, `days`, `entities` |
@@ -245,7 +245,7 @@ default schema declares the full list, so it doubles as the example.
   that can appear in it, in schema order.
 
 Which entities can appear: an entity needs its list page (with a table) and its view page. Then `assigned` needs an
-`assignee_id` column, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
+`assignee_id` column or an `assignees` relation to `user`, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
 an `x-self-only` one. An unknown `type`, a repeated `type`, a key the section does not take, a value out of range, or
 an `entities` name that cannot appear in the section fails generation (`code_generator/home_config.py`).
 
