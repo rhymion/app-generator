@@ -13,6 +13,16 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   sets the page size and period of a section (stored in the new `user.home_preferences`). The lists are cached
   per user and expired when the generated services or the approval actions write. See
   `docs/knowledge/home-page.md` and `docs/knowledge/schema-yaml-configuration.md` §1.3.
+- **The Assignee role applies to every member of a to-many `assignees` relation** (Issue #1521): next to
+  `assignee_id`, a Prisma relation `assignees user[]` (implicit many-to-many, or one-to-many with the foreign key on
+  `user`) gives each member the `Assignee` role's permissions on the record: record checks, list and dashboard read
+  scope, global search, bulk routes, reachability of a referenced row. It is read from the Prisma model, so it applies
+  on every view of the model (proxy views included) whether or not the screens show the field; any other shape under
+  that name fails generation. A user a create or update adds to `assignees` gets the `assigned` notification (not
+  the actor, nor a user already told through `assignee_id`), a new comment notifies every member, and the top page's
+  `assigned` section lists the records the user is a member of. See
+  `docs/knowledge/multi-tenancy-and-permissions.md` ("Who is assigned to a record") and
+  `docs/knowledge/notification-triggers.md`.
 - **An after-hook can write another entity in the parent's transaction through a checked entry point** (Issue
   #1502): `lib/<entity>/checked.ts` gets `checkedAdd<Entity>InTx(tx, actorId, ...)` and the update / delete forms.
   They run the same permission, validation, audit and hook steps inside the hook's `tx`; a failure there rolls back
@@ -83,6 +93,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   of drawing their bars on top of each other. See `docs/knowledge/dashboard-guide.md` ("Problem messages").
 
 ### Fixed
+- **The Server Action delete honours the Assignee role** (found while doing Issue #1521): `remove<Entity>` read only
+  `id` and `creator_id`, so a user with only an Assignee `delete` grant could never delete a record assigned to them
+  from the list page; it now reads the same record context as the REST routes.
 - **The view page passes a snake_case `x-custom-component` field by its record name** (Issue #1503):
   `<ClearedLayout value={src.cleared_layout} />` instead of the camelCase `src.clearedLayout`, which failed the type
   check (TS2551).

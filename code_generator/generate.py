@@ -94,6 +94,7 @@ from validate import (
     validate_attachment_provenance_columns,
     validate_direct_attachment_prerequisite,
     validate_direct_attachment_reverse_fields,
+    validate_assignees_relations,
     validate_write_once_stub_asymmetry,
     validate_generator_config, mobile_generation_enabled, audit_log_storage_enabled, mobile_settings,
     SchemaValidationError,
@@ -115,6 +116,7 @@ from generators_test import (
     set_prisma_uniques,
 )
 from schema_deriver import collect_unique_columns, parse_prisma_schema
+from assignee_scope import resolve_assignees_relation
 from entity_read_cache import CACHE_KEY as READ_CACHE_KEY, relation_map as read_cache_relation_map
 from validation_context import build_validation_context
 from manifest import ManifestRecorder, sha256_file, sha256_text
@@ -1587,6 +1589,7 @@ def generate(schema_path: str, output_dir: str) -> None:
         validate_direct_attachment_prerequisite(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
         validate_direct_attachment_reverse_fields(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
         home_sections = home_config.resolve_home_sections(schema)
+        validate_assignees_relations(Path(output_dir) / 'prisma' / 'schema.prisma')
     except SchemaValidationError as exc:
         print(f'\n{exc}', file=sys.stderr)
         sys.exit(1)
@@ -1794,6 +1797,7 @@ def generate(schema_path: str, output_dir: str) -> None:
             'should_filter_by_org': bool(ctx.get('should_filter_by_org')),
             'org_relationship_optional': bool(ctx.get('org_relationship_optional')),
             'has_assignee_id': bool(ctx.get('has_assignee_id')),
+            'has_assignees': bool(ctx.get('has_assignees')),
             'is_self_only': bool(ctx.get('is_self_only')),
             'self_only_admin_bypass': bool(ctx.get('self_only_admin_bypass')),
             'filter_values': dict(ctx.get('filter_values') or {}),
@@ -2514,6 +2518,8 @@ def generate(schema_path: str, output_dir: str) -> None:
             'should_filter_by_org': _split_scope['should_filter_by_org'],
             'org_relationship_optional': _split_scope['org_relationship_optional'],
             'is_self_only': _split_scope['is_self_only'],
+            # The record-scoped check below reads the parent's assignees (Issue #1521).
+            'has_assignees': _split_scope['has_assignees'],
         }
 
         # Coarse permission for the split route, chosen once per entity from its
@@ -3596,6 +3602,10 @@ def generate(schema_path: str, output_dir: str) -> None:
         # creator_id is always auto-injected by the code generator (present in every Prisma model)
         # assignee_id is entity-specific; check schema properties
         has_assignee_id = 'assignee_id' in all_props
+        # Issue #1521: a to-many `assignees` relation to user, read from the
+        # Prisma model (the same rule as build_context's has_assignees). The
+        # raw SQL tests membership through the join table / the user row.
+        _assignees_rel = resolve_assignees_relation(prisma_model, _prisma_models)
         # x-self-only: same invariant as build<Entity>AccessWhere — the global
         # cross-entity search union must not surface another user's rows
         # through a side channel just because the per-entity page filters
@@ -3687,6 +3697,9 @@ def generate(schema_path: str, output_dir: str) -> None:
             'org_id_field':          effective_org_id_field,
             'org_relationship_optional': org_relationship_optional,
             'has_assignee_id':       has_assignee_id,
+            'has_assignees':         _assignees_rel is not None,
+            'assignees_sql':         _assignees_rel.sql_membership(f'"{prisma_model}".id') if _assignees_rel else '',
+            'parent_assignees_sql':  _assignees_rel.sql_membership('parent.id') if _assignees_rel else '',
             'is_self_only':          is_self_only,
             'filter_values':         filter_values,  # cmd_874/subtask_874f
             # Pre-computed TypeScript identifiers (avoids Jinja2/TypeScript ${{{...}}} delimiter conflict)

@@ -114,6 +114,9 @@ export async function build{{ parent_pascal }}AccessWhere(
 {% if has_assignee_id %}
     if (perms.assignee?.read && userId) or.push({ assignee_id: userId });
 {% endif %}
+{% if has_assignees %}
+    if (perms.assignee?.read && userId) or.push({ assignees: { some: { id: userId } } });
+{% endif %}
     if (or.length === 0) {
       // No read scope at all — force empty result without throwing here.
       and.push({ id: '__no_access__' });

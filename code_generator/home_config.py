@@ -136,7 +136,7 @@ def eligible_section_types(ctx: dict, *, has_list_page: bool, approvable: bool) 
     so the entity needs both pages (`has_list_page`: list page generated with a
     table, `can_view`). Then:
 
-    - assigned: an `assignee_id` column;
+    - assigned: an `assignee_id` column or an `assignees` relation to user (Issue #1521);
     - recent: every generated model has creator_id / updater_id, but an
       `x-self-only` entity (the user's own settings) is left out;
     - the approval sections: the `approvable` bridge.
@@ -144,7 +144,7 @@ def eligible_section_types(ctx: dict, *, has_list_page: bool, approvable: bool) 
     if not (has_list_page and ctx.get('can_view')):
         return set()
     types: set[str] = set()
-    if ctx.get('has_assignee_id'):
+    if ctx.get('has_assignee_id') or ctx.get('has_assignees'):
         types.add(ASSIGNED)
     if not ctx.get('is_self_only'):
         types.add(RECENT)
@@ -188,7 +188,7 @@ def build_home_catalog(sections: list[dict], eligibility: dict[str, set[str]]) -
 
 def _why(section_type: str) -> str:
     if section_type == ASSIGNED:
-        return 'it also needs an assignee_id column'
+        return 'it also needs an assignee_id column or an assignees relation to user'
     if section_type == RECENT:
         return 'an x-self-only entity is never shown'
     return 'it also needs the approvable bridge (x-relationship type one-to-one_bridge, target approvable)'

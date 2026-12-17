@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/home/catalog', () => {
   const sections = [
     { type: 'profile', limit: null, days: null, entities: [] },
-    { type: 'assigned', limit: 10, days: null, entities: ['ticket'] },
+    { type: 'assigned', limit: 10, days: null, entities: ['ticket', 'team_ticket', 'both_ticket', 'unscoped'] },
     { type: 'recent', limit: 10, days: 14, entities: ['ticket', 'note'] },
     { type: 'approval_inbox', limit: 10, days: null, entities: ['order'] },
     { type: 'my_submissions', limit: 10, days: null, entities: ['order'] },
@@ -21,6 +21,20 @@ vi.mock('@/lib/home/catalog', () => {
   };
 });
 vi.mock('@/lib/home/approvals', () => m);
+vi.mock('@/lib/_access_scope', () => {
+  const none = {
+    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false, has_assignees: false,
+    is_self_only: false, self_only_admin_bypass: false, filter_values: {},
+  };
+  return {
+    ENTITY_ACCESS_SCOPES: {
+      ticket: { ...none, has_assignee_id: true },
+      team_ticket: { ...none, has_assignees: true },
+      both_ticket: { ...none, has_assignee_id: true, has_assignees: true },
+      unscoped: none,
+    },
+  };
+});
 
 import { homeScopeFor } from './scope';
 
@@ -43,6 +57,25 @@ describe('homeScopeFor', () => {
     expect(await homeScopeFor('ticket', 'assigned', 'u1')).toEqual({
       scope: { where: [{ assignee_id: 'u1' }], orderBy: [{ updated_at: 'desc' }] },
     });
+  });
+
+  it('assigned: members of an assignees relation (Issue #1521)', async () => {
+    expect(await homeScopeFor('team_ticket', 'assigned', 'u1')).toEqual({
+      scope: { where: [{ assignees: { some: { id: 'u1' } } }], orderBy: [{ updated_at: 'desc' }] },
+    });
+  });
+
+  it('assigned: assignee_id or a member of assignees when the entity has both', async () => {
+    expect(await homeScopeFor('both_ticket', 'assigned', 'u1')).toEqual({
+      scope: {
+        where: [{ OR: [{ assignee_id: 'u1' }, { assignees: { some: { id: 'u1' } } }] }],
+        orderBy: [{ updated_at: 'desc' }],
+      },
+    });
+  });
+
+  it('assigned: null for an entity with no way to assign a user', async () => {
+    expect(await homeScopeFor('unscoped', 'assigned', 'u1')).toBeNull();
   });
 
   it('recent: rows the user created or last updated within the section’s days', async () => {

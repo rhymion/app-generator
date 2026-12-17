@@ -33,6 +33,7 @@ from helpers.schema_helpers import (
 from keys import x_approval as approval_key
 from version_of import version_of_entities, version_of_for
 from entity_read_cache import CACHE_KEY as READ_CACHE_KEY, read_cache_context
+from assignee_scope import ASSIGNEES_ID_SELECT, has_assignees as _model_has_assignees
 from payment_config import PAYMENT_PRICE_ID_FIELD
 from helpers.label_field import build_label_expression, label_parts, render_prisma_include, resolve_label_paths
 from helpers.bridge_direction import (
@@ -88,6 +89,12 @@ def set_prisma_models(models: dict) -> None:
     output) for Prisma-only-fact lookups (e.g. child audit-field presence)."""
     global _prisma_models
     _prisma_models = models or {}
+
+
+def model_has_assignees(model_name: str) -> bool:
+    """True when `model_name`'s Prisma model has a to-many `assignees`
+    relation to user, whose members get the Assignee role (Issue #1521)."""
+    return _model_has_assignees(model_name, _prisma_models)
 
 
 def _model_has_audit_fields(model_name: str) -> bool:
@@ -1140,7 +1147,8 @@ def _build_child_data(children_raw: list[dict], model: str, schema: dict,
                 _check = _fk_reference_check(schema, _t)
                 if _check is None:
                     continue
-                child_fk_write_checks.append({'prop': _r['prop_name'], 'target': _t, 'self_only': _check['self_only']})
+                child_fk_write_checks.append({'prop': _r['prop_name'], 'target': _t, 'self_only': _check['self_only'],
+                                              'load_query': _fk_load_query(_t)})
 
         child_var    = safe_var_name(prop_name)
         child_pascal = to_pascal_case(prop_name)
@@ -1447,8 +1455,17 @@ def _fk_reference_check(schema: dict, target: str) -> dict | None:
     return {'target': target, 'self_only': is_self_only}
 
 
+def _fk_load_query(target: str) -> str:
+    """findUnique arguments that load a referenced row for the reachability
+    check: the whole row, plus the assignee ids when the target has a to-many
+    `assignees` relation (Issue #1521), so an Assignee grant counts there too."""
+    if _model_has_assignees(target, _prisma_models):
+        return f"{{ where: {{ id: _id }}, include: {{ {ASSIGNEES_ID_SELECT} }} }}"
+    return "{ where: { id: _id } }"
+
+
 def _fk_load_expr(target: str) -> str:
-    return (f"load: (_id: string) => prisma.{target}.findUnique({{ where: {{ id: _id }} }}) "
+    return (f"load: (_id: string) => prisma.{target}.findUnique({_fk_load_query(target)}) "
             f"as Promise<Record<string, unknown> | null>")
 
 
@@ -1469,6 +1486,7 @@ def _set_fk_checks(children_data: list[dict], schema: dict) -> list[dict]:
             'ids_var': f"{c['child_var']}Ids",
             'target': c['name'],
             'self_only': check['self_only'],
+            'load_query': _fk_load_query(c['name']),
             'kind': 'many_to_many' if c.get('is_many_to_many') else 'one_to_many',
         })
     return checks
@@ -1832,15 +1850,25 @@ def _build_mention_record_resolver(parent: str, model: str, item_select: str, sc
     )
 
 
+def _comment_recipient_list(has_assignee_id: bool, item_select: str) -> str:
+    """The users a new comment notifies (trigger #4): the record's creator, its `assignee_id`
+    and, when the record has an `assignees` relation (Issue #1521), every member of it. The
+    parent row is read with ``item_select`` (the entity's item_context_select), which selects
+    the members' ids exactly when the model has that relation."""
+    parts = ['parentRow.creator_id']
+    if has_assignee_id:
+        parts.append('parentRow.assignee_id')
+    if ASSIGNEES_ID_SELECT in item_select:
+        parts.append('...parentRow.assignees.map((a) => a.id)')
+    return '[' + ', '.join(parts) + ']'
+
+
 def _build_comment_actions(comment_children: list[dict], parent: str, model: str, has_assignee_id: bool, comment_has_mention: bool = False,
                            item_select: str = '{ id: true, creator_id: true }', scope: dict | None = None) -> str:
     scope = scope or {}
     item_select, org_expr = _mention_record_org(comment_has_mention, item_select, scope)
     parent_pascal = to_pascal_case(parent)
-    recipient_list = (
-        "[parentRow.creator_id, parentRow.assignee_id]"
-        if has_assignee_id else "[parentRow.creator_id]"
-    )
+    recipient_list = _comment_recipient_list(has_assignee_id, item_select)
     lines = []
     for c in comment_children:
         child_model   = c['name']
@@ -1887,7 +1915,7 @@ export async function add{parent_pascal}Comment({parent_id_prop}: string, messag
     select: {{ id: true }},
   }});
   // Trigger #4 (notification design 2026-05-11): notify the entity creator
-  // and (if present) assignee; never the commenter themselves.
+  // and (if present) assignee and assignees members; never the commenter themselves.
   const recipients = new Set<string>(
     {recipient_list}.filter((id): id is string => Boolean(id) && id !== userId)
   );
@@ -1934,10 +1962,7 @@ def _build_comment_actions_bridge(parent: str, model: str, has_assignee_id: bool
     scope = scope or {}
     item_select, org_expr = _mention_record_org(comment_has_mention, item_select, scope)
     parent_pascal = to_pascal_case(parent)
-    recipient_list = (
-        "[parentRow.creator_id, parentRow.assignee_id]"
-        if has_assignee_id else "[parentRow.creator_id]"
-    )
+    recipient_list = _comment_recipient_list(has_assignee_id, item_select)
     # Mention notifications (cmd_522): encodeMentions() retired from the save
     # path — see _build_comment_actions for the rationale. The bridge variant
     # has no direct parent FK on the comment row (only commentable_id), so the
@@ -1976,7 +2001,7 @@ export async function add{parent_pascal}Comment(commentable_id: string, message:
   await enforceActionRateLimit(userId);
 {add_access}  const created = await createComment({{ message, commentable_id, creator_id: userId }});
   // Trigger #4 (notification design 2026-05-11): notify the entity creator
-  // and (if present) assignee; never the commenter themselves.
+  // and (if present) assignee and assignees members; never the commenter themselves.
   const recipients = new Set<string>(
     {recipient_list}.filter((id): id is string => Boolean(id) && id !== userId)
   );
@@ -3383,9 +3408,14 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
     # (api_detail_route.ts, api_bulk_route.ts) can pre-image-check
     # x-filter-values without an extra query.
     _filter_value_select_fields = ''.join(f', {f}: true' for f in sorted(filter_values))
+    # Issue #1521: a to-many `assignees` relation to user also selects the
+    # Assignee role. Read from the Prisma model, so every view of the model
+    # (a proxy view included) has the same assignees (assignee_scope.py).
+    has_assignees = _model_has_assignees(model, _prisma_models)
     item_context_select = (
         f'{{ id: true, creator_id: true'
         f'{", assignee_id: true" if has_assignee_id else ""}'
+        f'{", " + ASSIGNEES_ID_SELECT if has_assignees else ""}'
         f'{_filter_value_select_fields} }}'
     )
 
@@ -3659,6 +3689,7 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
             'target': _t,
             'self_only': _check['self_only'],
             'required': bool(_r.get('required')),
+            'load_query': _fk_load_query(_t),
         })
     # x-server-value fields never go through the generic "just write the client
     # value" line below — server_value_data_lines (built further down) supplies
@@ -4923,6 +4954,12 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
         "creator: { select: { id: true, name: true } }",
         "updater: { select: { id: true, name: true } }",
     ]
+    # Issue #1521: get{Parent}Detail's row is the record every record-scoped
+    # permission check of a detail-shaped route resolves against (view page,
+    # REST GET, comments, attachments, capabilities), so it always carries the
+    # assignee ids -- also when the entity's screens do not show `assignees`.
+    if has_assignees and not any(e.startswith('assignees:') for e in include_entries_detail):
+        include_entries_detail.append(ASSIGNEES_ID_SELECT)
     include_props_detail = ', '.join(include_entries_detail)
     creator_filtered_props = copy.deepcopy(filtered_props)
     creator_filtered_props['creator_id'] = {'type': 'string'}
@@ -5284,6 +5321,7 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
         import_update_fields=import_update_fields,
         import_field_specs=import_field_specs,
         has_assignee_id=has_assignee_id,
+        has_assignees=has_assignees,
         is_audited=is_audited,
         invalidates_permission_cache=model in PERMISSION_CACHE_MODELS,
         invalidates_api_key_cache=model in API_KEY_CACHE_MODELS,

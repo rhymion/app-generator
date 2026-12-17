@@ -6,7 +6,8 @@
 //   2. for an x-self-only entity, the actor created it (or holds the audited
 //      admin bypass) -- no permission setting widens this, and
 //   3. otherwise the actor holds read permission on it: a general grant, or a
-//      Creator / Assignee grant on a row the actor created / is assigned to.
+//      Creator / Assignee grant on a row the actor created / is assigned to
+//      (`assignee_id`, or a member of the row's `assignees`).
 // x-filter-values is deliberately not part of this decision.
 //
 // Used wherever a write must decide whether a row it points at "exists" for
@@ -44,6 +45,9 @@ export async function isRowReachable(
     {
       creator_id: (row.creator_id as string | null | undefined) ?? null,
       assignee_id: (row.assignee_id as string | null | undefined) ?? null,
+      // Present when the loader included `assignees: { select: { id: true } }`
+      // (generated for a target with a to-many `assignees` relation, Issue #1521).
+      ...(Array.isArray(row.assignees) ? { assignees: row.assignees as { id: string }[] } : {}),
     },
     actorId,
   );

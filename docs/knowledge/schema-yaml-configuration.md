@@ -232,7 +232,7 @@ default schema declares the full list, so it doubles as the example.
 |---|---|---|
 | `profile` | the user's roles and organizations | none |
 | `approval_inbox` | records the user can approve or reject now | `limit`, `entities` |
-| `assigned` | records whose `assignee_id` is the user | `limit`, `entities` |
+| `assigned` | records whose `assignee_id` is the user, or with the user among the members of an `assignees` relation (Issue #1521) | `limit`, `entities` |
 | `my_submissions` | records the user submitted that are still in review | `limit`, `entities` |
 | `my_decisions` | records the user submitted that were approved or rejected within `days` | `limit`, `days`, `entities` |
 | `recent` | records the user created or last updated within `days` | `limit`, `days`, `entities` |
@@ -245,7 +245,7 @@ default schema declares the full list, so it doubles as the example.
   that can appear in it, in schema order.
 
 Which entities can appear: an entity needs its list page (with a table) and its view page. Then `assigned` needs an
-`assignee_id` column, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
+`assignee_id` column or an `assignees` relation to `user`, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
 an `x-self-only` one. An unknown `type`, a repeated `type`, a key the section does not take, a value out of range, or
 an `entities` name that cannot appear in the section fails generation (`code_generator/home_config.py`).
 
@@ -2871,7 +2871,8 @@ under `properties:` at all (they're Prisma-only, injected by the generator — �
 | `updated_at` | Excluded from form inputs; always included in queries |
 | `creator_id` | Excluded from form inputs; written automatically on create |
 | `updater_id` | Excluded from form inputs; written automatically on update; excluded from many-to-one relationship detection |
-| `assignee_id` | If present, added to the permission-check `select` clause |
+| `assignee_id` | If present, added to the permission-check `select` clause; its user gets the `Assignee` role's permissions on the record |
+| `assignees` | A to-many relation to `user` on the **Prisma model** (implicit many-to-many, or one-to-many with the foreign key on `user`): every member gets the `Assignee` role's permissions on the record, on every view of the model (Issue #1521). Read from Prisma, so it applies whether or not the JSON schema declares it; declare it (§6) to edit the members on the forms. Any other shape under this name fails generation. See `multi-tenancy-and-permissions.md` "Who is assigned to a record" |
 | `organization_id` | If present with `x-relationship` to `organization`, enables automatic org-scoped filtering in list queries |
 | `order` | In inline child DataGrids, rendered as a fixed narrow (`width: 50`) number column |
 | `message` | Required field name for `x-outputType: comments` children |

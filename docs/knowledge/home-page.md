@@ -80,7 +80,7 @@ when the request names no sort.
 
 | Section | `where` (built from the session's user id) |
 |---|---|
-| `assigned` | `assignee_id = userId` |
+| `assigned` | `assignee_id = userId`, or the user is a member of the entity's `assignees` relation (Issue #1521); `OR` of both when the entity has both (the facts come from the generated `lib/_access_scope.ts`) |
 | `recent` | `creator_id = userId OR updater_id = userId`, `updated_at >= now - days` |
 | `approval_inbox` | `approvable_id IN` the approvables the user can act on now |
 | `my_submissions` | `approvable_id IN` the user's approvables still in review |

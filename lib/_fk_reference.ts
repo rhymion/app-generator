@@ -31,7 +31,7 @@ export type FkReference = {
    * value" there (the service restores it), so it is not a clearing.
    */
   required?: boolean;
-  /** Loads the referenced row (whole row, so creator_id / assignee_id are available). */
+  /** Loads the referenced row (whole row, so creator_id / assignee_id are available; plus the assignee ids when the target has an `assignees` relation). */
   load: (id: string) => Promise<Record<string, unknown> | null>;
 };
 

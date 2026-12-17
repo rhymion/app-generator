@@ -99,7 +99,7 @@ export async function buildSearchQuery(opts: SearchOpts): Promise<SearchPage> {
     if (
       {{ entity.general_read_ts_var }}
       || {{ entity.perms_ts_var }}.permissions.creator?.read
-{% if entity.has_assignee_id %}
+{% if entity.has_assignee_id or entity.has_assignees %}
       || {{ entity.perms_ts_var }}.permissions.assignee?.read
 {% endif %}
     ) {
@@ -113,6 +113,9 @@ export async function buildSearchQuery(opts: SearchOpts): Promise<SearchPage> {
       if ({{ entity.perms_ts_var }}.permissions.creator?.read && userId) {{ entity.or_clauses_ts_var }}.push(Prisma.sql`creator_id = ${ userId }`);
 {% if entity.has_assignee_id %}
       if ({{ entity.perms_ts_var }}.permissions.assignee?.read && userId) {{ entity.or_clauses_ts_var }}.push(Prisma.sql`assignee_id = ${ userId }`);
+{% endif %}
+{% if entity.has_assignees %}
+      if ({{ entity.perms_ts_var }}.permissions.assignee?.read && userId) {{ entity.or_clauses_ts_var }}.push(Prisma.sql`{{ entity.assignees_sql }}`);
 {% endif %}
       {{ entity.access_clauses_ts_var }}.push({{ entity.or_clauses_ts_var }}.length > 0 ? Prisma.sql`(${ Prisma.join({{ entity.or_clauses_ts_var }}, ' OR ') })` : Prisma.sql`1=0`);
     }
@@ -152,7 +155,7 @@ export async function buildSearchQuery(opts: SearchOpts): Promise<SearchPage> {
     if (
       {{ entity.general_read_ts_var }}
       || {{ entity.perms_ts_var }}.permissions.creator?.read
-{% if entity.has_assignee_id %}
+{% if entity.has_assignee_id or entity.has_assignees %}
       || {{ entity.perms_ts_var }}.permissions.assignee?.read
 {% endif %}
     ) {
@@ -166,6 +169,9 @@ export async function buildSearchQuery(opts: SearchOpts): Promise<SearchPage> {
       if ({{ entity.perms_ts_var }}.permissions.creator?.read && userId) {{ entity.parent_or_clauses_ts_var }}.push(Prisma.sql`parent.creator_id = ${ userId }`);
 {% if entity.has_assignee_id %}
       if ({{ entity.perms_ts_var }}.permissions.assignee?.read && userId) {{ entity.parent_or_clauses_ts_var }}.push(Prisma.sql`parent.assignee_id = ${ userId }`);
+{% endif %}
+{% if entity.has_assignees %}
+      if ({{ entity.perms_ts_var }}.permissions.assignee?.read && userId) {{ entity.parent_or_clauses_ts_var }}.push(Prisma.sql`{{ entity.parent_assignees_sql }}`);
 {% endif %}
       {{ entity.parent_access_clauses_ts_var }}.push({{ entity.parent_or_clauses_ts_var }}.length > 0 ? Prisma.sql`(${ Prisma.join({{ entity.parent_or_clauses_ts_var }}, ' OR ') })` : Prisma.sql`1=0`);
     }

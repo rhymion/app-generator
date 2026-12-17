@@ -260,8 +260,9 @@ not made today.
 `seed-baseline.ts` also seeds two special, item-scoped roles resolved by name
 in `lib/authz.ts` (`SPECIAL_ROLE_NAMES`). Neither requires an explicit
 per-user role *connection* — every user implicitly qualifies for whichever
-applies to a given row (`creator_id === userId` / `assignee_id === userId`),
-evaluated per item by `resolveRecordPermissions()`.
+applies to a given row (`creator_id === userId` / `assignee_id === userId`
+or a member of the row's `assignees`, Issue #1521), evaluated per item by
+`resolveRecordPermissions()`.
 
 - **`Creator`**: granted exactly `setting.read` + `setting.update` and
   nothing else. This is the mechanism by which a non-admin user reaches

@@ -86,7 +86,7 @@ vi.mock('./catalog', () => {
 });
 vi.mock('@/lib/_access_scope', () => {
   const none = {
-    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false,
+    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false, has_assignees: false,
     is_self_only: false, self_only_admin_bypass: false, filter_values: {},
   };
   return {
@@ -239,7 +239,7 @@ describe('x-self-only and x-filter-values scope', () => {
     return (await import('./aggregate-core')).aggregateForWidgetCore;
   }
   const base = {
-    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false,
+    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false, has_assignees: false,
     is_self_only: false, self_only_admin_bypass: false, filter_values: {},
   };
 

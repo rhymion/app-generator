@@ -33,7 +33,7 @@ from helpers.schema_helpers import (
 from keys import x_approval as approval_key
 from version_of import version_of_for, version_of_identity_for
 from home_config import has_approvable_bridge
-from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry
+from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry, model_has_assignees
 
 
 def _raw_def(entity_name: str, schema: dict) -> dict:
@@ -609,8 +609,10 @@ def build_attachable_owners(schema: dict) -> list[dict]:
 
     Returns owner descriptors keyed on the Prisma model name (the back
     reference on `attachable`, e.g. `attachable.resource`), plus
-    `has_assignee` (whether the owner declares an `assignee_id` property) so
-    the template can select it for item-level permission resolution. Entries
+    `has_assignee` (whether the owner declares an `assignee_id` property) and
+    `has_assignees` (whether its Prisma model has a to-many `assignees`
+    relation, Issue #1521) so the template can select them for item-level
+    permission resolution. Entries
     are sorted by name for deterministic generator output.
     """
     owners = []
@@ -632,7 +634,8 @@ def build_attachable_owners(schema: dict) -> list[dict]:
                 continue
             if rel.get('target') != 'attachable':
                 continue
-            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties})
+            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties,
+                           'has_assignees': model_has_assignees(entity_name)})
             seen.add(entity_name)
             break
     owners.sort(key=lambda o: o['name'])
@@ -3668,6 +3671,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     child_params_for_add    = ctx['child_params_for_add']
     child_params_for_update = ctx['child_params_for_update']
     has_assignee_id         = ctx.get('has_assignee_id', False)
+    has_assignees           = ctx.get('has_assignees', False)
     child_assignee_notify_create_code = ctx.get('child_assignee_notify_create_code', '')
     child_assignee_notify_update_code = ctx.get('child_assignee_notify_update_code', '')
     # cmd_846(c): post-approval edit/delete lockdown -- see
@@ -4332,7 +4336,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
         # _build_approval_create_block_for_entity, which emits the call).
         + (f"\nimport {{ afterSubmit }} from '@/lib/{model}/service_after_submit';" if has_approvable_bridge else '')
         + (f"\nimport {{ notify }} from '@/lib/_notifier';"
-           if has_assignee_id or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
+           if has_assignee_id or has_assignees or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
         + (f"\nimport {{ notifyApprovalRequestCreated }} from '@/lib/_notifyApprovalRequest';"
            f"\nimport {{ resolveApprovableOrganization }} from '@/lib/approval_request/resolve_target';"
            if (approval_lines_post_create_code or approval_lines_post_update_code

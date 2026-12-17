@@ -221,6 +221,7 @@
      "file_type": null,
      "fk_write_checks": [
       {
+       "load_query": "{ where: { id: _id } }",
        "prop": "rel_par_id",
        "self_only": false,
        "target": "cc_rel_par_par"

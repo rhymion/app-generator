@@ -19,7 +19,7 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
 {% if fk_write_checks %}
   await assertFkReferencesUsable(actorId, [
 {% for c in fk_write_checks %}
-    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
   ]);
 {% endif %}
@@ -28,6 +28,11 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
 {% endif %}
   let result;
   let _idempotentReplay = false;
+{% if has_assignees %}
+  // Issue #1521: the members of `assignees` once the create (and afterCreate) has run, for the
+  // `assigned` notification after the commit. Not part of the result or of an idempotent replay.
+  let _newAssigneeIds: string[] = [];
+{% endif %}
   try {
   result = await runInTransaction(async (tx) => {
     if (idempotency) {
@@ -119,6 +124,12 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
     // rolls back the entire create (including the row just written above)
     // rather than leaving the row committed with its side effect missing.
     await afterCreate(tx, created.id);
+{% if has_assignees %}
+    _newAssigneeIds = ((await tx.{{ model }}.findUnique({
+      where: { id: created.id },
+      select: { assignees: { select: { id: true } } },
+    }))?.assignees ?? []).map((a) => a.id);
+{% endif %}
 {% if server_value_overrides_build_code %}
 {{ server_value_overrides_build_code }}
     const _result = { id: created.id{% if has_assignee_id %}, assignee_id: created.assignee_id{% endif %}, ...(Object.keys(_serverValueOverrides).length ? { _server_value_overrides: _serverValueOverrides } : {}) };
@@ -199,7 +210,7 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
     }
     throw e;
   }
-{% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_create_code %}
+{% if invalidates_permission_cache or has_assignee_id or has_assignees or child_assignee_notify_create_code %}
   // Runs once the write has committed: here, or when the outer transaction
   // commits if this create joined one (lib/_transaction.ts, Issue #1502).
   const _committed = result;
@@ -212,7 +223,7 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
   // instead of after the cache TTL.
   await invalidatePermissionCache();
 {% endif %}
-{% if has_assignee_id or child_assignee_notify_create_code %}
+{% if has_assignee_id or has_assignees or child_assignee_notify_create_code %}
   // Idempotent replay (see the check at the top of the transaction above)
   // means these notifications already fired on the original request --
   // firing them again here would re-notify on every retry.
@@ -233,13 +244,26 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
     });
   }
 {% endif %}
+{% if has_assignees %}
+  // Issue #1521: every member of `assignees` learns they were assigned, except the actor and
+  // a user the assignee_id notification above already told.
+  for (const _assigneeId of _newAssigneeIds) {
+    if (_assigneeId === actorId{% if has_assignee_id %} || _assigneeId === result.assignee_id{% endif %}) continue;
+    notify(_assigneeId, 'assigned', {
+      title: 'You were assigned to {{ parent_pascal }}',
+      href: `/{{ parent }}/view/${result.id}`,
+      itemType: '{{ model }}',
+      itemId: result.id,
+    });
+  }
+{% endif %}
 {% if child_assignee_notify_create_code %}
   // Trigger #1 (cmd_413 fix): child rows with their own assignee_id.
 {{ child_assignee_notify_create_code }}
 {% endif %}
   }
 {% endif %}
-{% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_create_code %}
+{% if invalidates_permission_cache or has_assignee_id or has_assignees or child_assignee_notify_create_code %}
   });
 {% endif %}
   // The top page's cached sections over this data are stale now (Issue #1517).
@@ -279,6 +303,12 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
   let _prevAssigneeId: string | null = null;
   let _newAssigneeId: string | null = null;
 {% endif %}
+{% if has_assignees %}
+  // Issue #1521: the members of `assignees` before and after the update (afterUpdate included);
+  // only the members it added are notified.
+  let _prevAssigneeIds: string[] = [];
+  let _newAssigneeIds: string[] = [];
+{% endif %}
 {% if org_id_client_writable %}
   if (organizationId) {
     const _updateOrgIds = (await getAssociatedOrganizations(actorId)).map((o) => o.id);
@@ -291,7 +321,7 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
   const _fkPrevious = await prisma.{{ model }}.findUnique({ where: { id }, select: { {% for c in fk_write_checks %}{{ c.prop }}: true, {% endfor %}} });
   await assertFkReferencesUsable(actorId, [
 {% for c in fk_write_checks %}
-    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, previousId: _fkPrevious?.{{ c.prop }},{% if c.required %} required: true,{% endif %} load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, previousId: _fkPrevious?.{{ c.prop }},{% if c.required %} required: true,{% endif %} load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
   ]);
 {% endif %}
@@ -373,6 +403,12 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
       select: { assignee_id: true },
     }))?.assignee_id ?? null;
 {% endif %}
+{% if has_assignees %}
+    _prevAssigneeIds = ((await tx.{{ model }}.findUnique({
+      where: { id },
+      select: { assignees: { select: { id: true } } },
+    }))?.assignees ?? []).map((a) => a.id);
+{% endif %}
 {% if approval_lines_pre_update_code %}
 {{ approval_lines_pre_update_code }}
 {% endif %}
@@ -440,6 +476,12 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
     // cmd_923b: post-update side effect hook, called in-tx -- symmetric to
     // afterCreate in add{{ parent_pascal }}() above (see cmd_923a).
     await afterUpdate(tx, id);
+{% if has_assignees %}
+    _newAssigneeIds = ((await tx.{{ model }}.findUnique({
+      where: { id },
+      select: { assignees: { select: { id: true } } },
+    }))?.assignees ?? []).map((a) => a.id);
+{% endif %}
 {% if item_reservation_update_check_code %}
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 {% else %}
@@ -504,7 +546,7 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
     }
     throw e;
   }
-{% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_update_code %}
+{% if invalidates_permission_cache or has_assignee_id or has_assignees or child_assignee_notify_update_code %}
   // Runs once the write has committed: here, or when the outer transaction
   // commits if this update joined one (lib/_transaction.ts, Issue #1502).
   await afterCommit(async () => {
@@ -525,11 +567,27 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
     });
   }
 {% endif %}
+{% if has_assignees %}
+  // Issue #1521: the members this update added to `assignees` (not the ones it kept or removed),
+  // except the actor and a user the assignee_id notification above already told.
+  for (const _assigneeId of _newAssigneeIds) {
+    if (_prevAssigneeIds.includes(_assigneeId) || _assigneeId === actorId) continue;
+{% if has_assignee_id %}
+    if (_assigneeId === _newAssigneeId && _newAssigneeId !== _prevAssigneeId) continue;
+{% endif %}
+    notify(_assigneeId, 'assigned', {
+      title: 'You were assigned to {{ parent_pascal }}',
+      href: `/{{ parent }}/view/${id}`,
+      itemType: '{{ model }}',
+      itemId: id,
+    });
+  }
+{% endif %}
 {% if child_assignee_notify_update_code %}
   // Trigger #1 (cmd_413 fix): newly-added child rows with their own assignee_id.
 {{ child_assignee_notify_update_code }}
 {% endif %}
-{% if invalidates_permission_cache or has_assignee_id or child_assignee_notify_update_code %}
+{% if invalidates_permission_cache or has_assignee_id or has_assignees or child_assignee_notify_update_code %}
   });
 {% endif %}
   // The top page's cached sections over this data are stale now (Issue #1517).
@@ -551,15 +609,15 @@ export async function assertDeleteReferencesReachable{{ parent_pascal }}(actorId
   for (const _row of _rows) {
     await assertStoredFkReferencesReachable(actorId, [
 {% for c in fk_write_checks %}
-      { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: _row.{{ c.prop }}, load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+      { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: _row.{{ c.prop }}, load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
 {% for s in set_fk_checks %}
-      ..._row.{{ s.prop }}.map((_m) => ({ model: '{{ s.target }}',{% if s.self_only %} selfOnly: true,{% endif %} id: _m.id, load: (_id: string) => prisma.{{ s.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> })),
+      ..._row.{{ s.prop }}.map((_m) => ({ model: '{{ s.target }}',{% if s.self_only %} selfOnly: true,{% endif %} id: _m.id, load: (_id: string) => prisma.{{ s.target }}.findUnique({{ s.load_query }}) as Promise<Record<string, unknown> | null> })),
 {% endfor %}
 {% for c in child_fk_delete_checks %}
       ..._row{{ c.path }}.flatMap((_c) => [
 {% for k in c.checks %}
-        { model: '{{ k.target }}',{% if k.self_only %} selfOnly: true,{% endif %} id: _c.{{ k.prop }}, load: (_id: string) => prisma.{{ k.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+        { model: '{{ k.target }}',{% if k.self_only %} selfOnly: true,{% endif %} id: _c.{{ k.prop }}, load: (_id: string) => prisma.{{ k.target }}.findUnique({{ k.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
       ]),
 {% endfor %}

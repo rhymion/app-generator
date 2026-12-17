@@ -192,6 +192,51 @@ Two role names are treated specially: `Creator` and `Assignee` (defined in `lib/
 
 These roles grant item-level access — they apply only to records the user created or is assigned to, not to all records of that type.
 
+#### Who is assigned to a record (Issue #1521)
+
+Two field names mark the users a record is assigned to; the `Assignee` role applies to every user either one names:
+
+| Field | Shape | Example |
+|---|---|---|
+| `assignee_id` | a single foreign key column to `user` | `assignee_id String?` + `assignee user? @relation("TaskAssignee", fields: [assignee_id], references: [id])` |
+| `assignees` | a to-many relation to `user`: an implicit many-to-many, or a one-to-many whose foreign key sits on `user` | `assignees user[] @relation("TaskAssignees")` on the model and `team_tasks task[] @relation("TaskAssignees")` on `user` |
+
+An entity can have both; a user named by either gets the Assignee grants. The field names are the declaration: there is no
+schema key, and a field with another name never selects the role, whatever it means ("reviewers", "watchers"). Name a
+relation `assignees` when its members should get the Assignee role.
+
+- `assignees` is read from the **Prisma model** (`code_generator/assignee_scope.py`), not from the JSON schema: the
+  permission does not depend on whether the entity's screens show the field. Declare it in the JSON schema as well
+  (`type: array`, `x-outputType: list`, `items: {$ref: "#/definitions/user"}` with an `x-relationships` entry, §6 of
+  `schema-yaml-configuration.md`) when users should edit the members on the entity's forms.
+- Generation fails when a model's `assignees` field is not such a relation (a scalar, a relation to another model,
+  an explicit join model, or a relation without its back field on `user`): `validate_assignees_relations()`.
+  `user` itself cannot have `assignees`.
+- **Proxy views** use the same assignees: both fields are decided by the model, so every view of it (an
+  `x-view-of` proxy included) applies them. The grants are still per view: the proxy view's own `Assignee` permission
+  rows decide what an assignee may do there, so a view without Assignee grants gives an assignee nothing.
+- **Notifications**: a user the write adds to `assignees` gets the same `assigned` notification as a new
+  `assignee_id`, and a new comment notifies every member too (`notification-triggers.md`, "Members of `assignees`").
+- **Top page**: the `assigned` section (`home-page.md`) lists the records the user is a member of `assignees` of, as
+  well as those whose `assignee_id` is the user.
+
+Where the generated code decides the grant:
+
+| Place | `assignee_id` | `assignees` |
+|---|---|---|
+| Record check (`resolveRecordPermissions`, `isRecordAssignee` in `lib/authz.ts`) | `item.assignee_id === userId` | `item.assignees` (loaded as `assignees: { select: { id: true } }`) contains `userId` |
+| Record context read before a write (`item_context_select`), the detail row (`get<Entity>Detail` always includes the ids), the attachment owner, the split parent | `assignee_id: true` | `assignees: { select: { id: true } }` |
+| List / read scope (`build<Entity>AccessWhere`, `lib/_read_scope.ts` for the dashboard) | `{ assignee_id: userId }` | `{ assignees: { some: { id: userId } } }` |
+| Global search (raw SQL) | `assignee_id = $userId` | `id IN (SELECT …)` over the join table `_<RelationName>` (or the `user` foreign key for a one-to-many) |
+| Reachability of a referenced row (`lib/_reachability.ts`) | the row's `assignee_id` | the loader includes the ids (`_fk_load_query` in `build_context.py`) |
+| Bulk routes and the Server Action delete | `isRecordAssignee(existing, actorId)` | same |
+| Top page `assigned` section (`lib/home/scope.ts`, facts from `lib/_access_scope.ts`) | `{ assignee_id: userId }` | `{ assignees: { some: { id: userId } } }` (`OR` of both when the entity has both) |
+| `assigned` notification (`service.ts`, after the commit) | the new `assignee_id`, when it changed | the members the create / update added (read after `afterCreate` / `afterUpdate`) |
+| Comment notification recipients (`_comment_recipient_list` in `build_context.py`) | `parentRow.assignee_id` | every id of `parentRow.assignees` |
+
+A record loaded without these fields has no assignee: the check fails closed. Every place that reads a record for a
+record-scoped check must load it through `item_context_select` or `get<Entity>Detail` (or add the same select).
+
 Top-level flags on `RichPermissions` (without item context) include these roles so that `assertPermission` passes on list pages for Creator/Assignee-only users. This is by design — a user who can only see their own records still needs `read: true` to reach the list page.
 
 ### Record-scoped and entity-only checks
@@ -205,12 +250,12 @@ Top-level flags on `RichPermissions` (without item context) include these roles 
 | Boolean | `canAccessRecord(model, op, item, userId?)` | `canAccessEntity(model, op, userId?)` |
 | REST (`lib/api-auth.ts`) | `requireApiRecordPermission(userId, model, op, item)` | `requireApiPermission(userId, model, op)` |
 
-Only the record-scoped functions resolve Creator/Assignee grants. The entity-only functions answer "may this user ever do X on this entity" with the broad (general | creator | assignee) union, which is right for list pages and for the coarse gate in front of a record lookup, and wrong for authorizing an operation on a specific record. `RecordContext` (`{ creator_id?, assignee_id?, ... }`) has no `null` or `undefined` member: a call site whose record may be missing has to branch and say which question it is asking, as the detail-page getters do (record found: `resolveRecordPermissions`; not found: `resolveEntityPermissions`, then the page 404s).
+Only the record-scoped functions resolve Creator/Assignee grants. The entity-only functions answer "may this user ever do X on this entity" with the broad (general | creator | assignee) union, which is right for list pages and for the coarse gate in front of a record lookup, and wrong for authorizing an operation on a specific record. `RecordContext` (`{ creator_id?, assignee_id?, assignees?, ... }`) has no `null` or `undefined` member: a call site whose record may be missing has to branch and say which question it is asking, as the detail-page getters do (record found: `resolveRecordPermissions`; not found: `resolveEntityPermissions`, then the page 404s).
 
 ```typescript
 export async function resolveRecordPermissions(
   perms: RichPermissions,
-  item: RecordContext,   // { creator_id?, assignee_id?, ... }
+  item: RecordContext,   // { creator_id?, assignee_id?, assignees?: { id }[], ... }
   userId: string,
 ): Promise<RichPermissions>
 ```
@@ -223,7 +268,7 @@ if (item.creator_id === userId && perms.creator) {
   update = update || perms.creator.update;
   del    = del    || perms.creator.delete;
 }
-if (item.assignee_id === userId && perms.assignee) {
+if (perms.assignee && isRecordAssignee(item, userId)) {   // assignee_id, or a member of assignees
   read   = read   || perms.assignee.read;
   update = update || perms.assignee.update;
   del    = del    || perms.assignee.delete;
