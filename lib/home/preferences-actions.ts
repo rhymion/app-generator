@@ -63,9 +63,10 @@ export async function saveHomePreferences(
     next.days = values.days;
   }
 
+  // Key by the catalog's own name, never by the argument: the lookup above is the allowlist.
   const prefs = await readHomePreferences(user.userId);
-  if (next.limit === undefined && next.days === undefined) delete prefs[section];
-  else prefs[section] = next;
+  if (next.limit === undefined && next.days === undefined) delete prefs[target.type];
+  else prefs[target.type] = next;
   await store(user.userId, prefs);
   return { ok: true };
 }
@@ -74,9 +75,10 @@ export async function saveHomePreferences(
 export async function resetHomePreferences(section: string): Promise<HomePreferencesResult> {
   const user = await sessionUser();
   if ('error' in user) return { ok: false, error: user.error };
-  if (!findRecordSection(section)) return { ok: false, error: 'INVALID_SECTION' };
+  const target = findRecordSection(section);
+  if (!target) return { ok: false, error: 'INVALID_SECTION' };
   const prefs = await readHomePreferences(user.userId);
-  delete prefs[section];
+  delete prefs[target.type];
   await store(user.userId, prefs);
   return { ok: true };
 }

@@ -66,6 +66,8 @@ describe('saveHomePreferences', () => {
   it.each([
     ['profile', { limit: 20 }, 'INVALID_SECTION'],
     ['news', { limit: 20 }, 'INVALID_SECTION'],
+    ['__proto__', { limit: 20 }, 'INVALID_SECTION'],
+    ['constructor', { limit: 20 }, 'INVALID_SECTION'],
     ['recent', { limit: 1000 }, 'INVALID_VALUE'],
     ['recent', { days: 3 }, 'INVALID_VALUE'],
     ['assigned', { days: 14 }, 'INVALID_VALUE'],
@@ -90,6 +92,8 @@ describe('resetHomePreferences', () => {
     m.getSessionUserId.mockResolvedValueOnce(null);
     expect(await resetHomePreferences('assigned')).toEqual({ ok: false, error: 'SESSION_REQUIRED' });
     expect(await resetHomePreferences('news')).toEqual({ ok: false, error: 'INVALID_SECTION' });
+    expect(await resetHomePreferences('__proto__')).toEqual({ ok: false, error: 'INVALID_SECTION' });
+    expect(await resetHomePreferences('constructor')).toEqual({ ok: false, error: 'INVALID_SECTION' });
     expect(m.update).not.toHaveBeenCalled();
   });
 });
