@@ -6,6 +6,7 @@ import { AppError } from '@/lib/_errors';
 import { getRateLimiter } from '@/lib/rate-limit';
 {% if credential_confirmation and can_update %}import { confirmCredentialChange } from '@/lib/auth/credential-confirmation';
 {% endif %}{% if can_update or can_delete %}import prisma from '@/lib/prisma';
+{% endif %}{% if (can_update or can_delete) and not is_self_only and (has_assignee_id or has_assignees) %}import { isRecordAssignee } from '@/lib/authz';
 {% endif %}{% if should_filter_by_org and (can_update or can_delete) %}import { getAssociatedOrganizations } from '@/lib/organization/associated_internal';
 {% endif %}{% if can_create %}
 import { add{{ parent_pascal }} } from '@/lib/{{ parent }}/service';
@@ -171,9 +172,8 @@ export async function PUT(request: NextRequest) {
 {% else %}
       const canUpdate =
         richPerms.general.update ||
-        (richPerms.creator?.update && existing.creator_id === actorId) ||
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (richPerms.assignee?.update && (existing as any).assignee_id === actorId);
+        (richPerms.creator?.update && existing.creator_id === actorId){% if has_assignee_id or has_assignees %} ||
+        (richPerms.assignee?.update && isRecordAssignee(existing, actorId)){% endif %};
 {% endif %}
       if (!canUpdate) {
         bulkResults.push({ index: i, success: false, error: `Access denied: ${id}` });
@@ -289,9 +289,8 @@ export async function DELETE(request: NextRequest) {
 {% else %}
       const canDelete =
         richPerms.general.delete ||
-        (richPerms.creator?.delete && existing.creator_id === actorId) ||
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (richPerms.assignee?.delete && (existing as any).assignee_id === actorId);
+        (richPerms.creator?.delete && existing.creator_id === actorId){% if has_assignee_id or has_assignees %} ||
+        (richPerms.assignee?.delete && isRecordAssignee(existing, actorId)){% endif %};
 {% endif %}
       if (!canDelete) {
         results.push({ index: i, success: false, error: `Access denied: ${id}` });

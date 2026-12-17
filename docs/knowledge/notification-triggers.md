@@ -21,6 +21,12 @@ This behavior is generic and template-driven
 entity with `has_assignee_id`, and the `notify` import is added
 conditionally for those entities only.
 
+A to-many `assignees` relation (Issue #1521) gives its members the
+`Assignee` role's permissions but triggers no notification: adding a user to
+`assignees` grants access only. Only `assignee_id` drives this trigger (and the
+comment-notification recipients). See `multi-tenancy-and-permissions.md`
+"Who is assigned to a record".
+
 This repo's own default `json_schema.yaml` currently declares no entity
 with an `assignee_id` field — `procedure`/`leave_request` were consuming-
 schema entities that exercised this trigger before they were removed from

@@ -20,7 +20,9 @@ there. Do not regenerate it on the branch: it pins existing behaviour.
 
 One deliberate change since the capture: `fk_write_checks` now lists a foreign key to a
 generated entity that has no organization column (its write is checked for read
-permission, see `_fk_reference_check` in build_context.py). That entry is the only
+permission, see `_fk_reference_check` in build_context.py). That entry, and its
+`load_query` (the findUnique arguments that load the referenced row, which add the
+assignee ids for a target with an `assignees` relation, Issue #1521), are the only
 difference from the captured output.
 
 Three shapes of comments child are built: a plain one, one with a second FK to

@@ -32,6 +32,7 @@ from payment_config import PAYMENT_PRICE_ID_FIELD, resolve_payment_price_source
 from schema_deriver import parse_prisma_schema
 from version_of import version_of_errors, validate_version_of_prisma as _validate_version_of_prisma
 from entity_read_cache import CACHE_KEY as _READ_CACHE_KEY, read_cache_errors
+from assignee_scope import assignees_errors
 
 _SNAKE_CASE = re.compile(r'^(__)?[a-z][a-z0-9_]*$')
 _ID_SUFFIX  = re.compile(r'_id$')
@@ -498,6 +499,20 @@ def validate_self_only_creator_id_columns(schema: dict, prisma_schema_path: str 
 def validate_version_of_prisma(schema: dict, prisma_schema_path: str | Path) -> None:
     """Prisma-side prerequisites of `x-version-of` (see version_of.py)."""
     _validate_version_of_prisma(schema, prisma_schema_path, SchemaValidationError)
+
+
+def validate_assignees_relations(prisma_schema_path: str | Path) -> None:
+    """Every model's `assignees` field is a to-many relation to `user` the
+    Assignee role can follow (Issue #1521; see assignee_scope.py)."""
+    path = Path(prisma_schema_path)
+    if not path.exists():
+        return
+    errors = assignees_errors(parse_prisma_schema(path))
+    if errors:
+        bullet_list = '\n'.join(f"  • {e}" for e in errors)
+        raise SchemaValidationError(
+            f"assignees validation failed — {len(errors)} model(s):\n\n{bullet_list}\n"
+        )
 
 
 _UPLOADER_ID = re.compile(r'^\s*uploader_id\s+String\?', re.MULTILINE)

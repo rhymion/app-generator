@@ -67,6 +67,9 @@ model sx_task {
   sx_account      sx_account   @relation(fields: [sx_account_id], references: [id])
   assignee_id     String?
   assignee        user?        @relation("SxTaskAssignee", fields: [assignee_id], references: [id])
+  // Issue #1521: every member gets the Assignee role on the task (implicit many-to-many join table
+  // "_SxTaskAssignees"). Not shown on the task's screens: the permission does not depend on that.
+  assignees       user[]       @relation("SxTaskAssignees")
   approvable_id   String       @unique
   approvable      approvable   @relation(fields: [approvable_id], references: [id], onDelete: Cascade)
   attachable_id   String       @unique

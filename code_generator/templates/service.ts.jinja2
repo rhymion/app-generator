@@ -19,7 +19,7 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
 {% if fk_write_checks %}
   await assertFkReferencesUsable(actorId, [
 {% for c in fk_write_checks %}
-    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
   ]);
 {% endif %}
@@ -291,7 +291,7 @@ export async function update{{ parent_pascal }}(actorId: string, id: string{% if
   const _fkPrevious = await prisma.{{ model }}.findUnique({ where: { id }, select: { {% for c in fk_write_checks %}{{ c.prop }}: true, {% endfor %}} });
   await assertFkReferencesUsable(actorId, [
 {% for c in fk_write_checks %}
-    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, previousId: _fkPrevious?.{{ c.prop }},{% if c.required %} required: true,{% endif %} load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+    { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: {{ c.var }}, previousId: _fkPrevious?.{{ c.prop }},{% if c.required %} required: true,{% endif %} load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
   ]);
 {% endif %}
@@ -551,15 +551,15 @@ export async function assertDeleteReferencesReachable{{ parent_pascal }}(actorId
   for (const _row of _rows) {
     await assertStoredFkReferencesReachable(actorId, [
 {% for c in fk_write_checks %}
-      { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: _row.{{ c.prop }}, load: (_id) => prisma.{{ c.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+      { model: '{{ c.target }}',{% if c.self_only %} selfOnly: true,{% endif %} id: _row.{{ c.prop }}, load: (_id) => prisma.{{ c.target }}.findUnique({{ c.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
 {% for s in set_fk_checks %}
-      ..._row.{{ s.prop }}.map((_m) => ({ model: '{{ s.target }}',{% if s.self_only %} selfOnly: true,{% endif %} id: _m.id, load: (_id: string) => prisma.{{ s.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> })),
+      ..._row.{{ s.prop }}.map((_m) => ({ model: '{{ s.target }}',{% if s.self_only %} selfOnly: true,{% endif %} id: _m.id, load: (_id: string) => prisma.{{ s.target }}.findUnique({{ s.load_query }}) as Promise<Record<string, unknown> | null> })),
 {% endfor %}
 {% for c in child_fk_delete_checks %}
       ..._row{{ c.path }}.flatMap((_c) => [
 {% for k in c.checks %}
-        { model: '{{ k.target }}',{% if k.self_only %} selfOnly: true,{% endif %} id: _c.{{ k.prop }}, load: (_id: string) => prisma.{{ k.target }}.findUnique({ where: { id: _id } }) as Promise<Record<string, unknown> | null> },
+        { model: '{{ k.target }}',{% if k.self_only %} selfOnly: true,{% endif %} id: _c.{{ k.prop }}, load: (_id: string) => prisma.{{ k.target }}.findUnique({{ k.load_query }}) as Promise<Record<string, unknown> | null> },
 {% endfor %}
       ]),
 {% endfor %}

@@ -43,6 +43,7 @@ async function buildAccessWhere(
     const or: Where[] = [];
     if (perms.creator?.read) or.push({ creator_id: userId });
     if (scope.has_assignee_id && perms.assignee?.read) or.push({ assignee_id: userId });
+    if (scope.has_assignees && perms.assignee?.read) or.push({ assignees: { some: { id: userId } } });
     and.push(or.length === 0 ? { id: '__no_access__' } : { OR: or });
   }
   for (const [field, values] of Object.entries(scope.filter_values)) {

@@ -75,7 +75,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // pre-submission split guard's _latestRoundRequests below; the
       // existing _parentARFlowIds derivation (a plain .map() over every
       // row) is unaffected by row order.
-      include: { approvable: { include: { approval_requests: { orderBy: { created_at: 'asc' } } } } },
+      include: { approvable: { include: { approval_requests: { orderBy: { created_at: 'asc' } } } }{% if has_assignees and not is_self_only %}, assignees: { select: { id: true } }{% endif %} },
+      {% elif has_assignees and not is_self_only %}
+      // The record-scoped check below reads the parent's assignees.
+      include: { assignees: { select: { id: true } } },
       {% endif %}
     });
     if (!parent) throw new ApiError(404, 'Not found');

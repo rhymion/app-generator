@@ -55,7 +55,7 @@ async function assertCanEditBridge(attachable_id: string): Promise<void> {
     where: { id: attachable_id },
     select: {
 {% for owner in owners %}
-      {{ owner.name }}: { select: { id: true, creator_id: true{% if owner.has_assignee %}, assignee_id: true{% endif %} } },
+      {{ owner.name }}: { select: { id: true, creator_id: true{% if owner.has_assignee %}, assignee_id: true{% endif %}{% if owner.has_assignees %}, assignees: { select: { id: true } }{% endif %} } },
 {% endfor %}
     },
   });

@@ -1,6 +1,6 @@
 // AUTO-GENERATED - DO NOT EDIT
 // Row-level read scope of every generated entity, as the entity's own list getters apply it:
-// organization isolation, x-self-only and x-filter-values. lib/_read_scope.ts turns it into
+// organization isolation, x-self-only, x-filter-values and the Creator/Assignee read scope. lib/_read_scope.ts turns it into
 // Prisma `where` clauses for code that reads many entities through one path (the dashboard
 // aggregate, the top page), so it sees exactly the rows its viewer could list.
 
@@ -8,6 +8,8 @@ export type EntityAccessScope = {
   should_filter_by_org: boolean;
   org_relationship_optional: boolean;
   has_assignee_id: boolean;
+  /** A to-many `assignees` relation to user (Issue #1521). */
+  has_assignees: boolean;
   is_self_only: boolean;
   self_only_admin_bypass: boolean;
   filter_values: Record<string, (string | number | boolean)[]>;
@@ -19,6 +21,7 @@ export const ENTITY_ACCESS_SCOPES: Record<string, EntityAccessScope> = {
     should_filter_by_org: {{ 'true' if sc.should_filter_by_org else 'false' }},
     org_relationship_optional: {{ 'true' if sc.org_relationship_optional else 'false' }},
     has_assignee_id: {{ 'true' if sc.has_assignee_id else 'false' }},
+    has_assignees: {{ 'true' if sc.has_assignees else 'false' }},
     is_self_only: {{ 'true' if sc.is_self_only else 'false' }},
     self_only_admin_bypass: {{ 'true' if sc.self_only_admin_bypass else 'false' }},
     filter_values: {{ sc.filter_values | tojson }},

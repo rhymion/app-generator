@@ -14,9 +14,13 @@
 #                is cached (`x-cache`, entity_read_cache.cy.ts).
 #   sx_task      organization-scoped, with a foreign key to sx_account (two organization-scoped
 #                entities referring to each other's rows), an assignee whose picker is narrowed by
-#                the chosen account (`x-autocomplete-context`), approval and attachments.
+#                the chosen account (`x-autocomplete-context`), approval and attachments. Its Prisma
+#                model also has a many-to-many `assignees` relation to user, not shown on its screens:
+#                each member gets the Assignee role (Issue #1521, assignees_role.cy.ts). It is in the
+#                global search, so the search's raw-SQL assignee scope runs against the join table.
 #   sx_split     organization-scoped and splittable.
-#   sx_open_task a proxy view of sx_task restricted by `x-filter-values` (status).
+#   sx_open_task a proxy view of sx_task restricted by `x-filter-values` (status); the Assignee role of
+#                sx_task's `assignee_id` and `assignees` applies to it too.
 #   sx_order     organization-scoped, with a state machine on `status` (x-state-machines, below; its
 #                labels in their own message namespace, `x-enum-namespace`), a
 #                field readonly on every view (`x-readonly`), a field readonly on this view
@@ -101,6 +105,7 @@ definitions:
       invalidate: false
       api: true
       test: true
+      search: true
     x-display:
       table:
         - title:

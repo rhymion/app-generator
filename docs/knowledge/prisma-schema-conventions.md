@@ -195,7 +195,7 @@ Every model that has any of the following columns **must** declare a matching `@
 | Column | Why |
 |---|---|
 | `creator_id` | Filters on this column scope rows for users with Creator-only permissions; without an index, every list query falls back to a full table scan as the dataset grows. |
-| `assignee_id` | Same reasoning, for the Assignee role. |
+| `assignee_id` | Same reasoning, for the Assignee role. A to-many `assignees` relation (the other field the Assignee role reads, Issue #1521) needs no index of its own: Prisma's implicit many-to-many join table is indexed on both columns, and the foreign key of a one-to-many `assignees` sits on `user`, where the FK rule below covers it. |
 | `organization_id` | Filters on this column scope rows to organizations the user belongs to. |
 | every FK column (auto-detected from `@relation(..., fields: [col], ...)`) | Every foreign key is essentially always a join/filter target — bridge/relation columns are covered automatically, not just the three hardcoded hot columns above. |
 | every column exposed for filtering/sorting in generated UI (`x-display.table`, or `x-filter-values`), except an enum- or boolean-typed one | Issue #726: a `WHERE`/`ORDER BY` on a column shown in a generated list view, or referenced by an `x-filter-values` row restriction, has the same full-table-scan risk as an unindexed FK. Enum and boolean columns are exempt from this requirement — a demo-simplicity choice, not a claim that these columns can't benefit from an index — but declaring one anyway is still allowed. See below. |

@@ -13,7 +13,7 @@ vi.mock('@/lib/organization/associated_internal', () => ({
 vi.mock('@/lib/self_only', () => ({ trySelfOnlyAdminBypass: m.trySelfOnlyAdminBypass }));
 vi.mock('@/lib/_access_scope', () => {
   const none = {
-    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false,
+    should_filter_by_org: false, org_relationship_optional: false, has_assignee_id: false, has_assignees: false,
     is_self_only: false, self_only_admin_bypass: false, filter_values: {},
   };
   return {
@@ -22,6 +22,8 @@ vi.mock('@/lib/_access_scope', () => {
       org_ticket: { ...none, should_filter_by_org: true, has_assignee_id: true },
       org_optional: { ...none, should_filter_by_org: true, org_relationship_optional: true },
       no_assignee: { ...none },
+      team_ticket: { ...none, has_assignees: true },
+      both_assignees: { ...none, has_assignee_id: true, has_assignees: true },
       self_only: { ...none, is_self_only: true },
       self_only_bypass: { ...none, is_self_only: true, self_only_admin_bypass: true },
       filtered: { ...none, filter_values: { status: [0, 1] } },
@@ -104,6 +106,25 @@ describe('requireReadScope / tryReadScope', () => {
   it('Assignee read is ignored on an entity without assignee_id', async () => {
     grant({ assignee: true });
     expect(await requireReadScope('no_assignee', 'u1')).toEqual([{ id: '__no_access__' }]);
+  });
+
+  it('Assignee read on an entity with an assignees relation matches any member (Issue #1521)', async () => {
+    grant({ assignee: true });
+    expect(await requireReadScope('team_ticket', 'u1')).toEqual([
+      { OR: [{ assignees: { some: { id: 'u1' } } }] },
+    ]);
+  });
+
+  it('assignee_id and assignees both count, next to Creator read', async () => {
+    grant({ creator: true, assignee: true });
+    expect(await requireReadScope('both_assignees', 'u1')).toEqual([
+      { OR: [{ creator_id: 'u1' }, { assignee_id: 'u1' }, { assignees: { some: { id: 'u1' } } }] },
+    ]);
+  });
+
+  it('Creator read alone does not reach rows the user is only an assignee of', async () => {
+    grant({ creator: true });
+    expect(await requireReadScope('both_assignees', 'u1')).toEqual([{ OR: [{ creator_id: 'u1' }] }]);
   });
 
   it('x-self-only keeps rows to the viewer even with general read', async () => {

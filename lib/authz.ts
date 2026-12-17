@@ -124,8 +124,23 @@ export interface RichPermissions extends OperationFlags {
 export type RecordContext = {
   creator_id?: string | null;
   assignee_id?: string | null;
+  /** The record's to-many `assignees` relation to user, loaded as `assignees: { select: { id: true } }` (Issue #1521). */
+  assignees?: ReadonlyArray<{ id: string } | null | undefined> | null;
   [key: string]: unknown;
 };
+
+/**
+ * Whether `userId` is one of the record's assignees: its `assignee_id`, or a
+ * member of its `assignees` relation. Such a user gets the Assignee role's
+ * permissions on the record. A record loaded without either field has no
+ * assignee (fails closed).
+ */
+export function isRecordAssignee(item: RecordContext, userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  if (item.assignee_id === userId) return true;
+  const assignees = item.assignees;
+  return Array.isArray(assignees) && assignees.some((a) => a?.id === userId);
+}
 
 const EMPTY_FLAGS: OperationFlags = { create: false, read: false, update: false, delete: false, import: false };
 const READ_ONLY_FLAGS: OperationFlags = { create: false, read: true, update: false, delete: false, import: false };
@@ -172,7 +187,7 @@ export async function resolveEntityPermissions(perms: RichPermissions): Promise<
 }
 
 /**
- * Record-scoped check: apply the record's creator/assignee to compute the
+ * Record-scoped check: apply the record's creator/assignees to compute the
  * effective permissions for that one record. Creator/Assignee roles can grant
  * read/update/delete on records the user owns/is assigned to, but never grant
  * create (which is an entity-level operation).
@@ -196,7 +211,7 @@ export async function resolveRecordPermissions(
       update = update || perms.creator.update;
       del = del || perms.creator.delete;
     }
-    if (item.assignee_id === userId && perms.assignee) {
+    if (perms.assignee && isRecordAssignee(item, userId)) {
       read = read || perms.assignee.read;
       update = update || perms.assignee.update;
       del = del || perms.assignee.delete;

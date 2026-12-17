@@ -33,7 +33,7 @@ from helpers.schema_helpers import (
 from keys import x_approval as approval_key
 from version_of import version_of_for, version_of_identity_for
 from home_config import has_approvable_bridge
-from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry
+from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry, model_has_assignees
 
 
 def _raw_def(entity_name: str, schema: dict) -> dict:
@@ -609,8 +609,10 @@ def build_attachable_owners(schema: dict) -> list[dict]:
 
     Returns owner descriptors keyed on the Prisma model name (the back
     reference on `attachable`, e.g. `attachable.resource`), plus
-    `has_assignee` (whether the owner declares an `assignee_id` property) so
-    the template can select it for item-level permission resolution. Entries
+    `has_assignee` (whether the owner declares an `assignee_id` property) and
+    `has_assignees` (whether its Prisma model has a to-many `assignees`
+    relation, Issue #1521) so the template can select them for item-level
+    permission resolution. Entries
     are sorted by name for deterministic generator output.
     """
     owners = []
@@ -632,7 +634,8 @@ def build_attachable_owners(schema: dict) -> list[dict]:
                 continue
             if rel.get('target') != 'attachable':
                 continue
-            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties})
+            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties,
+                           'has_assignees': model_has_assignees(entity_name)})
             seen.add(entity_name)
             break
     owners.sort(key=lambda o: o['name'])
