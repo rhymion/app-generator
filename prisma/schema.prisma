@@ -85,6 +85,11 @@ model user {
   // for the single-use codes.
   mfa_secret                String?
   mfa_enabled               Boolean             @default(false)
+  // The user's own top-page display settings (Issue #1517): per section, the page size and
+  // period that override the schema's x-home defaults, as {"<section>": {"limit": 20, "days": 30}}.
+  // Prisma only (not in json_schema.yaml): written by lib/home/preferences-actions.ts on the
+  // session user's own row, read and validated by lib/home/preferences.ts.
+  home_preferences          Json                @default("{}")
   mfa_recovery_codes        mfa_recovery_code[]
   mobile_sessions           mobile_session[]    @relation("UserMobileSessions")
   // The user's API keys (Issue #1124); see model api_key.

@@ -19,3 +19,10 @@ export const HOME_SOURCES: Record<string, HomeSource> = {
   '{{ e.parent }}': get{{ e.pascal }}HomePage,
 {% endfor %}
 };
+
+/** The Prisma model of each entity: its cached lists carry the tag `home:model:<model>`. */
+export const HOME_ENTITY_MODELS: Record<string, string> = {
+{% for e in entities %}
+  '{{ e.parent }}': '{{ e.model }}',
+{% endfor %}
+};

@@ -5,6 +5,14 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **A personal top page** (Issue #1517): signed in, `/` shows the sections declared by the new top-level
+  `x-home` (default: all six): the user's roles and organizations, and per entity, with the list page's columns,
+  the records assigned to the user, the records they can approve or reject now, their requests in review, their
+  requests approved or rejected recently, and the records they created or updated recently. A list shows only
+  what the entity's own list page would show the user; records the user cannot read are only counted. Each user
+  sets the page size and period of a section (stored in the new `user.home_preferences`). The lists are cached
+  per user and expired when the generated services or the approval actions write. See
+  `docs/knowledge/home-page.md` and `docs/knowledge/schema-yaml-configuration.md` §1.3.
 - **An after-hook can write another entity in the parent's transaction through a checked entry point** (Issue
   #1502): `lib/<entity>/checked.ts` gets `checkedAdd<Entity>InTx(tx, actorId, ...)` and the update / delete forms.
   They run the same permission, validation, audit and hook steps inside the hook's `tx`; a failure there rolls back
@@ -59,6 +67,12 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   apart from the app's own. See `docs/knowledge/content-security-policy.md` "Violation reports".
 
 ### Changed
+- **The settings page no longer shows the user's roles, and the `setting` API no longer returns `roles`**
+  (Issue #1517, breaking for an API client that read them): the roles and organizations moved to the top page.
+  Administrators still edit a user's roles on the `user` pages. A consumer schema that declares
+  `roles` on `setting` keeps it until it removes the declaration.
+- **Every generated create, update and delete expires the top page's cached lists after it commits**
+  (`afterCommit(() => invalidateHomeTags([...]))` in `service.ts`), whatever the entity declares.
 - **`generate-code` checks more of the schema.** **Action:** fix any of these it now reports:
   - a dotted `labelField` with a segment missing from `schema.prisma`, a to-many hop, or a relation as the last segment
     (Issue #1459);
