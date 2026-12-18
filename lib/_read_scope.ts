@@ -1,24 +1,25 @@
-// Read scope for the dashboard aggregate.
+// Row-level read scope of an entity, outside the entity's own getters.
 //
-// A widget may only count the rows its viewer could list on the entity's own page, and may only
-// use a foreign-key label the viewer may read. This module resolves both from the same facts the
+// A feature that reads records of many entities through one code path (the dashboard aggregate,
+// the top page; Issue #1517) may only return the rows the viewer could list on the entity's own
+// page. This module builds that restriction as Prisma `where` clauses from the same facts the
 // entity getters apply (organization isolation, x-self-only, x-filter-values, Creator/Assignee
-// read), taken from the generated `access-scope.ts`.
+// read). The facts are generated per entity into `lib/_access_scope.ts`.
 import { getModelPermissions } from '@/lib/authz';
 import type { RichPermissions } from '@/lib/authz';
 import { AppError } from '@/lib/_errors';
 import { getAssociatedOrganizations } from '@/lib/organization/associated_internal';
 import { trySelfOnlyAdminBypass } from '@/lib/self_only';
-import { DASHBOARD_ACCESS_SCOPES } from './access-scope';
+import { ENTITY_ACCESS_SCOPES } from '@/lib/_access_scope';
 
-type Where = Record<string, unknown>;
+export type Where = Record<string, unknown>;
 
 async function buildAccessWhere(
   entityName: string,
   perms: RichPermissions,
   userId: string,
 ): Promise<Where[]> {
-  const scope = DASHBOARD_ACCESS_SCOPES[entityName];
+  const scope = ENTITY_ACCESS_SCOPES[entityName];
   // An entity without recorded scope facts is never readable here (fail closed).
   if (!scope) return [{ id: '__no_access__' }];
 
@@ -42,6 +43,7 @@ async function buildAccessWhere(
     const or: Where[] = [];
     if (perms.creator?.read) or.push({ creator_id: userId });
     if (scope.has_assignee_id && perms.assignee?.read) or.push({ assignee_id: userId });
+    if (scope.has_assignees && perms.assignee?.read) or.push({ assignees: { some: { id: userId } } });
     and.push(or.length === 0 ? { id: '__no_access__' } : { OR: or });
   }
   for (const [field, values] of Object.entries(scope.filter_values)) {
@@ -54,7 +56,7 @@ async function buildAccessWhere(
  * The WHERE clauses that restrict `entityName` to the rows `userId` may read. Throws
  * PERMISSION_DENIED when the user has no read permission on the entity at all.
  */
-export async function requireDashboardReadScope(entityName: string, userId: string): Promise<Where[]> {
+export async function requireReadScope(entityName: string, userId: string): Promise<Where[]> {
   const { permissions } = await getModelPermissions(entityName, userId);
   if (!permissions.read) {
     throw new AppError('PERMISSION_DENIED', `Access denied: ${entityName}.read`);
@@ -62,16 +64,16 @@ export async function requireDashboardReadScope(entityName: string, userId: stri
   return buildAccessWhere(entityName, permissions, userId);
 }
 
-/** Like `requireDashboardReadScope`, but returns null instead of throwing when read is denied. */
-export async function tryDashboardReadScope(entityName: string, userId: string): Promise<Where[] | null> {
+/** Like `requireReadScope`, but returns null instead of throwing when read is denied. */
+export async function tryReadScope(entityName: string, userId: string): Promise<Where[] | null> {
   const { permissions } = await getModelPermissions(entityName, userId);
   if (!permissions.read) return null;
   return buildAccessWhere(entityName, permissions, userId);
 }
 
-/** AND the access clauses with an optional widget filter into one Prisma `where`. */
-export function combineWhere(access: Where[], widget: Where | undefined): Where | undefined {
-  const parts = widget ? [...access, widget] : access;
+/** AND the access clauses with an optional extra condition into one Prisma `where`. */
+export function combineWhere(access: Where[], extra: Where | undefined): Where | undefined {
+  const parts = extra ? [...access, extra] : access;
   if (parts.length === 0) return undefined;
   if (parts.length === 1) return parts[0];
   return { AND: parts };

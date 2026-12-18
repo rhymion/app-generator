@@ -253,6 +253,9 @@ ALLOWLIST: list[tuple[str, str, str]] = [
      'Subject is the session user; lists, issues, limits, re-dates or revokes only that user\'s own API keys '
      '(rows found by id AND user_id, another user\'s key id is answered as not found); a key may be limited only to '
      'roles the user holds and Creator / Assignee; the new key is returned once.'),
+    (r'lib/home/preferences-actions\.ts', r'(?:save|reset)HomePreferences',
+     'Subject is the session user; writes only that user\'s own top-page display settings, and only values the '
+     'section offers (Issue #1517).'),
     (r'lib/attachment/direct_actions\.ts', r'createDirectAttachment',
      'Actor comes from the session and the update is scoped to rows that actor uploaded and not yet linked.'),
     # --- delegating wrappers: the check lives in the delegate ---
@@ -265,6 +268,9 @@ ALLOWLIST: list[tuple[str, str, str]] = [
      'Session actor handed to aggregateForWidgetCore, which raises PERMISSION_DENIED per entity.'),
     (r'lib/dashboard/readable-entities\.ts', r'getReadableDashboardEntityNames',
      'Session actor; returns only entity names the actor may read.'),
+    (r'lib/\w+/home\.ts', r'fetch\w+HomePage',
+     'Session actor; get<Entity>HomePage (home_internal.ts) reads the actor\'s permissions and returns nothing '
+     'without read, then get<Entity>Page applies the read scope before the top-page section narrows it (Issue #1517).'),
     (r'lib/mention/search\.ts', r'searchMentionUserOptions',
      'Session actor; getModelPermissions(\'user\', sessionUserId) and organization scope before the query.'),
 ]
@@ -277,6 +283,8 @@ INLINE_DIRECTIVE_ALLOWLIST = {
 }
 INLINE_DIRECTIVE_TEMPLATE_ALLOWLIST = {
     'code_generator/templates/page_list.tsx.jinja2',
+    # Opts-only closure over fetch<Entity>HomePage(section, opts), which takes the user from the session.
+    'code_generator/templates/home_list.tsx.jinja2',
 }
 
 

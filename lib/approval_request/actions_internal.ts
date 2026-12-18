@@ -7,6 +7,7 @@
 // derive the acting user from the session. Do not add a directive here and
 // do not import this module from a Client Component.
 
+import prisma from '@/lib/prisma';
 import { dispatchOnApproved } from '@/lib/approval_request/on_approved_dispatch';
 import { isTerminalReject, dispatchOnRejected } from '@/lib/approval_request/on_rejected_dispatch';
 import { dispatchOnWithdrawn, hasOnWithdrawn } from '@/lib/approval_request/on_withdrawn_dispatch';
@@ -52,4 +53,19 @@ export async function getApprovalRequestRecipient(id: string): Promise<{
   href: string | undefined;
 }> {
   return approvalActions.getApprovalRequestRecipient(id);
+}
+
+/**
+ * The top-page cache tags an approval action makes stale (Issue #1517): the approval sections,
+ * and the lists of the approved entity's model, whose rows the on_approved / on_rejected /
+ * on_withdrawn hooks may have changed. Pass the request id, or the approvable id for a
+ * withdrawal through the Server Action.
+ */
+export async function homeTagsForApproval(ref: { requestId: string } | { approvableId: string }): Promise<string[]> {
+  const row = await prisma.approval_request.findFirst({
+    where: 'requestId' in ref ? { id: ref.requestId } : { approvable_id: ref.approvableId },
+    select: { approval_flow: { select: { entity_name: true } } },
+  });
+  const model = row?.approval_flow ? resolveApprovableModel(row.approval_flow.entity_name) : null;
+  return model ? ['home:approval', `home:model:${model}`] : ['home:approval'];
 }

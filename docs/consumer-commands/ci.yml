@@ -231,5 +231,9 @@ jobs:
         # tasks). Runs after the build step above so the generated
         # lib/app tree it scans actually exists on disk.
         run: npm run check:generated
+      - name: Check that every security matrix cell is tested or exempted
+        run: npm --prefix app-generator run check:security-matrix
+      - name: Check hand-written code writes through the checked entry points
+        run: npm --prefix app-generator run check:handwritten-routes
       - name: Run API E2E tests
         run: npm run test:e2e:cy:start

@@ -32,7 +32,8 @@ from helpers.schema_helpers import (
 )
 from keys import x_approval as approval_key
 from version_of import version_of_for, version_of_identity_for
-from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry
+from home_config import has_approvable_bridge
+from build_context import get_uri_kind, _exclusive_parent_all_columns, relation_filter_entry, model_has_assignees
 
 
 def _raw_def(entity_name: str, schema: dict) -> dict:
@@ -608,8 +609,10 @@ def build_attachable_owners(schema: dict) -> list[dict]:
 
     Returns owner descriptors keyed on the Prisma model name (the back
     reference on `attachable`, e.g. `attachable.resource`), plus
-    `has_assignee` (whether the owner declares an `assignee_id` property) so
-    the template can select it for item-level permission resolution. Entries
+    `has_assignee` (whether the owner declares an `assignee_id` property) and
+    `has_assignees` (whether its Prisma model has a to-many `assignees`
+    relation, Issue #1521) so the template can select them for item-level
+    permission resolution. Entries
     are sorted by name for deterministic generator output.
     """
     owners = []
@@ -631,7 +634,8 @@ def build_attachable_owners(schema: dict) -> list[dict]:
                 continue
             if rel.get('target') != 'attachable':
                 continue
-            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties})
+            owners.append({'name': entity_name, 'has_assignee': 'assignee_id' in properties,
+                           'has_assignees': model_has_assignees(entity_name)})
             seen.add(entity_name)
             break
     owners.sort(key=lambda o: o['name'])
@@ -3633,6 +3637,24 @@ def _build_submit_for_approval_action_code(
     )
 
 
+def home_tags_for_write(model: str, raw_def: dict, invalidates_permission_cache: bool) -> list[str]:
+    """The top-page cache tags a committed write to `model` invalidates (Issue #1517).
+
+    - `home:model:<model>`: every section list of an entity over this model;
+    - `home:approval`: a write to an approvable entity can submit it, which creates approval
+      requests the approval sections read;
+    - `home:authz`: role, permission and user writes (the same models that drop the permission
+      cache) and organization writes change what every user may see.
+    See docs/knowledge/home-page.md "Cache invalidation".
+    """
+    tags = [f'home:model:{model}']
+    if has_approvable_bridge((raw_def or {}).get('properties') or {}):
+        tags.append('home:approval')
+    if invalidates_permission_cache or model == 'organization':
+        tags.append('home:authz')
+    return tags
+
+
 def service_context(ctx: dict, schema: dict | None = None) -> dict:
     parent                  = ctx['parent']
     parent_def              = _raw_def(parent, schema) if schema else {}
@@ -3649,6 +3671,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     child_params_for_add    = ctx['child_params_for_add']
     child_params_for_update = ctx['child_params_for_update']
     has_assignee_id         = ctx.get('has_assignee_id', False)
+    has_assignees           = ctx.get('has_assignees', False)
     child_assignee_notify_create_code = ctx.get('child_assignee_notify_create_code', '')
     child_assignee_notify_update_code = ctx.get('child_assignee_notify_update_code', '')
     # cmd_846(c): post-approval edit/delete lockdown -- see
@@ -4233,8 +4256,23 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     )
 
     is_payment = bool(ctx.get('is_payment'))
+    # Issue #1502: every write runs in runInTransaction (lib/_transaction.ts), so a hook can
+    # join it through joinTransaction; work after the commit goes through afterCommit. The
+    # conditions mirror the afterCommit blocks of service.ts.jinja2.
+    # Every write also invalidates the top page's cached sections once it commits (Issue #1517),
+    # so any write function uses afterCommit.
+    _uses_after_commit = bool(can_create or can_update or can_delete)
+    home_invalidate_tags = home_tags_for_write(model, parent_def, invalidates_permission_cache)
+    _transaction_imports = [
+        'runInTransaction' if (can_create or can_update or can_delete) else '',
+        'afterCommit' if _uses_after_commit else '',
+        'isInJoinedTransaction' if (is_payment and can_create) else '',
+    ]
+    _transaction_imports = [n for n in _transaction_imports if n]
     utility_code = (
         f"import prisma from '@/lib/prisma';\n"
+        + (f"import {{ {', '.join(_transaction_imports)} }} from '@/lib/_transaction';\n" if _transaction_imports else '')
+        + ("import { invalidateHomeTags } from '@/lib/home/invalidate';\n" if _uses_after_commit else '')
         + (f"import {{ Prisma }} from '@/app/generated/prisma/client';\n" if has_item_reservation or can_create or can_update else '')
         + (
             # normalizeChildRefs is only ever referenced inside
@@ -4298,7 +4336,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
         # _build_approval_create_block_for_entity, which emits the call).
         + (f"\nimport {{ afterSubmit }} from '@/lib/{model}/service_after_submit';" if has_approvable_bridge else '')
         + (f"\nimport {{ notify }} from '@/lib/_notifier';"
-           if has_assignee_id or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
+           if has_assignee_id or has_assignees or child_assignee_notify_create_code or child_assignee_notify_update_code else '')
         + (f"\nimport {{ notifyApprovalRequestCreated }} from '@/lib/_notifyApprovalRequest';"
            f"\nimport {{ resolveApprovableOrganization }} from '@/lib/approval_request/resolve_target';"
            if (approval_lines_post_create_code or approval_lines_post_update_code
@@ -4363,6 +4401,7 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
 
     return {
         'utility_code':                       utility_code,
+        'home_invalidate_tags':               home_invalidate_tags,
         'child_params_for_add':               child_params_for_add,
         'child_params_for_update':            child_params_for_update,
         'flatten_update_params':              flatten_update_params,
@@ -4927,9 +4966,11 @@ def form_view_context(ctx: dict, schema: dict | None = None) -> dict:
             f"      />"
         )
 
-    # Custom view fields
+    # Custom view fields. `src` is the record as read, so the field keeps its schema
+    # name (`src.cleared_layout`), not the camelCase state name safe_var_name()
+    # gives the upsert form's local variables (Issue #1503).
     for p in custom_view_props:
-        jsx_by_field[p] = f"      <{to_pascal_case(p)} value={{src.{safe_var_name(p)}}} />"
+        jsx_by_field[p] = f"      <{to_pascal_case(p)} value={{src.{p}}} />"
     custom_view_imports = '\n'.join(
         f"import {to_pascal_case(p)} from './{p}';" for p in custom_view_props
     )
@@ -7874,26 +7915,6 @@ def form_upsert_context(ctx: dict, schema: dict) -> dict:
 # scripts/generated/seed-entities.ts context
 # ---------------------------------------------------------------------------
 
-# Internal marker/bridge-target entities (the generic comment/attachment/
-# approval/notification system's polymorphic "owner" side) declare every
-# core x-generate flag False — no list/view/new/edit/delete page and no API
-# route is ever generated for them, so a permission row keyed to their name
-# would be inert (nothing consumes it). 'approvable' is the motivating
-# example; 'commentable'/'attachable'/'notification' share the identical
-# structural signature (same raw/view split shape, same all-False
-# x-generate) and are excluded by the same generalized rule rather than a
-# second hardcoded name, mirroring the core-flags check extract_entities()
-# already uses to skip internal models.
-_SEED_ENTITY_CORE_FLAGS = ('list', 'view', 'new', 'edit', 'delete', 'api')
-
-
-def _seed_entity_is_internal_only(bare_key: str, defs: dict) -> bool:
-    x_generate = defs.get(bare_key, {}).get('x-generate') or {}
-    if not x_generate:
-        return False
-    return all(x_generate.get(f) is False for f in _SEED_ENTITY_CORE_FLAGS)
-
-
 def _seed_entity_is_self_only_admin_bypass(bare_key: str, defs: dict) -> bool:
     """True when `bare_key` (or its raw twin) declares
     `x-self-only: {admin_bypass: true}` — the schema-driven,
@@ -7931,25 +7952,6 @@ def _seed_entity_x_generate(bare_key: str, defs: dict) -> dict:
     return gen if isinstance(gen, dict) else {}
 
 
-def _seed_entity_is_primary(bare_key: str, view_defn: dict) -> bool:
-    """True when `bare_key` names its own underlying Prisma model
-    (build_context.py's `parent == model`, the gate `import_eligible`
-    requires) rather than rerouting to a DIFFERENT entity's model (a
-    proxy view, e.g. 'setting1' -> 'user'). An ordinary raw/view
-    split pair's view half (allOf referencing its own '__{bare_key}' raw
-    twin) is still primary -- only a proxy view whose allOf target is some
-    OTHER entity's name is not."""
-    all_of = view_defn.get('allOf')
-    if not all_of:
-        return True  # bare 'entity' with a direct id: no split, no proxy
-    own_raw_ref = f'#/definitions/__{bare_key}'
-    for item in all_of:
-        ref = item.get('$ref') if isinstance(item, dict) else None
-        if ref and ref != own_raw_ref:
-            return False
-    return True
-
-
 def _seed_entity_grant_flags(bare_key: str, defs: dict, is_primary: bool) -> dict:
     """Per-operation grant flags for `bare_key`, mirroring the exact
     can_create/can_update/can_delete/can_list/can_view boolean derivation
@@ -7980,12 +7982,10 @@ def _seed_entity_grant_flags(bare_key: str, defs: dict, is_primary: bool) -> dic
                                      build_context.py ~line 1966-1977:
                                      primary entity AND x-import-key AND
                                      x-generate.import AND (can_create OR
-                                     can_update); `is_primary` is this
-                                     candidate's own has_direct_id/
-                                     is_proxy_view classification from the
-                                     caller, the same distinction that
-                                     drives build_context.py's `parent ==
-                                     model` check)
+                                     can_update); `is_primary` is the
+                                     caller's `parent == model` test on the
+                                     extract_entities() entry, the same
+                                     check build_context.py applies)
     """
     gen = _seed_entity_x_generate(bare_key, defs)
     can_create = gen.get('new',    True) is not False
@@ -8035,53 +8035,40 @@ def seed_entities_context(schema: dict) -> dict:
     when x-generate.new is false) renders anyway because Permission.create
     is true, and 404s when clicked.
 
-    An entity name is independent (i.e. gets its own grant) when it
-    satisfies all of:
+    The population is the entities `extract_entities()` returns -- the ones
+    the generator writes pages or REST routes for, each guarded by a
+    permission keyed to its own name. It is the set the Permissions screen
+    offers for `permission.name` (`_get_entity_options`, see
+    docs/knowledge/entity-select-options.md), minus an entity that declares
+    `x-self-only: {admin_bypass: true}` (see
+    _seed_entity_is_self_only_admin_bypass above): an Administrator reaches
+    it through trySelfOnlyAdminBypass(), so it needs no row.
 
-    1. It is a key of schema['definitions'] (not a Python-injected
-       system_first table — this structurally excludes audit_log and
-       mfa_recovery_code, neither of which is ever a definitions key; see
-       db_helpers_context's system_first list for the analogous case).
-    2. It either has an 'id' property directly (bare 'entity', or the
-       '__entity' raw twin of a raw/view split pair — same resolution
-       db_helpers_context uses for its deletion-order base_entities), OR
-       it is a proxy view (an allOf-wrapper referencing another entity)
-       — the latter is what makes setting1/setting2-shaped
-       demo fixtures newly eligible; a raw '__'-prefixed entity is never
-       itself treated as a proxy view (it IS the id-bearing side).
-    3. It is not an internal-only marker/bridge-target entity (see
-       _seed_entity_is_internal_only above).
-    4. It does not declare `x-self-only: {admin_bypass: true}` (see
-       _seed_entity_is_self_only_admin_bypass above) — 'setting' is the
-       only entity this currently excludes; a proxy view without that
-       declaration (setting1-8 in the proj_c demo fixtures) is included.
+    An embedded entity without screens or routes of its own (`comment`,
+    `attachment`, `reaction`, `approval_request`, `dashboard_widget`, a
+    child-only entity) gets no row: nothing reads a permission named after
+    it (a child is written through its parent's routes and checked against
+    the parent's permission; comments and attachments check the owner's
+    permission; approvals follow the approval flow's own rules), so such a
+    row would be inert, and the Permissions screen cannot name it either.
+    Internal-only marker entities (every core x-generate flag false, e.g.
+    `approvable`) and `x-internal` entities are left out by
+    extract_entities() itself. audit_log and mfa_recovery_code are never
+    schema definitions, so they never appear here.
     """
+    from generate_types import extract_entities
+
     defs = schema['definitions']
-
-    candidates: set[str] = set()
     is_primary_by_name: dict[str, bool] = {}
-    for key, defn in defs.items():
-        if key.endswith('_input'):
+    for entity in extract_entities(schema):
+        name = entity['parent']
+        if _seed_entity_is_self_only_admin_bypass(name, defs):
             continue
-        bare_key = key[2:] if key.startswith('__') else key
+        # build_context.py's `parent == model`: a proxy view (e.g. 'setting1'
+        # on the 'user' model) is not primary, so it never gets `import`.
+        is_primary_by_name[name] = entity['parent'] == entity['model']
 
-        has_direct_id = defn.get('type') == 'object' and 'id' in defn.get('properties', {})
-        is_proxy_view = not has_direct_id and not key.startswith('__') and 'allOf' in defn
-        if not has_direct_id and not is_proxy_view:
-            continue
-
-        if _seed_entity_is_internal_only(bare_key, defs):
-            continue
-        if _seed_entity_is_self_only_admin_bypass(bare_key, defs):
-            continue
-        candidates.add(bare_key)
-        # The view-side definition (bare_key itself, falling back to the
-        # raw twin for an entity with no separate view entry) is where
-        # allOf lives -- see _seed_entity_is_primary.
-        view_defn = defs.get(bare_key) or defs.get(f'__{bare_key}') or {}
-        is_primary_by_name[bare_key] = _seed_entity_is_primary(bare_key, view_defn)
-
-    entity_names = sorted(candidates)
+    entity_names = sorted(is_primary_by_name)
     return {
         'seed_entity_names': entity_names,
         'seed_entity_grants': {

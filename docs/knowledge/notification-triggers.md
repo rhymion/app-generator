@@ -21,6 +21,33 @@ This behavior is generic and template-driven
 entity with `has_assignee_id`, and the `notify` import is added
 conditionally for those entities only.
 
+### Members of `assignees` (Issue #1521)
+
+An entity whose Prisma model has a to-many `assignees` relation to `user`
+(`multi-tenancy-and-permissions.md` "Who is assigned to a record") sends the
+same `assigned` notification to the users the write **added** to it:
+
+- **Create**: every member of `assignees` once the create has run.
+- **Update**: the members after the update that were not members before it.
+  A member the update kept or removed gets nothing.
+- Never the actor, and never a user the `assignee_id` notification of the same
+  write already told (one notification per user per write).
+
+The members are read inside the write's transaction, after `afterCreate` /
+`afterUpdate`, so members a hand-written hook adds are notified too, and the
+notifications are sent after the commit (`afterCommit`). The members are read
+on every create and update of such an entity, whether or not its JSON schema
+declares `assignees` (the generated service writes the relation only when it
+does). A create replayed for the same idempotency key sends nothing again.
+Not covered: a change to the relation made outside the entity's service (from
+the `user` side, or hand-written code writing Prisma directly) and CSV import,
+which sends no `assigned` notification for `assignee_id` either.
+
+The comment notification ("trigger #4", `add<Entity>Comment` built by
+`_build_comment_actions*` in `build_context.py`, which the REST comment route
+also runs: a new comment notifies the record's creator and assignee) also goes
+to every member of `assignees`, except the commenter.
+
 This repo's own default `json_schema.yaml` currently declares no entity
 with an `assignee_id` field — `procedure`/`leave_request` were consuming-
 schema entities that exercised this trigger before they were removed from

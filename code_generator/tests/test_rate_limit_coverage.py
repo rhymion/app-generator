@@ -54,6 +54,8 @@ _ACTION_UNLIMITED = {
     'templates/anonymize_user.ts.jinja2': 'administrator only, one call per erased user',
     'templates/chart_getters.ts.jinja2': 'read-only data fetch for a page render',
     'templates/getters.ts.jinja2': 'read-only data fetch for a page render',
+    'templates/home_actions.ts.jinja2': 'read-only next page of a top-page list',
+    'templates/home_list.tsx.jinja2': 'read-only next page of a top-page list',
     'templates/inline_create_actions.ts.jinja2': 'read-only permission probe and form defaults',
     'templates/invalidate_handler_stub.ts.jinja2': 'extension stub called from the invalidate action, which is limited',
     'templates/mention_recipients.ts.jinja2': 'internal helper, not an action entry point',

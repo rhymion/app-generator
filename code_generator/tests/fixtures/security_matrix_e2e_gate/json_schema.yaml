@@ -10,12 +10,18 @@
 # entity here is generated with `api: true` and `test: true`, so the generated API spec and its
 # security-cell markers cover it, and the gate runs `check:security-matrix` on the result.
 #
-#   sx_account   organization-scoped, with an assignee, invalidation and a comment thread.
+#   sx_account   organization-scoped, with an assignee, editable `assignees` members (x-relationships;
+#                Issue #1521, assignees_notify.cy.ts), invalidation and a comment thread; its list query
+#                is cached (`x-cache`, entity_read_cache.cy.ts).
 #   sx_task      organization-scoped, with a foreign key to sx_account (two organization-scoped
 #                entities referring to each other's rows), an assignee whose picker is narrowed by
-#                the chosen account (`x-autocomplete-context`), approval and attachments.
+#                the chosen account (`x-autocomplete-context`), approval and attachments. Its Prisma
+#                model also has a many-to-many `assignees` relation to user, not shown on its screens:
+#                each member gets the Assignee role (Issue #1521, assignees_role.cy.ts). It is in the
+#                global search, so the search's raw-SQL assignee scope runs against the join table.
 #   sx_split     organization-scoped and splittable.
-#   sx_open_task a proxy view of sx_task restricted by `x-filter-values` (status).
+#   sx_open_task a proxy view of sx_task restricted by `x-filter-values` (status); the Assignee role of
+#                sx_task's `assignee_id` and `assignees` applies to it too.
 #   sx_order     organization-scoped, with a state machine on `status` (x-state-machines, below; its
 #                labels in their own message namespace, `x-enum-namespace`), a
 #                field readonly on every view (`x-readonly`), a field readonly on this view
@@ -51,10 +57,21 @@ definitions:
       invalidate: true
       api: true
       test: true
+    # The list query is cached (Issue #1500); cypress/e2e/entity_read_cache.cy.ts checks that every
+    # permission and organization check still applies past a warm entry and that writes invalidate it.
+    x-cache:
+      ttl_seconds: 60
     x-display:
       table:
         - name:
             primary: true
+    # Editable members of the record (Issue #1521): the service writes them, so a create or update that adds
+    # a user sends the `assigned` notification (assignees_notify.cy.ts).
+    x-relationships:
+      assignees:
+        type: many-to-many
+        target: user
+        labelField: name
     properties:
       name: {}
       organization_id:
@@ -79,6 +96,11 @@ definitions:
           $ref: "#/definitions/sx_contact"
         x-custom-component:
           target: [upsert, view]
+      assignees:
+        type: array
+        x-outputType: list
+        items:
+          $ref: "#/definitions/user"
 
   sx_contact:
     properties:
@@ -96,6 +118,7 @@ definitions:
       invalidate: false
       api: true
       test: true
+      search: true
     x-display:
       table:
         - title:

@@ -6,6 +6,8 @@
 // (lib/authz_not_server_action.test.ts enforces it).
 
 import { auth } from '@/auth';
+import { headers } from 'next/headers';
+import { FORWARDED_SESSION_HEADER, decodeForwardedSession, forwardingSecret } from '@/lib/auth/forwarded-session';
 import prisma from '@/lib/prisma';
 import { cache } from 'react';
 import { TtlLruCache } from '@/lib/_ttl_lru';
@@ -17,8 +19,22 @@ import { enterRequestScope, getActorOverride, getApiKeyScope, memoizeInRequestSc
 
 const getCookieSession = cache(async function getCookieSession() {
   enterRequestScope();
+  // The session proxy.ts already resolved for this request (lib/auth/forwarded-session.ts), so
+  // the jwt() callback's DB lookup runs once per request instead of once in the proxy and again
+  // here. Absent, stale or unverifiable (a path the proxy does not run on, code outside a request):
+  // resolve it as before.
+  const forwarded = decodeForwardedSession(await readForwardedSessionHeader(), forwardingSecret());
+  if (forwarded) return forwarded;
   return auth();
 });
+
+async function readForwardedSessionHeader(): Promise<string | null> {
+  try {
+    return (await headers()).get(FORWARDED_SESSION_HEADER);
+  } catch {
+    return null; // not inside a request (scripts, scheduled tasks, unit tests)
+  }
+}
 
 const getCookieSessionUserId = cache(async function getCookieSessionUserId(): Promise<string | null> {
   const session = await getCookieSession();
@@ -27,6 +43,20 @@ const getCookieSessionUserId = cache(async function getCookieSessionUserId(): Pr
   if (session?.mfa_enrollment_required) return null;
   return session?.user?.id ?? null;
 });
+
+/**
+ * The cookie session as Auth.js resolves it, for the root layout to hand to the
+ * client `SessionProvider` (app/[locale]/providers.tsx). It is the same object
+ * `GET /api/auth/session` returns to the browser, so passing it discloses
+ * nothing new; passing it means the browser does not request that endpoint on
+ * every page load, each of which runs the jwt() callback's user/session lookup
+ * (auth.ts). Shares this request's `auth()` call with getSessionUserId(). Not
+ * for authorization: use getSessionUserId(), which also honours required MFA
+ * enrolment (Issue #1281) and `runAsActor()`.
+ */
+export async function getSessionForClientProvider() {
+  return getCookieSession();
+}
 
 /**
  * The session user for the MFA settings page and its Server Actions only. Unlike
@@ -94,8 +124,23 @@ export interface RichPermissions extends OperationFlags {
 export type RecordContext = {
   creator_id?: string | null;
   assignee_id?: string | null;
+  /** The record's to-many `assignees` relation to user, loaded as `assignees: { select: { id: true } }` (Issue #1521). */
+  assignees?: ReadonlyArray<{ id: string } | null | undefined> | null;
   [key: string]: unknown;
 };
+
+/**
+ * Whether `userId` is one of the record's assignees: its `assignee_id`, or a
+ * member of its `assignees` relation. Such a user gets the Assignee role's
+ * permissions on the record. A record loaded without either field has no
+ * assignee (fails closed).
+ */
+export function isRecordAssignee(item: RecordContext, userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  if (item.assignee_id === userId) return true;
+  const assignees = item.assignees;
+  return Array.isArray(assignees) && assignees.some((a) => a?.id === userId);
+}
 
 const EMPTY_FLAGS: OperationFlags = { create: false, read: false, update: false, delete: false, import: false };
 const READ_ONLY_FLAGS: OperationFlags = { create: false, read: true, update: false, delete: false, import: false };
@@ -142,7 +187,7 @@ export async function resolveEntityPermissions(perms: RichPermissions): Promise<
 }
 
 /**
- * Record-scoped check: apply the record's creator/assignee to compute the
+ * Record-scoped check: apply the record's creator/assignees to compute the
  * effective permissions for that one record. Creator/Assignee roles can grant
  * read/update/delete on records the user owns/is assigned to, but never grant
  * create (which is an entity-level operation).
@@ -166,7 +211,7 @@ export async function resolveRecordPermissions(
       update = update || perms.creator.update;
       del = del || perms.creator.delete;
     }
-    if (item.assignee_id === userId && perms.assignee) {
+    if (perms.assignee && isRecordAssignee(item, userId)) {
       read = read || perms.assignee.read;
       update = update || perms.assignee.update;
       del = del || perms.assignee.delete;

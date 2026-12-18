@@ -118,6 +118,26 @@ x-nav-groups:
     order: 900
     icon: Settings
 
+# Signed-in top page (Issue #1517): the sections it shows, in order. This is also what a
+# schema without `x-home` gets. A record section can narrow its entities (`entities: [...]`)
+# and set the default page size (`limit`, 1-50) and, for `recent` / `my_decisions`, the
+# default period (`days`, 1-365). See docs/knowledge/home-page.md.
+x-home:
+  sections:
+    - type: profile
+    - type: approval_inbox
+      limit: 10
+    - type: assigned
+      limit: 10
+    - type: my_submissions
+      limit: 10
+    - type: my_decisions
+      limit: 10
+      days: 14
+    - type: recent
+      limit: 10
+      days: 14
+
 definitions:
   user:
     x-nav:
@@ -201,10 +221,8 @@ definitions:
         - image_id
         - password
         - mfa_enabled
-    x-relationships:
-      roles:
-        type: many-to-many
-        target: role
+    # The user's roles and organizations are shown on the top page (`x-home` profile section,
+    # Issue #1517), not here; administrators edit a user's roles on the `user` pages.
     # x-self-only (cmd_536): `setting` is a proxy view of the acting
     # user's OWN `user` row — id === creator_id always holds for every
     # real account (see lib/auth/creator-id-self-reference-guard.test.ts),
@@ -229,14 +247,6 @@ definitions:
         path: "@/components/setting/ApiKeyPanel"
         target:
           - view
-    required:
-      - roles
-    properties:
-      roles:
-        type: array
-        x-outputType: list
-        items:
-          $ref: "#/definitions/role"
 
   role:
     x-nav:

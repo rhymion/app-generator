@@ -55,18 +55,18 @@ export async function remove{{ parent_pascal }}(ids: string[]) {
 {% if org_relationship_optional %}
     const {{ parent_camel }}s = await prisma.{{ model }}.findMany({
       where: { id: { in: ids }, OR: [{ organization_id: { in: _assocOrgIds } }, { organization_id: null }] },
-      select: { id: true, creator_id: true{% for field in filter_values %}, {{ field }}: true{% endfor %} },
+      select: {{ item_context_select }},
     });
 {% else %}
     const {{ parent_camel }}s = await prisma.{{ model }}.findMany({
       where: { id: { in: ids }, organization_id: { in: _assocOrgIds } },
-      select: { id: true, creator_id: true{% for field in filter_values %}, {{ field }}: true{% endfor %} },
+      select: {{ item_context_select }},
     });
 {% endif %}
 {% else %}
     const [{% if is_self_only %}{ userId }{% else %}{ permissions: userPermissions, userId }{% endif %}, {{ parent_camel }}s] = await Promise.all([
       getModelPermissions('{{ parent }}'),
-      await prisma.{{ model }}.findMany({ where: { id: { in: ids } }, select: { id: true, creator_id: true{% for field in filter_values %}, {{ field }}: true{% endfor %} } }),
+      await prisma.{{ model }}.findMany({ where: { id: { in: ids } }, select: {{ item_context_select }} }),
     ]);
 {% endif %}
 {% if is_self_only %}
@@ -77,9 +77,9 @@ export async function remove{{ parent_pascal }}(ids: string[]) {
     const _filteredByRole{{ parent_pascal }}s = userPermissions.general.delete
       ? {{ parent_camel }}s
       : {{ parent_camel }}s.filter(item =>
-          (userPermissions.creator?.delete && item.creator_id === userId) ||
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (userPermissions.assignee?.delete && (item as any).assignee_id === userId)
+          (userPermissions.creator?.delete && item.creator_id === userId){% if has_assignee_id or has_assignees %} ||
+          (userPermissions.assignee?.delete && isRecordAssignee(item, userId)){% endif %}
+
         );
 {% endif %}
 {% if filter_values %}
@@ -198,7 +198,7 @@ export async function toggle{{ parent_pascal }}CommentReaction(
   if (!comment) throw new Error('Comment not found');
   const parentRow = await prisma.{{ model }}.findFirst({
     where: { commentable_id: comment.commentable_id },
-    select: { id: true, creator_id: true{% if has_assignee_id %}, assignee_id: true{% endif %} },
+    select: {{ item_context_select }},
   });
   const resolved = parentRow ? await resolveRecordPermissions(basePerms, parentRow, userId) : basePerms;
   if (!resolved.read) {
@@ -235,7 +235,7 @@ export async function toggle{{ parent_pascal }}CommentReaction(
 
 {% endset %}
 {% set _authz_names = [] %}
-{% if can_create or can_update or can_delete or can_invalidate or has_commentable or comment_actions_code %}{% set _ = _authz_names.append('getSessionUserIdOrThrow') %}{% if 'requireEntityPermission(' in _actions_body %}{% set _ = _authz_names.append('requireEntityPermission') %}{% endif %}{% if 'requireRecordPermission(' in _actions_body %}{% set _ = _authz_names.append('requireRecordPermission') %}{% endif %}{% if has_commentable or (can_invalidate and not is_self_only) %}{% set _ = _authz_names.append('resolveRecordPermissions') %}{% endif %}{% endif %}
+{% if can_create or can_update or can_delete or can_invalidate or has_commentable or comment_actions_code %}{% set _ = _authz_names.append('getSessionUserIdOrThrow') %}{% if 'requireEntityPermission(' in _actions_body %}{% set _ = _authz_names.append('requireEntityPermission') %}{% endif %}{% if 'requireRecordPermission(' in _actions_body %}{% set _ = _authz_names.append('requireRecordPermission') %}{% endif %}{% if 'isRecordAssignee(' in _actions_body %}{% set _ = _authz_names.append('isRecordAssignee') %}{% endif %}{% if has_commentable or (can_invalidate and not is_self_only) %}{% set _ = _authz_names.append('resolveRecordPermissions') %}{% endif %}{% endif %}
 {% if can_delete %}{% set _ = _authz_names.append('getModelPermissions') %}{% endif %}
 import { redirect } from 'next/navigation';
 {% if comment_actions_code or (can_list and can_delete) or can_invalidate %}import { revalidatePath } from 'next/cache';

@@ -5,6 +5,51 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **A personal top page** (Issue #1517): signed in, `/` shows the sections declared by the new top-level
+  `x-home` (default: all six): the user's roles and organizations, and per entity, with the list page's columns,
+  the records assigned to the user, the records they can approve or reject now, their requests in review, their
+  requests approved or rejected recently, and the records they created or updated recently. A list shows only
+  what the entity's own list page would show the user; records the user cannot read are only counted. Each user
+  sets the page size and period of a section (stored in the new `user.home_preferences`). The lists are cached
+  per user and expired when the generated services or the approval actions write. See
+  `docs/knowledge/home-page.md` and `docs/knowledge/schema-yaml-configuration.md` §1.3.
+- **The Assignee role applies to every member of a to-many `assignees` relation** (Issue #1521): next to
+  `assignee_id`, a Prisma relation `assignees user[]` (implicit many-to-many, or one-to-many with the foreign key on
+  `user`) gives each member the `Assignee` role's permissions on the record: record checks, list and dashboard read
+  scope, global search, bulk routes, reachability of a referenced row. It is read from the Prisma model, so it applies
+  on every view of the model (proxy views included) whether or not the screens show the field; any other shape under
+  that name fails generation. A user a create or update adds to `assignees` gets the `assigned` notification (not
+  the actor, nor a user already told through `assignee_id`), a new comment notifies every member, and the top page's
+  `assigned` section lists the records the user is a member of. See
+  `docs/knowledge/multi-tenancy-and-permissions.md` ("Who is assigned to a record") and
+  `docs/knowledge/notification-triggers.md`.
+- **An after-hook can write another entity in the parent's transaction through a checked entry point** (Issue
+  #1502): `lib/<entity>/checked.ts` gets `checkedAdd<Entity>InTx(tx, actorId, ...)` and the update / delete forms.
+  They run the same permission, validation, audit and hook steps inside the hook's `tx`; a failure there rolls back
+  the parent too, and notifications, cache invalidation and file removal wait for the parent's commit. Generated
+  services now open their transactions through `runInTransaction` (`lib/_transaction.ts`); only an explicit join
+  joins. x-payment creates and item-reservation writes have no `InTx` form. See
+  `docs/knowledge/multi-tenancy-and-permissions.md` ("Writing another entity from an after-hook").
+- **A consumer app keeps its own `check:handwritten-routes` allowlist** (Issue #1505):
+  `prj/code_generator/check_handwritten_routes_allowlist.consumer.yaml`, copied in by `prj:sync`, is read in addition
+  to the generator's list (`exemptions:` and `direct_writes:`). Every entry needs a `reason` and an `expires` date; an
+  expired entry fails the check and a stale one is reported. See `docs/knowledge/multi-tenancy-and-permissions.md`.
+- **`helper_custom.ts` can add relations among the generated test rows** (Issue #1495): a new optional
+  `afterDependencies(scope, rows, db)` export is called with the dependency rows a generated test helper made
+  (`populate<Entity>Dependencies()`, and per record in `populate<Entity>Data()` / `FullData()`), so a consumer
+  can connect a many-to-many link or create a row its rules need. A changed foreign-key or system column of a
+  given row fails the helper. Existing `helper_custom.ts` files without the export keep working. See
+  `docs/knowledge/code-generation-custom-extensions.md` §5.
+- **The generated UI spec fills `x-autocomplete-context` fields first and picks from what a picker shows**
+  (Issue #1494): every foreign-key picker of a form is filled with the new `cy.pickRelation`, which chooses the
+  prepared row when it is offered and otherwise an option the picker shows (narrowed by the target's
+  `autocomplete_filter.ts`); the view page checks the chosen label (`cy.checkRelationField`). Fields named by a
+  picker's `x-autocomplete-context` are filled before it. See `docs/knowledge/x-autocomplete-context.md`
+  ("The generated UI spec").
+- **E2E coverage of `x-autocomplete-context` narrowing** (Issue #1493): the child-datagrid-e2e-gate fixture
+  `ac_run` checks kept and excluded candidates, refetch on a context change, text search, the 50-item limit,
+  duplicates, the search debounce and the save-time rejection of an out-of-context value. The generator does not
+  check the context on save; a consumer that needs it writes the check in `service_validation_custom.ts`.
 - **A list sorts and filters a relation column labelled by a dotted path** (`labelField: test_plan.name`, Issue #1459)
   or by several parts matched word by word (`[test_plan.name, captured_at]`, Issue #1464), in the list panel, the REST
   list API and the dashboard widget filters. See `docs/knowledge/list-search-panel.md` and
@@ -32,6 +77,12 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   apart from the app's own. See `docs/knowledge/content-security-policy.md` "Violation reports".
 
 ### Changed
+- **The settings page no longer shows the user's roles, and the `setting` API no longer returns `roles`**
+  (Issue #1517, breaking for an API client that read them): the roles and organizations moved to the top page.
+  Administrators still edit a user's roles on the `user` pages. A consumer schema that declares
+  `roles` on `setting` keeps it until it removes the declaration.
+- **Every generated create, update and delete expires the top page's cached lists after it commits**
+  (`afterCommit(() => invalidateHomeTags([...]))` in `service.ts`), whatever the entity declares.
 - **`generate-code` checks more of the schema.** **Action:** fix any of these it now reports:
   - a dotted `labelField` with a segment missing from `schema.prisma`, a to-many hop, or a relation as the last segment
     (Issue #1459);
@@ -42,6 +93,21 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   of drawing their bars on top of each other. See `docs/knowledge/dashboard-guide.md` ("Problem messages").
 
 ### Fixed
+- **The Server Action delete honours the Assignee role** (found while doing Issue #1521): `remove<Entity>` read only
+  `id` and `creator_id`, so a user with only an Assignee `delete` grant could never delete a record assigned to them
+  from the list page; it now reads the same record context as the REST routes.
+- **The view page passes a snake_case `x-custom-component` field by its record name** (Issue #1503):
+  `<ClearedLayout value={src.cleared_layout} />` instead of the camelCase `src.clearedLayout`, which failed the type
+  check (TS2551).
+- **`prj:sync` follows a consumer that removes its own model, field or message** (Issue #1504): the schema drop guard
+  and the `messages/*.json` merge read the generator's side from its committed copy (`git show HEAD:<path>`), not
+  from the working copy left by the previous sync. A generator addition missing from `prj/` is still refused. See
+  `docs/knowledge/prj-sync-schema-drop-guard.md`.
+- **`db:grantAllPermissions` also grants a picker target that has screens but no REST API**: a form's picker calls
+  `search<Target>Options()`, which checks read on the target, so a target with `api: false` left the generated UI
+  spec's form refusing to render. A hand-written Cypress task that `create`s the Administrator's permission row for
+  such a target now collides with the row the grant made; use `upsert`. See
+  `docs/knowledge/authorization-default-deny.md`.
 - **The gitleaks push and weekly scans read only the checked-out branch's history** (`--log-opts="--full-history
   HEAD"`). They scanned every fetched branch against the checked-out branch's `.gitleaksignore`, so a finding
   allowlisted on develop failed every push to main. See `docs/knowledge/ci-security-workflows.md` ("gitleaks").
@@ -66,6 +132,15 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `.env.development.local` / `.env.test.local`, `docker:up:*` needs a `COMPOSE_PROJECT_NAME`, the UI suite needs
   `MOCK_GOOGLE_OAUTH_TEST=true`, the test ports come from `.env.test`, and the minimum Node / npm / Python versions
   match `package.json` and CI.
+- **Scheduled-task and audit-log operations docs corrected** (Issue #1490). `roles/storage.objectUser` is not enough
+  for the audit-log bucket (no `storage.objects.setRetention`); the docs now give a custom role with the four
+  permissions, granted with `gcloud` because `TASK_RUNNER_BUCKET_ROLES` takes only `roles/...`, or
+  `roles/storage.objectAdmin`. `vercel.json`'s `crons` are written into the submodule's working tree only, so a
+  Git-provider deploy registers no cron jobs; such a consumer needs another caller, such as the GCP task-runner. With
+  the tasks on the task-runner, rerun by starting the Job, not with the admin screen's `Rerun`. New: how to recover
+  when the default `audit_log` partition already holds a month's rows. **Action:** an operator who granted the
+  audit-log bucket with `objectUser` changes the grant. See `docs/knowledge/scheduled-task-operations.md`,
+  `docs/knowledge/gcp-task-runner-operations.md` and `docs/knowledge/audit-log-append-only.md`.
 
 ### Security
 - WebSocket and XML parsing packages are updated to resolve security alerts (#1468).

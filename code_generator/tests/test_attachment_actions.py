@@ -88,15 +88,15 @@ def test_build_attachable_owners_empty_schema():
 
 def test_build_attachable_owners_picks_one_owner():
     schema = _schema('resource')
-    assert build_attachable_owners(schema) == [{'name': 'resource', 'has_assignee': False}]
+    assert build_attachable_owners(schema) == [{'name': 'resource', 'has_assignee': False, 'has_assignees': False}]
 
 
 def test_build_attachable_owners_sorts_by_name():
     """Generator output is deterministic — owners come back alphabetised."""
     schema = _schema('resource', 'product')
     assert build_attachable_owners(schema) == [
-        {'name': 'product', 'has_assignee': False},
-        {'name': 'resource', 'has_assignee': False},
+        {'name': 'product', 'has_assignee': False, 'has_assignees': False},
+        {'name': 'resource', 'has_assignee': False, 'has_assignees': False},
     ]
 
 
@@ -107,7 +107,7 @@ def test_build_attachable_owners_skips_view_definitions():
     schema = _schema('resource', extras={
         'resource': _attachable_owner('resource'),
     })
-    assert build_attachable_owners(schema) == [{'name': 'resource', 'has_assignee': False}]
+    assert build_attachable_owners(schema) == [{'name': 'resource', 'has_assignee': False, 'has_assignees': False}]
 
 
 def test_build_attachable_owners_ignores_wrong_target():
@@ -141,7 +141,7 @@ def test_template_emits_select_branch_includes_assignee_when_present():
     """cmd_413: an owner with its own assignee_id gets it added to the
     permission-check select so requireRecordPermission's Assignee item-level
     resolution has the field it needs."""
-    out = _render([{'name': 'resource', 'has_assignee': True}])
+    out = _render([{'name': 'resource', 'has_assignee': True, 'has_assignees': False}])
     assert 'resource: { select: { id: true, creator_id: true, assignee_id: true } }' in out
 
 

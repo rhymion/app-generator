@@ -47,4 +47,11 @@ describe('isRowReachable', () => {
     findMany.mockResolvedValue([row('item')]);
     expect(await isRowReachable('u-me', orgs, { model: 'item' }, { ...item, organization_id: 'org-2' })).toBe(false);
   });
+
+  it('is reachable through an Assignee read grant when the actor is in the row\'s assignees (Issue #1521)', async () => {
+    findMany.mockResolvedValue([{ ...row('item'), role: { name: 'Assignee' } }]);
+    expect(await isRowReachable('u-me', orgs, { model: 'item' }, { ...item, assignees: [{ id: 'u-me' }] })).toBe(true);
+    expect(await isRowReachable('u-me', orgs, { model: 'item' }, { ...item, assignees: [{ id: 'u-other' }] })).toBe(false);
+    expect(await isRowReachable('u-me', orgs, { model: 'item' }, item)).toBe(false);
+  });
 });

@@ -260,6 +260,9 @@ _ENTITY_LEVEL_DATA_KEYS = (
 # reason: a proxy view's row-restriction declaration must not leak onto
 # other views sharing the same raw model. See build_context.py's
 # `filter_values` read for the enforcement side.
+#
+# `x-cache` (Issue #1500) is view-scoped too: each view has its own list query
+# and its own cache (docs/knowledge/entity-read-cache.md).
 _VIEW_LEVEL_CONFIG_KEYS = (
     "x-generate",
     "x-audit",
@@ -268,6 +271,7 @@ _VIEW_LEVEL_CONFIG_KEYS = (
     "x-custom-components",
     "x-readonly-fields",
     "x-filter-values",
+    "x-cache",
 )
 
 

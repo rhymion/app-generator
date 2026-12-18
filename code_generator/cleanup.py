@@ -654,6 +654,10 @@ def _clean_schema_driven(out: Path, entities: list, test_entities: list,
         # service_after_create.ts (cmd_923a): permanent write-once stub, like
         # service_validation_custom.ts -- never deleted here either.
         _delete(lib_dir / 'chart-getters.ts')  # safe if not present
+        # Top page (x-home): written only for an entity a section lists; safe if not present.
+        _delete(lib_dir / 'home_internal.ts')
+        _delete(lib_dir / 'home.ts')
+        _delete(components_dir / 'HomeList.tsx')
 
         # components/
         if can_new or can_edit:
@@ -734,7 +738,16 @@ def _clean_schema_driven(out: Path, entities: list, test_entities: list,
     # stale behind), while a user who stripped the marker to fork the file keeps
     # their copy rather than silently losing it.
     _delete_if_generated(out / 'lib' / 'dashboard' / 'catalog.ts')
+    # Before Issue #1517 the access scope was written to lib/dashboard/access-scope.ts; a
+    # checkout generated then still has it.
     _delete_if_generated(out / 'lib' / 'dashboard' / 'access-scope.ts')
+    _delete_if_generated(out / 'lib' / '_access_scope.ts')
+    # Top page (x-home): the schema-wide catalog and registries. The per-entity home files
+    # (lib/<entity>/home*.ts, components/<entity>/HomeList.tsx) are swept with the entity below.
+    _delete_if_generated(out / 'lib' / 'home' / 'catalog.ts')
+    _delete_if_generated(out / 'lib' / 'home' / 'sources.ts')
+    _delete_if_generated(out / 'components' / 'home' / 'lists.tsx')
+    _try_rmdir(out / 'components' / 'home')
     _try_rmdir(out / 'lib' / 'dashboard')
     # Dashboard aggregate REST endpoint — emitted alongside the catalog, but it
     # lives under the schema-wide app/api/dashboard/ tree rather than any

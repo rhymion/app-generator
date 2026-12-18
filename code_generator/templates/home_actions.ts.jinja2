@@ -1,0 +1,19 @@
+'use server';
+// AUTO-GENERATED - DO NOT EDIT
+// The next page of {{ parent }} in a top-page section, for the signed-in user (Issue #1517).
+// Read-only: the user comes from the session, the section narrows the entity's own list query.
+
+import { getSessionUserIdOrThrow } from '@/lib/authz';
+import type { PageOpts, PageResult } from '@/lib/_pagination';
+import type { {{ parent_pascal }} } from '@/lib/{{ parent }}/types';
+import { readSectionSettings } from '@/lib/home/preferences';
+import { get{{ parent_pascal }}HomePage } from './home_internal';
+
+export async function fetch{{ parent_pascal }}HomePage(section: string, opts: PageOpts): Promise<PageResult<{{ parent_pascal }}>> {
+  const userId = await getSessionUserIdOrThrow();
+  // The period is the user's own setting for the section, read here; the client sends none.
+  const { days } = await readSectionSettings(userId, section);
+  const result = await get{{ parent_pascal }}HomePage(userId, section, opts, { days: days ?? undefined });
+  if (!result?.readable) return { rows: [], total: 0, page: 0, pageSize: opts.pageSize ?? 0 };
+  return result.page;
+}

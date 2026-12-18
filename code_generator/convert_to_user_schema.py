@@ -42,6 +42,7 @@ _VIEW_LEVEL_CONFIG_KEYS = (
     "x-custom-components",
     "x-readonly-fields",
     "x-filter-values",
+    "x-cache",
 )
 
 # Category C entity-level keys that legacy format placed on the RAW entity

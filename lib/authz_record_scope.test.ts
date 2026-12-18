@@ -18,6 +18,7 @@ vi.mock('@/auth', () => ({
 import {
   canAccessEntity,
   canAccessRecord,
+  isRecordAssignee,
   requireEntityPermission,
   requireRecordPermission,
   resolveEntityPermissions,
@@ -49,6 +50,23 @@ describe('resolveRecordPermissions', () => {
     const assigned = await resolveRecordPermissions(creatorAssigneeOnly, { assignee_id: 'u-me' }, 'u-me');
     expect(assigned.read).toBe(true);
     expect(assigned.update).toBe(false);
+  });
+
+  it('grants the Assignee flags to any member of the record\'s assignees (Issue #1521)', async () => {
+    const member = await resolveRecordPermissions(
+      creatorAssigneeOnly, { assignees: [{ id: 'u-other' }, { id: 'u-me' }] }, 'u-me',
+    );
+    expect(member.read).toBe(true);
+    expect(member.update).toBe(false);
+    const outsider = await resolveRecordPermissions(creatorAssigneeOnly, { assignees: [{ id: 'u-other' }] }, 'u-me');
+    expect(outsider.read).toBe(false);
+  });
+
+  it('gives an assignees member nothing without an Assignee role', async () => {
+    const r = await resolveRecordPermissions(
+      { ...creatorAssigneeOnly, assignee: null }, { assignees: [{ id: 'u-me' }] }, 'u-me',
+    );
+    expect(r.read).toBe(false);
   });
 
   it('never grants create from a Creator/Assignee role', async () => {
@@ -88,5 +106,22 @@ describe('record-scoped vs entity-only wrappers', () => {
     await expect(requireRecordPermission('ticket', 'update', { creator_id: 'u-me' }, 'u-me')).resolves.toBeDefined();
     await expect(requireRecordPermission('ticket', 'update', { creator_id: 'u-other' }, 'u-me'))
       .rejects.toThrow('Access denied: ticket.update');
+  });
+});
+
+describe('isRecordAssignee', () => {
+  it('matches assignee_id or a member of assignees', () => {
+    expect(isRecordAssignee({ assignee_id: 'u-me' }, 'u-me')).toBe(true);
+    expect(isRecordAssignee({ assignees: [{ id: 'u-me' }] }, 'u-me')).toBe(true);
+    expect(isRecordAssignee({ assignee_id: 'u-other', assignees: [{ id: 'u-me' }] }, 'u-me')).toBe(true);
+  });
+
+  it('fails closed: no user, no loaded assignees, or a malformed list', () => {
+    expect(isRecordAssignee({ assignee_id: null }, null)).toBe(false);
+    expect(isRecordAssignee({ assignee_id: null, assignees: [{ id: '' }] }, '')).toBe(false);
+    expect(isRecordAssignee({ creator_id: 'u-me' }, 'u-me')).toBe(false);
+    expect(isRecordAssignee({ assignees: null }, 'u-me')).toBe(false);
+    expect(isRecordAssignee({ assignees: [null, undefined] }, 'u-me')).toBe(false);
+    expect(isRecordAssignee({ assignees: 'u-me' as unknown as [] }, 'u-me')).toBe(false);
   });
 });

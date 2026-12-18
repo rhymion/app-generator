@@ -192,6 +192,51 @@ Two role names are treated specially: `Creator` and `Assignee` (defined in `lib/
 
 These roles grant item-level access — they apply only to records the user created or is assigned to, not to all records of that type.
 
+#### Who is assigned to a record (Issue #1521)
+
+Two field names mark the users a record is assigned to; the `Assignee` role applies to every user either one names:
+
+| Field | Shape | Example |
+|---|---|---|
+| `assignee_id` | a single foreign key column to `user` | `assignee_id String?` + `assignee user? @relation("TaskAssignee", fields: [assignee_id], references: [id])` |
+| `assignees` | a to-many relation to `user`: an implicit many-to-many, or a one-to-many whose foreign key sits on `user` | `assignees user[] @relation("TaskAssignees")` on the model and `team_tasks task[] @relation("TaskAssignees")` on `user` |
+
+An entity can have both; a user named by either gets the Assignee grants. The field names are the declaration: there is no
+schema key, and a field with another name never selects the role, whatever it means ("reviewers", "watchers"). Name a
+relation `assignees` when its members should get the Assignee role.
+
+- `assignees` is read from the **Prisma model** (`code_generator/assignee_scope.py`), not from the JSON schema: the
+  permission does not depend on whether the entity's screens show the field. Declare it in the JSON schema as well
+  (`type: array`, `x-outputType: list`, `items: {$ref: "#/definitions/user"}` with an `x-relationships` entry, §6 of
+  `schema-yaml-configuration.md`) when users should edit the members on the entity's forms.
+- Generation fails when a model's `assignees` field is not such a relation (a scalar, a relation to another model,
+  an explicit join model, or a relation without its back field on `user`): `validate_assignees_relations()`.
+  `user` itself cannot have `assignees`.
+- **Proxy views** use the same assignees: both fields are decided by the model, so every view of it (an
+  `x-view-of` proxy included) applies them. The grants are still per view: the proxy view's own `Assignee` permission
+  rows decide what an assignee may do there, so a view without Assignee grants gives an assignee nothing.
+- **Notifications**: a user the write adds to `assignees` gets the same `assigned` notification as a new
+  `assignee_id`, and a new comment notifies every member too (`notification-triggers.md`, "Members of `assignees`").
+- **Top page**: the `assigned` section (`home-page.md`) lists the records the user is a member of `assignees` of, as
+  well as those whose `assignee_id` is the user.
+
+Where the generated code decides the grant:
+
+| Place | `assignee_id` | `assignees` |
+|---|---|---|
+| Record check (`resolveRecordPermissions`, `isRecordAssignee` in `lib/authz.ts`) | `item.assignee_id === userId` | `item.assignees` (loaded as `assignees: { select: { id: true } }`) contains `userId` |
+| Record context read before a write (`item_context_select`), the detail row (`get<Entity>Detail` always includes the ids), the attachment owner, the split parent | `assignee_id: true` | `assignees: { select: { id: true } }` |
+| List / read scope (`build<Entity>AccessWhere`, `lib/_read_scope.ts` for the dashboard) | `{ assignee_id: userId }` | `{ assignees: { some: { id: userId } } }` |
+| Global search (raw SQL) | `assignee_id = $userId` | `id IN (SELECT …)` over the join table `_<RelationName>` (or the `user` foreign key for a one-to-many) |
+| Reachability of a referenced row (`lib/_reachability.ts`) | the row's `assignee_id` | the loader includes the ids (`_fk_load_query` in `build_context.py`) |
+| Bulk routes and the Server Action delete | `isRecordAssignee(existing, actorId)` | same |
+| Top page `assigned` section (`lib/home/scope.ts`, facts from `lib/_access_scope.ts`) | `{ assignee_id: userId }` | `{ assignees: { some: { id: userId } } }` (`OR` of both when the entity has both) |
+| `assigned` notification (`service.ts`, after the commit) | the new `assignee_id`, when it changed | the members the create / update added (read after `afterCreate` / `afterUpdate`) |
+| Comment notification recipients (`_comment_recipient_list` in `build_context.py`) | `parentRow.assignee_id` | every id of `parentRow.assignees` |
+
+A record loaded without these fields has no assignee: the check fails closed. Every place that reads a record for a
+record-scoped check must load it through `item_context_select` or `get<Entity>Detail` (or add the same select).
+
 Top-level flags on `RichPermissions` (without item context) include these roles so that `assertPermission` passes on list pages for Creator/Assignee-only users. This is by design — a user who can only see their own records still needs `read: true` to reach the list page.
 
 ### Record-scoped and entity-only checks
@@ -205,12 +250,12 @@ Top-level flags on `RichPermissions` (without item context) include these roles 
 | Boolean | `canAccessRecord(model, op, item, userId?)` | `canAccessEntity(model, op, userId?)` |
 | REST (`lib/api-auth.ts`) | `requireApiRecordPermission(userId, model, op, item)` | `requireApiPermission(userId, model, op)` |
 
-Only the record-scoped functions resolve Creator/Assignee grants. The entity-only functions answer "may this user ever do X on this entity" with the broad (general | creator | assignee) union, which is right for list pages and for the coarse gate in front of a record lookup, and wrong for authorizing an operation on a specific record. `RecordContext` (`{ creator_id?, assignee_id?, ... }`) has no `null` or `undefined` member: a call site whose record may be missing has to branch and say which question it is asking, as the detail-page getters do (record found: `resolveRecordPermissions`; not found: `resolveEntityPermissions`, then the page 404s).
+Only the record-scoped functions resolve Creator/Assignee grants. The entity-only functions answer "may this user ever do X on this entity" with the broad (general | creator | assignee) union, which is right for list pages and for the coarse gate in front of a record lookup, and wrong for authorizing an operation on a specific record. `RecordContext` (`{ creator_id?, assignee_id?, assignees?, ... }`) has no `null` or `undefined` member: a call site whose record may be missing has to branch and say which question it is asking, as the detail-page getters do (record found: `resolveRecordPermissions`; not found: `resolveEntityPermissions`, then the page 404s).
 
 ```typescript
 export async function resolveRecordPermissions(
   perms: RichPermissions,
-  item: RecordContext,   // { creator_id?, assignee_id?, ... }
+  item: RecordContext,   // { creator_id?, assignee_id?, assignees?: { id }[], ... }
   userId: string,
 ): Promise<RichPermissions>
 ```
@@ -223,7 +268,7 @@ if (item.creator_id === userId && perms.creator) {
   update = update || perms.creator.update;
   del    = del    || perms.creator.delete;
 }
-if (item.assignee_id === userId && perms.assignee) {
+if (perms.assignee && isRecordAssignee(item, userId)) {   // assignee_id, or a member of assignees
   read   = read   || perms.assignee.read;
   update = update || perms.assignee.update;
   del    = del    || perms.assignee.delete;
@@ -416,7 +461,15 @@ The project does **not** have a `middleware.ts` at the project root. Route-level
 - **What counts as a write**: an exported `POST`, `PUT`, `PATCH` or `DELETE` handler, or a direct `prisma.<model>.create/update/delete/upsert/...Many(` call.
 - **What is flagged**: a writing route whose source (comments stripped) has no call to `requireApiPermission(`, `requireApiRecordPermission(`, `requireEntityPermission(`, `requireRecordPermission(` or `requireScheduledTaskRole(` (permission check), or no call to `getRateLimiter(` (rate limiting). Each missing guard is reported separately. Authentication alone (`authenticate(`, `requireSession(`, ...) is not a permission check.
 - **Limits**: it is a per-file text match and does not follow imports. A route that delegates both guards to a shared wrapper in another file must call the helper itself or be listed in the allowlist. A match shows the call is present, not that it guards the right operation or checks the right organization; review still decides that.
-- **Exemptions**: `code_generator/check_handwritten_routes_allowlist.yaml` (or a file passed with `--allowlist`). An entry names the route `path`, the guards it skips (`permission`, `rate-limit`) and a required `reason`. An entry that no longer matches a flagged route is reported as stale. The shipped list covers the routes this repository writes by hand; a consumer keeps its own list.
+- **Exemptions**: `code_generator/check_handwritten_routes_allowlist.yaml` (or a file passed with `--allowlist`). An entry names the route `path`, the guards it skips (`permission`, `rate-limit`) and a required `reason`. An entry that no longer matches a flagged route is reported as stale. The shipped list covers the routes this repository writes by hand.
+- **A consumer app's own entries** (Issue #1505): `prj/code_generator/check_handwritten_routes_allowlist.consumer.yaml`, which `prj:sync` copies next to the script (or a file passed with `--consumer-allowlist`). It is read *in addition to* the generator's list, so the consumer never edits the submodule, and has the same two sections (`exemptions:`, `direct_writes:`). Every entry there needs a `reason` and an `expires` date (`YYYY-MM-DD`); an entry without either is a configuration error (exit 2), and one past its date exempts nothing and fails the check until it is renewed or the code is fixed. A stale consumer entry is reported with `[consumer allowlist]`. The generator ships no such file (it is gitignored).
+
+  ```yaml
+  direct_writes:
+    - path: lib/puzzle/drill_sync.ts
+      reason: Normalizes the drill's own layout inside the drill save (afterUpdate of drill).
+      expires: 2027-06-30
+  ```
 
 Run it from the project root after `npm run generate-code` (the manifest is written then). Exit status: 0 clean, 1 violations or stale entries, 2 configuration error. The generator's own pytest (`test_check_handwritten_routes.py`) runs it against this repository's routes with the shipped allowlist. It runs in CI as the `Hand-written Route Guards` job; it is not part of the generator's completion gate.
 
@@ -440,6 +493,7 @@ await checkedUpdateOrder(actorId, id, /* same arguments as updateOrder after act
 | `checkedAdd<Entity>(actorId, ...args)` | the entity's `create` permission (403). A client-supplied `organization_id` and foreign keys are then checked by `add<Entity>` itself. |
 | `checkedUpdate<Entity>(actorId, id, ...args)` | the entity's `update` permission (403), before the record is read; the record within the actor's organizations (404); an `x-filter-values` record outside the view (404); the record-scoped permission, so Creator/Assignee grants count only on their own records (403). For `x-self-only`, only the creator may write; another user's record is 404. |
 | `checkedDelete<Entity>(actorId, ids)` | the same checks for every id (all or nothing, duplicates checked once), then the references the records hold (`assertDeleteReferencesReachable<Entity>`), then `delete<Entity>`. |
+| `checked<Op><Entity>InTx(tx, actorId, ...)` | the function above, run inside the transaction `tx` (Issue #1502, below). |
 
 A denial throws `AppError` (`PERMISSION_DENIED`, `NOT_FOUND`), which `handleApiError` and the Server Action helpers
 translate to 403/404. The arguments after the actor (and id) are exactly the service function's, so the wrapper never
@@ -448,10 +502,45 @@ filtered-view and self-only cases in `lib/_checked_write.test.ts`); the generate
 `code_generator/tests/test_checked_service_template.py`. The module carries no `'use server'`, so it is never a
 client-callable action: resolve the actor from the session or API key first.
 
+#### Writing another entity from an after-hook: the `InTx` forms
+
+An after-hook (`service_after_create.ts`, `_update.ts`, `_delete.ts`) runs inside the parent's transaction and
+receives its `tx`. To write another entity atomically with the parent, pass that `tx` to the other entity's
+`InTx` form; a write straight through `tx.<model>` is a direct write (flagged below).
+
+```ts
+// lib/drill/service_after_update.ts
+import { checkedAddUserStageProgressInTx } from '@/lib/user_stage_progress/checked';
+
+export async function afterUpdate(tx: Tx, drillId: string): Promise<void> {
+  const drill = await tx.drill.findUniqueOrThrow({ where: { id: drillId }, select: { creator_id: true } });
+  await checkedAddUserStageProgressInTx(tx, drill.creator_id!, /* addUserStageProgress arguments */);
+}
+```
+
+- The `InTx` form wraps the plain one in `joinTransaction(tx, ...)` (`lib/_transaction.ts`). Every generated
+  service write opens its transaction with `runInTransaction`, which inside a join runs on `tx` instead of a new
+  transaction. The permission checks, validation, audit event and the other entity's own hooks therefore run
+  in the parent's transaction, and the record the check loads is read through `tx` (a row written earlier in
+  the same transaction is found).
+- A throw anywhere rolls back the parent too. Do not catch it and carry on: PostgreSQL refuses every further
+  statement of a transaction after a failed one.
+- Work a service does only after its commit (notifications, permission/API key cache invalidation, removing
+  stored files) waits, through `afterCommit`, for the parent's commit and is dropped on a rollback. For a `tx`
+  from a hand-written `prisma.$transaction`, `joinTransaction` cannot see the commit and runs that work when
+  the joined call returns.
+- Only an explicit join joins. A service call reached from a hook without one opens its own transaction, as
+  before.
+- No `InTx` form exists for a write that needs a transaction of its own: an x-payment create (the Checkout
+  Session opens after the commit) and an item-reservation create or update (Serializable isolation).
+  `runInTransaction` refuses such a write inside a join.
+- The hooks are not given the acting user; read it from the row through `tx` (for example `creator_id`).
+
 `npm run check:handwritten-routes` fails on a direct `prisma.<model>.<write>(` or `tx.<model>.<write>(` in
 hand-written code under `lib/`, `app/`, `components/`, `auth.ts` or `proxy.ts`, unless the file is listed under
 `direct_writes` in `code_generator/check_handwritten_routes_allowlist.yaml` with a reason (authentication tokens,
-sessions, notifications, the approval engine and similar rows that no generated service owns).
+sessions, notifications, the approval engine and similar rows that no generated service owns). A consumer app
+lists its own in `check_handwritten_routes_allowlist.consumer.yaml` (above).
 
 ## 4. Org-scoped filtering — when it fires
 

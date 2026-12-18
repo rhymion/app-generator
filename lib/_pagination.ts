@@ -104,6 +104,16 @@ export type PageResult<T> = {
   pageSize: number;
 };
 
+/**
+ * A server-built narrowing of a list query (the top page's sections, Issue #1517).
+ * `where` is ANDed after the entity's read scope; `orderBy` applies when the request
+ * names no sort. Never build one from request input: it is Prisma input as is.
+ */
+export type ListScope = {
+  where: Record<string, unknown>[];
+  orderBy?: Record<string, unknown>[];
+};
+
 export function clampPage(opts: PageOpts | undefined): {
   page: number;
   pageSize: number;

@@ -88,6 +88,9 @@ interface DataGridClientProps<T extends BaseEntity> {
    * Used for bridge-child entities, which cannot be created standalone (only via a parent),
    * and for entities whose x-generate.new is false (no /new page exists to link to). */
   allowCreate?: boolean;
+  /** When false, rows have no selection checkboxes. Used by the top page's read-only lists
+   * (Issue #1517), where a selection has nothing to act on. Defaults to true. */
+  selectable?: boolean;
   /** When false, the edit icon is hidden even if the user has update permission.
    * Used for entities whose x-generate.edit is false (no /edit page exists to link to) --
    * without this, a role granted `update` (e.g. via grant-all-permissions.ts) sees an
@@ -120,6 +123,7 @@ export default function DataGridClient<T extends BaseEntity>({
   openLinksInNewTab,
   allowCreate = true,
   allowEdit = true,
+  selectable = true,
   listQuery,
 }: DataGridClientProps<T>) {
   const serverMode = typeof fetchPage === 'function';
@@ -467,7 +471,7 @@ export default function DataGridClient<T extends BaseEntity>({
           }}
           onRowSelectionModelChange={setSelectedRowIds}
           pageSizeOptions={[10, 20, 50]}
-          checkboxSelection
+          checkboxSelection={selectable}
           disableVirtualization={typeof window !== 'undefined' && !!(window as unknown as { Cypress?: unknown }).Cypress}
           sx={{ border: 0 }}
         />

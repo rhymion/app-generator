@@ -1,0 +1,120 @@
+// AUTO-GENERATED - DO NOT EDIT
+// {{ parent }} in one section of the signed-in top page (Issue #1517): the entity's list-page
+// columns over the rows the section selects. Read-only: no create, delete or invalidate; the
+// edit link opens the record's own edit page, which checks the permission again.
+import { getTranslations } from 'next-intl/server';
+{% if list_component == 'CardListClient' %}
+import CardListClient from '@/components/_standard/CardListClient';
+{% else %}
+import ResponsiveListClient from '@/components/_standard/ResponsiveListClient';
+{% endif %}
+import type { PageOpts } from '@/lib/_pagination';
+{% if list_uses_format_label_value %}
+import { formatLabelValue } from '@/lib/_format';
+{% endif %}
+{% if list_uses_decimal_format %}
+import { formatDecimalDisplay } from '@/lib/_decimal_format';
+{% endif %}
+import type { {{ parent_pascal }} } from '@/lib/{{ parent }}/types';
+import type { ReadableHomePage } from '@/lib/home/scope';
+import { fetch{{ parent_pascal }}HomePage } from '@/lib/{{ parent }}/home';
+
+export default async function {{ parent_pascal }}HomeList({
+  section,
+  data,
+}: {
+  section: string;
+  data: ReadableHomePage<{{ parent_pascal }}>;
+}) {
+  const [t{% if xdisplay_table or list_query_code %}, tf{% endif %}{% for ns in enum_ns_list %}, {{ ns.var_name }}T{% endfor %}] = await Promise.all([
+    getTranslations('EntityLabel'),
+{% if xdisplay_table or list_query_code %}
+    getTranslations('Fields'),
+{% endif %}
+{% for ns in enum_ns_list %}
+    getTranslations('{{ ns.ns }}'),
+{% endfor %}
+  ]);
+{% for ns in enum_ns_list %}
+{% if ns.is_native_enum %}
+  const {{ ns.var_name }}: Record<string, string> = {
+{% for entry in ns['entries'] %}
+    '{{ entry[0] }}': {{ ns.var_name }}T('{{ entry[1] }}'),
+{% endfor %}
+  };
+{% else %}
+  const {{ ns.var_name }}: Record<number, string> = {
+{% for entry in ns['entries'] %}
+    {{ entry[0] }}: {{ ns.var_name }}T('{{ entry[1] }}'),
+{% endfor %}
+  };
+{% endif %}
+{% endfor %}
+  const {{ parent_camel }}Page = data.page;
+{% if needs_formatting %}
+  const formatted{{ parent_pascal }}s = {{ parent_camel }}Page.rows.map(item => ({
+    ...item,
+{{ formatting_entries }}
+  }));
+
+  // Later pages come through the section's own action, in the same formatted shape.
+  async function fetchFormatted{{ parent_pascal }}HomePage(opts: PageOpts) {
+    'use server';
+    const raw = await fetch{{ parent_pascal }}HomePage(section, opts);
+{% for ns in enum_ns_list %}
+    const {{ ns.var_name }}T = await getTranslations('{{ ns.ns }}');
+{% if ns.is_native_enum %}
+    const {{ ns.var_name }}: Record<string, string> = {
+{% for entry in ns['entries'] %}
+      '{{ entry[0] }}': {{ ns.var_name }}T('{{ entry[1] }}'),
+{% endfor %}
+    };
+{% else %}
+    const {{ ns.var_name }}: Record<number, string> = {
+{% for entry in ns['entries'] %}
+      {{ entry[0] }}: {{ ns.var_name }}T('{{ entry[1] }}'),
+{% endfor %}
+    };
+{% endif %}
+{% endfor %}
+    return {
+      ...raw,
+      rows: raw.rows.map(item => ({
+        ...item,
+{{ formatting_entries }}
+      })),
+    };
+  }
+{% else %}
+  // Later pages come through the section's own action.
+  async function fetch{{ parent_pascal }}SectionPage(opts: PageOpts) {
+    'use server';
+    return fetch{{ parent_pascal }}HomePage(section, opts);
+  }
+{% endif %}
+  return (
+    <{{ list_component }}
+      entityLabel={t('{{ parent_camel }}')}
+      initialRows={{ '{' }}{% if needs_formatting %}formatted{{ parent_pascal }}s{% else %}{{ parent_camel }}Page.rows{% endif %}{{ '}' }}
+      initialRowCount={ {{ parent_camel }}Page.total }
+      initialPage={ {{ parent_camel }}Page.page }
+      initialPageSize={ {{ parent_camel }}Page.pageSize }
+      fetchPage={ {% if needs_formatting %}fetchFormatted{{ parent_pascal }}HomePage{% else %}fetch{{ parent_pascal }}SectionPage{% endif %} }
+      permissions={data.permissions}
+      basePath="/{{ parent }}"
+      allowCreate={false}
+{% if list_component != 'CardListClient' %}
+      selectable={false}
+{% endif %}
+      allowEdit={ {{ 'true' if can_update else 'false' }} }
+{% if display_fields_code %}
+      displayFields={[
+{{ display_fields_code }}
+      ]}
+{% endif %}
+{% if primary_field %}
+      primaryField="{{ primary_field }}"
+{% endif %}
+    />
+  );
+}

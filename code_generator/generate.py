@@ -86,6 +86,7 @@ from generators_i18n import (
     _merge_file_wins_messages,
 )
 from payment_config import payment_context
+import home_config
 from validate import (
     validate_schema, validate_prisma_indexes,
     validate_self_only_creator_id_columns, validate_defaults_cross_schema,
@@ -93,6 +94,7 @@ from validate import (
     validate_attachment_provenance_columns,
     validate_direct_attachment_prerequisite,
     validate_direct_attachment_reverse_fields,
+    validate_assignees_relations,
     validate_write_once_stub_asymmetry,
     validate_generator_config, mobile_generation_enabled, audit_log_storage_enabled, mobile_settings,
     SchemaValidationError,
@@ -114,6 +116,8 @@ from generators_test import (
     set_prisma_uniques,
 )
 from schema_deriver import collect_unique_columns, parse_prisma_schema
+from assignee_scope import resolve_assignees_relation
+from entity_read_cache import CACHE_KEY as READ_CACHE_KEY, relation_map as read_cache_relation_map
 from validation_context import build_validation_context
 from manifest import ManifestRecorder, sha256_file, sha256_text
 import security_matrix
@@ -269,6 +273,26 @@ def inject_payable_into_schema(schema_prisma_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Rendering helpers
 # ---------------------------------------------------------------------------
+
+
+_PRISMA_DEFAULT_IMPORT = "import prisma from '@/lib/prisma';\n"
+
+
+def _drop_unused_prisma_import(code: str) -> str:
+    """Remove the `prisma` default import from a rendered module that no longer uses it.
+
+    service.ts opens its transactions through runInTransaction (lib/_transaction.ts, Issue #1502), so an
+    entity whose service reads nothing outside the transaction no longer refers to `prisma` at all.
+    Comments do not count as a use.
+    """
+    body = code.replace(_PRISMA_DEFAULT_IMPORT, '', 1)
+    if body == code:
+        return code
+    code_only = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+    code_only = re.sub(r'(?m)//.*$', '', code_only)
+    # An identifier use, not a path segment such as '@/app/generated/prisma/client'.
+    return code if re.search(r'(?<![\w/@.$])prisma\b(?!/)', code_only) else body
+
 
 def _render(env: Environment, template_name: str, ctx: dict) -> str:
     tmpl = env.get_template(template_name)
@@ -1564,6 +1588,8 @@ def generate(schema_path: str, output_dir: str) -> None:
         validate_attachment_provenance_columns(Path(output_dir) / 'prisma' / 'schema.prisma')
         validate_direct_attachment_prerequisite(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
         validate_direct_attachment_reverse_fields(schema, Path(output_dir) / 'prisma' / 'schema.prisma')
+        home_sections = home_config.resolve_home_sections(schema)
+        validate_assignees_relations(Path(output_dir) / 'prisma' / 'schema.prisma')
     except SchemaValidationError as exc:
         print(f'\n{exc}', file=sys.stderr)
         sys.exit(1)
@@ -1644,6 +1670,10 @@ def generate(schema_path: str, output_dir: str) -> None:
     # Per-entity read-scope facts (organization isolation, x-self-only, x-filter-values) for the
     # dashboard aggregate, which applies the same scope as the entity's own list getters.
     dashboard_access_scopes: dict[str, dict] = {}
+    # Top page (x-home, Issue #1517): per entity in schema order, the record sections it can
+    # appear in and the list-page context its home list is rendered with.
+    home_eligibility: dict[str, set[str]] = {}
+    home_list_contexts: dict[str, dict] = {}
     # Per-entity filter allow-list for dashboard widget conditions (Issue #907): the list's own
     # buildFilter inputs, taken from the same per-entity context (generators.dashboard_filter_spec).
     dashboard_filter_specs: dict[str, dict] = {}
@@ -1767,6 +1797,7 @@ def generate(schema_path: str, output_dir: str) -> None:
             'should_filter_by_org': bool(ctx.get('should_filter_by_org')),
             'org_relationship_optional': bool(ctx.get('org_relationship_optional')),
             'has_assignee_id': bool(ctx.get('has_assignee_id')),
+            'has_assignees': bool(ctx.get('has_assignees')),
             'is_self_only': bool(ctx.get('is_self_only')),
             'self_only_admin_bypass': bool(ctx.get('self_only_admin_bypass')),
             'filter_values': dict(ctx.get('filter_values') or {}),
@@ -1968,7 +1999,7 @@ def generate(schema_path: str, output_dir: str) -> None:
         if can_new or can_edit or can_delete or needs_submit_action:
             svc_ctx = {**ctx, **service_context(ctx, schema)}
             if can_new or can_edit or can_delete:
-                _write(lib_dir / 'service.ts', _render(env, 'service.ts.jinja2', svc_ctx))
+                _write(lib_dir / 'service.ts', _drop_unused_prisma_import(_render(env, 'service.ts.jinja2', svc_ctx)))
                 # Permission-checked write entry points for hand-written code (Issue #1257).
                 _write(lib_dir / 'checked.ts', _render(env, 'checked_service.ts.jinja2', svc_ctx))
                 if can_new or can_edit:
@@ -2244,9 +2275,20 @@ def generate(schema_path: str, output_dir: str) -> None:
         show_table = (not xdisplay) or (xdisplay_table is not None)
 
         # --- page list ---
-        if can_list and show_table:
+        has_list_page = bool(can_list and show_table)
+        if has_list_page:
             pl_ctx = {**ctx, **page_list_context(ctx, schema)}
             _write(app_dir / 'page.tsx', _render(env, 'page_list.tsx.jinja2', pl_ctx))
+
+        # --- top page eligibility (written after the loop, once x-home has picked the entities) ---
+        _home_types = home_config.eligible_section_types(
+            ctx,
+            has_list_page=has_list_page,
+            approvable=home_config.has_approvable_bridge(_raw_properties(entity, schema)),
+        )
+        if _home_types:
+            home_eligibility[parent] = _home_types
+            home_list_contexts[parent] = pl_ctx
 
         # --- chart pages ---
         if has_chart:
@@ -2476,6 +2518,8 @@ def generate(schema_path: str, output_dir: str) -> None:
             'should_filter_by_org': _split_scope['should_filter_by_org'],
             'org_relationship_optional': _split_scope['org_relationship_optional'],
             'is_self_only': _split_scope['is_self_only'],
+            # The record-scoped check below reads the parent's assignees (Issue #1521).
+            'has_assignees': _split_scope['has_assignees'],
         }
 
         # Coarse permission for the split route, chosen once per entity from its
@@ -2583,10 +2627,38 @@ def generate(schema_path: str, output_dir: str) -> None:
         )
         print(f'  Dashboard catalog → lib/dashboard/catalog.ts ({len(dashboard_catalog)} entities)')
         _write(
-            out / 'lib' / 'dashboard' / 'access-scope.ts',
-            _render(env, 'dashboard_access_scope.ts.jinja2', {'scopes': dashboard_access_scopes}),
+            out / 'lib' / '_access_scope.ts',
+            _render(env, 'access_scope.ts.jinja2', {'scopes': dashboard_access_scopes}),
         )
-        print(f'  Dashboard access scope → lib/dashboard/access-scope.ts ({len(dashboard_access_scopes)} entities)')
+        print(f'  Entity access scope → lib/_access_scope.ts ({len(dashboard_access_scopes)} entities)')
+
+    # --- Top page (x-home, Issue #1517) ---
+    try:
+        home_catalog = home_config.build_home_catalog(home_sections, home_eligibility)
+    except SchemaValidationError as exc:
+        print(f'\n{exc}', file=sys.stderr)
+        sys.exit(1)
+    _home_listed = {name for section in home_catalog for name in section['entities']}
+    home_entities = [
+        {
+            'parent': name,
+            'pascal': home_list_contexts[name]['parent_pascal'],
+            # The Prisma model behind the entity (a proxy view shares its model): the cache tag
+            # `home:model:<model>` the generated service expires on a write.
+            'model': home_list_contexts[name]['model'],
+        }
+        for name in home_eligibility
+        if name in _home_listed
+    ]
+    for _home in home_entities:
+        _hctx = home_list_contexts[_home['parent']]
+        _write(out / 'lib' / _home['parent'] / 'home_internal.ts', _render(env, 'home_internal.ts.jinja2', _hctx))
+        _write(out / 'lib' / _home['parent'] / 'home.ts', _render(env, 'home_actions.ts.jinja2', _hctx))
+        _write(out / 'components' / _home['parent'] / 'HomeList.tsx', _render(env, 'home_list.tsx.jinja2', _hctx))
+    _write(out / 'lib' / 'home' / 'catalog.ts', _render(env, 'home_catalog.ts.jinja2', {'sections': home_catalog}))
+    _write(out / 'lib' / 'home' / 'sources.ts', _render(env, 'home_sources.ts.jinja2', {'entities': home_entities}))
+    _write(out / 'components' / 'home' / 'lists.tsx', _render(env, 'home_lists.tsx.jinja2', {'entities': home_entities}))
+    print(f'  Top page → lib/home/catalog.ts ({len(home_catalog)} sections, {len(home_entities)} entities)')
 
     # --- Dashboard aggregate REST endpoint (app/api/dashboard/aggregate/route.ts) ---
     # Emitted when at least one dashboardable entity exists so the endpoint
@@ -2738,6 +2810,26 @@ def generate(schema_path: str, output_dir: str) -> None:
         print(f'  State-transition gatekeeper table → lib/state_transitions.ts ({len(state_transition_entries)} governed field(s))')
     else:
         print('  State-transition gatekeeper table → skipped (no state-transition-governed fields in this schema)')
+
+    # --- Opt-in entity read cache relation map (lib/entity_read_cache_relations.ts, Issue #1500) ---
+    # Imported only by the getters of an entity that declares x-cache, so like
+    # lib/state_transitions.ts it is written only when one does: a schema without x-cache generates
+    # byte-identical output to before the feature existed.
+    read_cache_entities = sorted(
+        key for key, defn in schema.get('definitions', {}).items()
+        if not key.startswith('__') and isinstance(defn, dict) and READ_CACHE_KEY in defn
+    )
+    if read_cache_entities:
+        _write(
+            out / 'lib' / 'entity_read_cache_relations.ts',
+            _render(env, 'entity_read_cache_relations.ts.jinja2', {
+                'cached_entities': read_cache_entities,
+                'relations': read_cache_relation_map(_prisma_models),
+            }),
+        )
+        print(f'  Entity read cache relations → lib/entity_read_cache_relations.ts (x-cache on {", ".join(read_cache_entities)})')
+    else:
+        print('  Entity read cache relations → skipped (no entity declares x-cache)')
 
     # --- anonymize_user.ts (lib/compliance/anonymize_user.ts) ---
     # Emitted when the user entity has at least one x-pii annotated field.
@@ -3082,13 +3174,7 @@ def generate(schema_path: str, output_dir: str) -> None:
     for entity in entities:
         def_val = defs.get(f"__{entity['model']}", {})
         props = def_val.get('properties', {})
-        has_approvable_bridge = any(
-            isinstance(p, dict)
-            and (p.get('x-relationship') or {}).get('type') == 'one-to-one_bridge'
-            and (p.get('x-relationship') or {}).get('target') == 'approvable'
-            for p in props.values()
-        )
-        if not has_approvable_bridge:
+        if not home_config.has_approvable_bridge(props):
             continue
         approvable_bridge_entities.append({
             'parent': entity['parent'],
@@ -3516,6 +3602,10 @@ def generate(schema_path: str, output_dir: str) -> None:
         # creator_id is always auto-injected by the code generator (present in every Prisma model)
         # assignee_id is entity-specific; check schema properties
         has_assignee_id = 'assignee_id' in all_props
+        # Issue #1521: a to-many `assignees` relation to user, read from the
+        # Prisma model (the same rule as build_context's has_assignees). The
+        # raw SQL tests membership through the join table / the user row.
+        _assignees_rel = resolve_assignees_relation(prisma_model, _prisma_models)
         # x-self-only: same invariant as build<Entity>AccessWhere — the global
         # cross-entity search union must not surface another user's rows
         # through a side channel just because the per-entity page filters
@@ -3607,6 +3697,9 @@ def generate(schema_path: str, output_dir: str) -> None:
             'org_id_field':          effective_org_id_field,
             'org_relationship_optional': org_relationship_optional,
             'has_assignee_id':       has_assignee_id,
+            'has_assignees':         _assignees_rel is not None,
+            'assignees_sql':         _assignees_rel.sql_membership(f'"{prisma_model}".id') if _assignees_rel else '',
+            'parent_assignees_sql':  _assignees_rel.sql_membership('parent.id') if _assignees_rel else '',
             'is_self_only':          is_self_only,
             'filter_values':         filter_values,  # cmd_874/subtask_874f
             # Pre-computed TypeScript identifiers (avoids Jinja2/TypeScript ${{{...}}} delimiter conflict)
@@ -3757,18 +3850,19 @@ def generate(schema_path: str, output_dir: str) -> None:
     # --- Cypress test generation ---
     test_entities = [e for e in entities if e['generate_config'].get('test')]
     # db_ctx's test_entity_names (ALL_ENTITIES) is the actual set granted permissions
-    # by grantAllEntityPermissions() at runtime — it's wider than test_entities alone
-    # (e.g. an entity with x-generate.test: false but reached via another entity's
-    # labelField still needs — and gets — a permission row). The permission entity's
-    # own spec asserts an exact seed-only row count, so it must count this same set,
-    # not just the raw test-spec entity list, or the two silently drift apart.
+    # by grantAllEntityPermissions() at runtime — it's wider than test_entities alone:
+    # every entity with a REST API (Issue #1491: `api: true, test: false`, whose specs
+    # are hand-written) and every entity reached via another entity's labelField also
+    # get a permission row. The permission entity's own spec asserts an exact seed-only
+    # row count, so it must count this same set, not just the raw test-spec entity
+    # list, or the two silently drift apart.
     _test_entity_names = sorted(e['parent'] for e in test_entities)
     # `_prisma_models` (parsed above for Prisma uniqueness facts) is reused here
     # so resetTestDatabase()'s deletion order also covers hand-written base
     # Prisma models invisible to `schema['definitions']` (Issue #614)
     # — see db_helpers_context's own docstring/comments for the full design.
     db_ctx = db_helpers_context(schema, test_entity_names=_test_entity_names, prisma_models=_prisma_models)
-    # Permission rows db:grantAllPermissions seeds: one per test entity, plus the
+    # Permission rows db:grantAllPermissions seeds: one per granted entity, plus the
     # Administrator's audit_log read row (Issue #1124: audit_log access comes
     # from a permission row, test_db_helpers.ts.jinja2 grantAllEntityPermissions).
     _test_entity_count = len(db_ctx['test_entity_names']) + (

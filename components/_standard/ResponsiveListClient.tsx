@@ -58,6 +58,8 @@ interface ResponsiveListClientProps<T extends BaseEntity> {
   /** When false, the edit icon is hidden even if the user has update permission.
    * Used for entities whose x-generate.edit is false (no /edit page exists to link to). */
   allowEdit?: boolean;
+  /** When false, the table rows have no selection checkboxes (the top page's read-only lists). */
+  selectable?: boolean;
   /** What the multi-column sort / multi-field filter / search panel offers; shown above the grid or the cards. */
   listQuery?: ListQuerySpec;
 }
@@ -80,6 +82,7 @@ export default function ResponsiveListClient<T extends BaseEntity>({
   openLinksInNewTab,
   allowCreate,
   allowEdit,
+  selectable,
   listQuery,
 }: ResponsiveListClientProps<T>) {
   const isMobile = useMediaQuery(`(max-width: ${mobileBreakpoint}px)`);
@@ -124,6 +127,7 @@ export default function ResponsiveListClient<T extends BaseEntity>({
       openLinksInNewTab={openLinksInNewTab}
       allowCreate={allowCreate}
       allowEdit={allowEdit}
+      selectable={selectable}
       listQuery={listQuery}
     />
   );

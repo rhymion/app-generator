@@ -194,6 +194,14 @@ generated_marks = {
     "x-custom-component view (embedded child)": ("components/sx_account/FormView.tsx", "<SxContactsView"),
     # An x-bridge child's own foreign key (Issue #1466): the delete check reads it through the bridge row.
     "x-bridge child FK (delete check)": ("lib/sx_order/service.ts", "..._row.sx_placementable.sx_placements.flatMap("),
+    # x-cache (Issue #1500): the list query reads through the per-process entity read cache.
+    "x-cache": ("lib/sx_account/getters_internal.ts", "await readThroughEntityCache("),
+    # x-home (Issue #1517): sx_task has an assignee and the approvable bridge, so it appears in the
+    # assigned and approval sections and gets its home list; the build type-checks them.
+    "x-home (assigned)": ("lib/home/catalog.ts", "{ type: 'assigned', limit: 10, days: null, entities: ["),
+    "x-home (approval sections)": ("lib/home/catalog.ts", "type: 'approval_inbox'"),
+    "x-home (home list)": ("components/sx_task/HomeList.tsx", "fetchSxTaskHomePage(section, opts)"),
+    "x-home (sources)": ("lib/home/sources.ts", "'sx_task': getSxTaskHomePage,"),
 }
 for key, (path, mark) in generated_marks.items():
     try:

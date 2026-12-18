@@ -63,6 +63,7 @@ whole working tree there. The security fixture's state machine, for example, is
 | `x-server-value` | `sx_order.requester_id` (delegable with `delete`) | the service reports `_serverValueOverrides` |
 | `x-autocomplete-context` | `sx_task.assignee_id` (`[sx_account_id]`) | the `sx_task` form's user picker sends `formValues` |
 | `x-enum-namespace` | `sx_order.status` (`SxOrderState`) | `messages/en.json` has the `SxOrderState` namespace |
+| `x-cache` | `sx_account` (Issue #1500) | `lib/sx_account/getters_internal.ts` calls `readThroughEntityCache(` |
 
 The approval, splitting, invalidation, attachment, comment and `x-filter-values` entities were already there; see
 [security-test-matrix.md](security-test-matrix.md).

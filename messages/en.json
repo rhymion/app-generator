@@ -1,6 +1,28 @@
 {
   "Home": {
-    "welcome": "Welcome to our app generation PoC site"
+    "welcome": "Welcome, {name}",
+    "welcomeGuest": "Welcome to our app generation PoC site",
+    "sectionProfile": "Your roles and organizations",
+    "sectionApprovalInbox": "Waiting for your approval",
+    "sectionAssigned": "Assigned to you",
+    "sectionMySubmissions": "Your requests in review",
+    "sectionMyDecisions": "Your requests decided recently",
+    "sectionRecent": "Created or updated by you recently",
+    "roles": "Roles",
+    "organizations": "Organizations",
+    "noRoles": "You have no roles.",
+    "noOrganizations": "You belong to no organization.",
+    "empty": "Nothing to show.",
+    "period": "Last {days} days",
+    "hiddenRecords": "{count, plural, one {# more {entity} record} other {# more {entity} records}} that you cannot read.",
+    "settings": "Display settings",
+    "pageSize": "Rows per page",
+    "periodLabel": "Period",
+    "days": "{count} days",
+    "save": "Save",
+    "reset": "Reset to default",
+    "cancel": "Cancel",
+    "saveFailed": "The settings could not be saved."
   },
   "Common": {
     "add": "Add",

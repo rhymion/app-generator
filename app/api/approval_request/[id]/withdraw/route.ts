@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invalidateHomeTags } from '@/lib/home/invalidate';
+import { homeTagsForApproval } from '@/lib/approval_request/actions_internal';
 import { requireCaller, handleApiError } from '@/lib/api-auth';
 import { enforceApiRateLimit } from '@/lib/api-auth';
 import { ApiError } from '@/lib/api-auth';
@@ -130,6 +132,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return { id, status: 'withdrawn', approvable_id: req.approvable_id, withdrawnIds: pendingRows.map((r) => r.id) };
     }, { isolationLevel: 'Serializable' });
 
+    // The top page's approval sections and the entity's lists are stale now (Issue #1517).
+    await invalidateHomeTags(await homeTagsForApproval({ requestId: id }));
     return NextResponse.json(updated);
   } catch (error) {
     return handleApiError(error);

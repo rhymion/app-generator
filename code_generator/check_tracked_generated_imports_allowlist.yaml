@@ -42,10 +42,37 @@ exemptions:
       - lib/approval_request/on_withdrawn_dispatch
       - lib/approval_request/resolve_target
     reason: Hand-written approval actions call the generated dispatch/resolver modules, which exist only in generated apps.
-  - path: lib/dashboard/access-where.ts
+  - path: lib/_read_scope.ts
     targets:
-      - lib/dashboard/access-scope.ts
-    reason: Dashboard helpers read the generated catalog/access-scope modules, which exist only in generated apps.
+      - lib/_access_scope.ts
+    reason: The shared row-level read scope (dashboard, top page) reads the generated access-scope facts, which exist only in generated apps.
+  - path: lib/home/scope.ts
+    targets:
+      - lib/home/catalog.ts
+      - lib/_access_scope.ts
+    reason: The top page's section scopes read the generated x-home catalog and, for the assigned section, the generated access-scope facts (assignee_id / assignees), which exist only in generated apps.
+  - path: lib/home/preferences.ts
+    targets:
+      - lib/home/catalog.ts
+    reason: The top page's display settings are checked against the generated x-home catalog, which exists only in generated apps.
+  - path: lib/home/sections.ts
+    targets:
+      - lib/home/sources.ts
+      - lib/home/catalog.ts
+    reason: The top page reads each entity through the generated per-entity source registry and the section types of the generated x-home catalog, which exist only in generated apps.
+  - path: components/home/RecordSection.tsx
+    targets:
+      - components/home/lists.tsx
+    reason: The top page's record section renders the generated per-entity list registry (type only), which exists only in generated apps.
+  - path: app/[locale]/page.tsx
+    targets:
+      - lib/home/catalog.ts
+      - components/home/lists.tsx
+    reason: The top page lays out the generated x-home sections and renders the generated per-entity lists, which exist only in generated apps.
+  - path: lib/home/approvals.ts
+    targets:
+      - lib/approval_request/resolve_target
+    reason: The top page's approval sections check the record's organization through the generated approvable resolver, which exists only in generated apps.
   - path: lib/dashboard/aggregate-core.ts
     targets:
       - lib/dashboard/catalog.ts

@@ -183,7 +183,7 @@ and the REST endpoint:
   relation on the way that is not set gives `(unnamed)`.
 - a filter condition only narrows those rows: it cannot reach a record the viewer could not list.
 
-An entity without a recorded scope entry in `lib/dashboard/access-scope.ts` is never readable through the dashboard.
+An entity without a recorded scope entry in `lib/_access_scope.ts` is never readable through the dashboard.
 
 ## For end users
 

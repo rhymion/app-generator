@@ -222,6 +222,46 @@ x-generator:
     enabled: true
 ```
 
+## 1.3 Top-level `x-home` — the signed-in top page
+
+`x-home.sections` lists what the top page shows after sign-in, in order (Issue #1517). Without `x-home`
+every section is shown, in the order of the table, with the defaults; `sections: []` shows none. The
+default schema declares the full list, so it doubles as the example.
+
+| `type` | Shows | Keys |
+|---|---|---|
+| `profile` | the user's roles and organizations | none |
+| `approval_inbox` | records the user can approve or reject now | `limit`, `entities` |
+| `assigned` | records whose `assignee_id` is the user, or with the user among the members of an `assignees` relation (Issue #1521) | `limit`, `entities` |
+| `my_submissions` | records the user submitted that are still in review | `limit`, `entities` |
+| `my_decisions` | records the user submitted that were approved or rejected within `days` | `limit`, `days`, `entities` |
+| `recent` | records the user created or last updated within `days` | `limit`, `days`, `entities` |
+
+- `limit` (1-50, default 10) is the default page size of each entity's list in the section.
+- `days` (1-365, default 14) is the default period.
+- Both are defaults: each user can choose another page size and period on the top page (stored in
+  `user.home_preferences`, see [home-page.md](home-page.md) "The user's display settings").
+- `entities` narrows the section to these entities, in this order. Without it the section lists every entity
+  that can appear in it, in schema order.
+
+Which entities can appear: an entity needs its list page (with a table) and its view page. Then `assigned` needs an
+`assignee_id` column or an `assignees` relation to `user`, the three approval sections need the `approvable` bridge, and `recent` takes every entity except
+an `x-self-only` one. An unknown `type`, a repeated `type`, a key the section does not take, a value out of range, or
+an `entities` name that cannot appear in the section fails generation (`code_generator/home_config.py`).
+
+```yaml
+x-home:
+  sections:
+    - type: profile
+    - type: approval_inbox
+    - type: assigned
+      entities: [ticket]
+    - type: recent
+      days: 30
+```
+
+What the generator writes and how the page reads it: [home-page.md](home-page.md).
+
 ## 2. Single-File Entity Format
 
 Declare an entity as a single top-level key under `definitions:`. Generation flags, relationship
@@ -2369,9 +2409,12 @@ user's id, which:
 - resolves FK labels through the **target** entity's read permission and scope. A
   label the viewer cannot read is shown as `(unknown)`.
 
-The scope facts are generated into `lib/dashboard/access-scope.ts` (one entry per
-generated entity); `lib/dashboard/access-where.ts` turns them into Prisma `where`
-clauses. An entity with no recorded entry is never readable through the dashboard.
+The scope facts are generated into `lib/_access_scope.ts` (one entry per
+generated entity); `lib/_read_scope.ts` (`requireReadScope` / `tryReadScope` /
+`combineWhere`) turns them into Prisma `where` clauses. The module is shared: any
+hand-written code that reads records of many entities through one code path (the
+top page, Issue #1517) uses it instead of building its own scope. An entity with no
+recorded entry is never readable through it.
 
 ---
 
@@ -2828,7 +2871,8 @@ under `properties:` at all (they're Prisma-only, injected by the generator — �
 | `updated_at` | Excluded from form inputs; always included in queries |
 | `creator_id` | Excluded from form inputs; written automatically on create |
 | `updater_id` | Excluded from form inputs; written automatically on update; excluded from many-to-one relationship detection |
-| `assignee_id` | If present, added to the permission-check `select` clause |
+| `assignee_id` | If present, added to the permission-check `select` clause; its user gets the `Assignee` role's permissions on the record |
+| `assignees` | A to-many relation to `user` on the **Prisma model** (implicit many-to-many, or one-to-many with the foreign key on `user`): every member gets the `Assignee` role's permissions on the record, on every view of the model (Issue #1521). Read from Prisma, so it applies whether or not the JSON schema declares it; declare it (§6) to edit the members on the forms. Any other shape under this name fails generation. See `multi-tenancy-and-permissions.md` "Who is assigned to a record" |
 | `organization_id` | If present with `x-relationship` to `organization`, enables automatic org-scoped filtering in list queries |
 | `order` | In inline child DataGrids, rendered as a fixed narrow (`width: 50`) number column |
 | `message` | Required field name for `x-outputType: comments` children |
@@ -3029,6 +3073,31 @@ either — `FILTERABLE_FIELDS`/`buildFilter()` operate independently on top of t
 
 See `docs/knowledge/filter-values-row-scope.md` for the full per-file enforcement-point list
 and the composition rule with org isolation and `x-self-only`.
+
+---
+
+## 17.1 `x-cache` — Opt-in List Read Cache
+
+Off unless declared. Caches the raw result of the entity's generated list query
+(`get<Entity>Page()`: list page, DataGrid paging, `GET /api/<entity>`) in process memory.
+
+```yaml
+role:
+  x-generate: { ... }
+  x-cache:
+    ttl_seconds: 60              # required, 1..3600
+    max_entries: 500             # optional, 1..100000, default 500
+    allow_sensitive_fields: true # required when the entity has x-pii or write-only fields
+```
+
+View-scoped like `x-filter-values`: a proxy view declares its own. Permission checks run on
+every request before the cache; the key is the whole query (organization ids and, for a
+Creator / Assignee / self-only reader, the user id are in it); every Prisma write to the entity
+or to a model the query reads invalidates the entry on the instance that handled it. Other
+instances catch up when the TTL ends.
+
+See `docs/knowledge/entity-read-cache.md` for the rules, what the cache does not see, and the
+tests.
 
 ---
 

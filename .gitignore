@@ -216,6 +216,10 @@ memory/
 
 # ── lib/ ──
 lib/*/*
+/lib/_access_scope.ts
+!lib/home/**
+lib/home/catalog.ts
+lib/home/sources.ts
 !lib/account-link/**
 !lib/audit-log-integrity/**
 !lib/auth/**
@@ -225,6 +229,8 @@ lib/*/*
 lib/dashboard/actions.ts
 lib/dashboard/catalog.ts
 lib/dashboard/access-scope.ts
+lib/dashboard/home.ts
+lib/dashboard/home_internal.ts
 lib/dashboard/getters.ts
 lib/dashboard/getters_internal.ts
 lib/dashboard/service.ts
@@ -359,6 +365,9 @@ components/setting/column_def.tsx
 components/setting/form_validation.ts
 !components/audit_log/FormView.tsx
 !components/legal/**
+# The top page's hand-written parts (Issue #1517); lists.tsx is generated.
+!components/home/**
+components/home/lists.tsx
 
 # ── cypress/e2e/ ──
 cypress/e2e/*.cy.ts
@@ -366,6 +375,7 @@ cypress/e2e/*.cy.ts
 !cypress/e2e/auth_redirect.cy.ts
 !cypress/e2e/csp_report_only.cy.ts
 !cypress/e2e/search_page.cy.ts
+!cypress/e2e/home_page.cy.ts
 !cypress/e2e/audit_log.cy.ts
 !cypress/e2e/import_modal.cy.ts
 !cypress/e2e/legal_pages.cy.ts
@@ -418,6 +428,7 @@ cypress/e2e/api/*.cy.ts
 !cypress/e2e/api/upload_path_safety.cy.ts
 !cypress/e2e/api/user_invalidate_record_scope.cy.ts
 !cypress/e2e/api/setting_write_only_omitted.cy.ts
+!cypress/e2e/api/forwarded_session_header.cy.ts
 !cypress/e2e/api/setting_credential_confirmation.cy.ts
 !cypress/e2e/api/api_key_storage.cy.ts
 !cypress/e2e/api/api_key_scope.cy.ts
@@ -444,6 +455,9 @@ docs/generated/
 # prj:sync record of the files it copied from ../prj (scripts/prj_sync.py, Issue #619)
 .prj-sync-manifest.json
 .prj-sync-excluded-tests.json
+# A consumer app's own check:handwritten-routes entries, copied in by prj:sync from
+# prj/code_generator/ (Issue #1505); the generator ships none.
+code_generator/check_handwritten_routes_allowlist.consumer.yaml
 
 # Semgrep scan output (scripts/semgrep_scan.sh)
 semgrep-results/
