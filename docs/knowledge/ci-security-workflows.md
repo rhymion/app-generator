@@ -187,7 +187,7 @@ are not path-filtered, so each one reports on every pull request.
 
 | Job | Blocks? | What it does |
 |---|---|---|
-| Secret Scan (gitleaks) | yes | Runs the `gitleaks` CLI (pinned version, SHA-256 checked; not the GitHub Action, which needs a license for organizations). A pull request is scanned over the commits it adds; pushes and the weekly run scan the full history. |
+| Secret Scan (gitleaks) | yes | Runs the `gitleaks` CLI (pinned version, SHA-256 checked; not the GitHub Action, which needs a license for organizations). A pull request is scanned over the commits it adds; pushes and the weekly run scan the full history of the checked-out branch only. |
 | Dependency Review | yes | `actions/dependency-review-action` fails a pull request that adds or bumps a dependency to a version with a High or Critical advisory. |
 | Semgrep | project rules: yes; registry packs: no | `scripts/semgrep_scan.sh` scans the repository sources and a freshly generated app. |
 
@@ -199,7 +199,16 @@ each with the reason it is not a credential. An entry is an exact
 same file is still reported. Do not add an entry to turn a run green: rotate
 the credential, or record why the value is harmless.
 
-Run it locally with `gitleaks detect --source . --redact`.
+The full-history scan passes `--log-opts="--full-history HEAD"`. Without it
+gitleaks scans `git log --all`, every branch the `fetch-depth: 0` checkout
+fetched, but reads only the checked-out branch's `.gitleaksignore`. A finding
+allowlisted on develop then fails every push to main until develop is merged
+into main. With the scan limited to `HEAD`, an entry and the commit it covers
+always reach a branch together. The weekly run (on main) therefore does not
+cover commits that exist only on develop or a feature branch; the develop
+push and the pull request scans cover those.
+
+Run it locally with `gitleaks detect --source . --redact --log-opts="--full-history HEAD"`.
 
 GitHub secret scanning and push protection are repository settings, not files.
 They are verified with

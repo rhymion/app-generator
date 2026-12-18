@@ -1,14 +1,28 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const setup = require('./worktree-setup.js') as {
   parseEnv: (text: string) => Record<string, string>;
-  pickSlot: (current: number, used: number[]) => number;
+  pickSlot: (
+    current: number,
+    used: number[],
+    busyReason?: (slot: number) => Promise<string | null>,
+  ) => Promise<number>;
   composeName: (...parts: string[]) => string;
   computeValues: (base: Record<string, string>, slot: number, dir: string) => Record<string, string>;
   mergeLocalEnv: (existing: string, values: Record<string, string>) => string;
@@ -42,10 +56,17 @@ describe('worktree-setup helpers', () => {
     });
   });
 
-  it('keeps an existing slot and otherwise takes the smallest free one above 0', () => {
-    expect(setup.pickSlot(3, [1, 3])).toBe(3);
-    expect(setup.pickSlot(0, [0, 1, 2, 4])).toBe(3);
-    expect(setup.pickSlot(0, [])).toBe(1);
+  it('keeps an existing slot and otherwise takes the smallest free one above 0', async () => {
+    expect(await setup.pickSlot(3, [1, 3])).toBe(3);
+    expect(await setup.pickSlot(0, [0, 1, 2, 4])).toBe(3);
+    expect(await setup.pickSlot(0, [])).toBe(1);
+  });
+
+  it('skips a busy slot, never checks a recorded one, and gives up when all are busy', async () => {
+    const busy = async (slot: number) => (slot < 4 ? 'taken' : null);
+    expect(await setup.pickSlot(0, [4], busy)).toBe(5);
+    expect(await setup.pickSlot(2, [], busy)).toBe(2);
+    await expect(setup.pickSlot(0, [], async () => 'taken')).rejects.toThrow('no free slot');
   });
 
   it('produces valid Docker Compose project names', () => {
@@ -65,24 +86,62 @@ describe('worktree-setup helpers', () => {
   });
 });
 
+// Ports and a project name no real stack on the machine uses, so the busy checks
+// see only what a test sets up.
+const REPO_ENV = BASE_ENV.replace(/3000/g, '21300')
+  .replace(/5432/g, '22300')
+  .replace(/6379/g, '23300')
+  .replace('app-generator-test', 'wtsetup-test');
+
 describe('worktree-setup in a real git repository', () => {
   let root: string;
   let main: string;
 
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  // A fake `docker` first on PATH: `docker ps` prints the given names.
+  const fakeDocker = (...names: string[]) => {
+    const file = path.join(root, 'bin', 'docker');
+    writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' ${names.map((n) => `'${n}'`).join(' ')}\n`);
+    chmodSync(file, 0o755);
+  };
   const run = (cwd: string) =>
     spawnSync(process.execPath, [SCRIPT], {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, ORCA_WORKTREE_PATH: '' },
+      env: {
+        ...process.env,
+        ORCA_WORKTREE_PATH: '',
+        PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`,
+      },
     });
+  const addWorktree = (name: string) => {
+    const dir = path.join(root, name);
+    git(main, 'worktree', 'add', '-q', dir);
+    return dir;
+  };
+  // Holds a port for the duration of `body`. spawnSync blocks this process, but
+  // the socket stays bound, which is all the child's check needs.
+  const whileListening = async (port: number, body: () => void) => {
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => resolve());
+    });
+    try {
+      body();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
   const localEnv = (dir: string) => setup.parseEnv(readFileSync(path.join(dir, '.env.test.local'), 'utf8'));
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(path.join(tmpdir(), 'worktree-setup-')));
     main = path.join(root, 'main');
     execFileSync('git', ['init', '-q', main]);
-    writeFileSync(path.join(main, '.env.test'), BASE_ENV);
+    writeFileSync(path.join(main, '.env.test'), REPO_ENV);
+    mkdirSync(path.join(root, 'bin'));
+    fakeDocker();
     writeFileSync(path.join(main, '.gitignore'), '.env*.local\n');
     git(main, 'add', '.');
     git(main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
@@ -115,11 +174,11 @@ describe('worktree-setup in a real git repository', () => {
     expect(a.AUTH_SECRET).toBe('secret');
     expect(b.AUTH_SECRET).toBe('secret');
     expect([a.WORKTREE_SLOT, b.WORKTREE_SLOT]).toEqual(['1', '2']);
-    expect([a.PORT, b.PORT]).toEqual(['3010', '3020']);
-    expect([a.POSTGRES_PORT, b.POSTGRES_PORT]).toEqual(['5442', '5452']);
-    expect([a.REDIS_PORT, b.REDIS_PORT]).toEqual(['6389', '6399']);
-    expect(a.COMPOSE_PROJECT_NAME).toBe('app-generator-test-wt1-alpha');
-    expect(b.COMPOSE_PROJECT_NAME).toBe('app-generator-test-wt2-beta');
+    expect([a.PORT, b.PORT]).toEqual(['21310', '21320']);
+    expect([a.POSTGRES_PORT, b.POSTGRES_PORT]).toEqual(['22310', '22320']);
+    expect([a.REDIS_PORT, b.REDIS_PORT]).toEqual(['23310', '23320']);
+    expect(a.COMPOSE_PROJECT_NAME).toBe('wtsetup-test-wt1-alpha');
+    expect(b.COMPOSE_PROJECT_NAME).toBe('wtsetup-test-wt2-beta');
     expect(readFileSync(path.join(wt1, '.env.test.local'), 'utf8').match(/^WORKTREE_SLOT=/gm)).toHaveLength(1);
     // The main checkout is never touched.
     expect(readFileSync(path.join(main, '.env.test.local'), 'utf8')).toBe('AUTH_SECRET=secret\n');
@@ -135,7 +194,7 @@ describe('worktree-setup in a real git repository', () => {
     expect(result.stderr).not.toContain('does not exist');
     const env = localEnv(wt);
     expect(env.AUTH_SECRET).toBe('own');
-    expect(env.PORT).toBe('3010');
+    expect(env.PORT).toBe('21310');
     expect(readFileSync(path.join(wt, '.env.test.local'), 'utf8').match(/^PORT=/gm)).toHaveLength(1);
   });
 
@@ -147,6 +206,37 @@ describe('worktree-setup in a real git repository', () => {
     expect(result.status).toBe(0);
     expect(result.stderr).toContain('AUTH_SECRET');
     expect(existsSync(path.join(wt, '.env.test.local'))).toBe(true);
-    expect(localEnv(wt).PORT).toBe('3010');
+    expect(localEnv(wt).PORT).toBe('21310');
+  });
+
+  it('gives a new worktree the next slot when a port of the first one is busy', async () => {
+    const wt = addWorktree('epsilon');
+    await whileListening(23310, () => {
+      const result = run(wt);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Skipping slot 1: port 23310 (REDIS_PORT) is already in use');
+    });
+    expect(localEnv(wt).WORKTREE_SLOT).toBe('2');
+  });
+
+  it('skips a slot that has a running container of a worktree git does not list', () => {
+    const wt = addWorktree('zeta');
+    fakeDocker('wtsetup-test-wt1-gone-postgres-test-1', 'wtsetup-test-wt20-other-redis-test-1');
+    const result = run(wt);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Skipping slot 1: container wtsetup-test-wt1-gone-postgres-test-1 is running');
+    expect(localEnv(wt).WORKTREE_SLOT).toBe('2');
+  });
+
+  it('keeps a recorded slot whose port is busy, and warns how to move', async () => {
+    const wt = addWorktree('eta');
+    expect(run(wt).status).toBe(0);
+    await whileListening(22310, () => {
+      const result = run(wt);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('port 22310 (POSTGRES_PORT) is already in use');
+      expect(result.stderr).toContain('remove the WORKTREE_SLOT line');
+    });
+    expect(localEnv(wt).WORKTREE_SLOT).toBe('1');
   });
 });

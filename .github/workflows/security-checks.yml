@@ -48,8 +48,11 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
       # A pull request is scanned over the commits it adds; every other trigger
-      # scans the full history. Reviewed historical findings are listed with a
-      # reason in .gitleaksignore.
+      # scans the full history of the checked-out ref only. Without --log-opts
+      # gitleaks scans `git log --all`, i.e. every branch fetch-depth: 0 brings
+      # in, while reading only this branch's .gitleaksignore: a finding
+      # allowlisted on develop then failed main. Reviewed historical findings
+      # are listed with a reason in .gitleaksignore.
       - name: Scan
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -60,7 +63,7 @@ jobs:
           if [ "$EVENT_NAME" = "pull_request" ]; then
             ./gitleaks detect --source . --redact --no-banner --verbose --log-opts="${BASE_SHA}..${HEAD_SHA}"
           else
-            ./gitleaks detect --source . --redact --no-banner --verbose
+            ./gitleaks detect --source . --redact --no-banner --verbose --log-opts="--full-history HEAD"
           fi
 
   dependency-review:

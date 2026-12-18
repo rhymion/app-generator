@@ -19,9 +19,8 @@ stop or overwrite each other's containers. Three files in the repo root prevent 
 1. If the worktree has no `.env.test.local`, it copies the main checkout's (a fallback for the case where Orca
    did not apply `.worktreeinclude`). With neither, it warns that `AUTH_SECRET` and `MOCK_GOOGLE_OAUTH_TEST=true`
    must still be added (see README "Configure Local Env Files").
-2. It picks a slot: the one already recorded as `WORKTREE_SLOT` in `.env.test.local`, otherwise the smallest
-   number above 0 that no other worktree in `git worktree list` records. The main checkout is slot 0, and the
-   script never changes it.
+2. It picks a slot: the one already recorded as `WORKTREE_SLOT` in `.env.test.local`, otherwise a new one (see
+   "Choosing a new slot"). The main checkout is slot 0, and the script never changes it.
 3. It replaces these keys in `.env.test.local` (other lines are kept), offset from the values in `.env.test`
    by `slot × 10`:
 
@@ -35,7 +34,26 @@ stop or overwrite each other's containers. Three files in the repo root prevent 
 The database name stays `POSTGRES_DB` from `.env.test`: each worktree has its own Postgres container (its own
 Compose project and volume), so the name does not need to differ.
 
-It reports a port that is already in use, and never stops the process that holds it.
+## Choosing a new slot
+
+The script takes the smallest number from 1 to 100 that passes all three checks:
+
+1. No other worktree in `git worktree list` records it.
+2. No running container's name starts with `<COMPOSE_PROJECT_NAME of .env.test>-wt<slot>-` (`docker ps`;
+   skipped when docker is missing or not running).
+3. Its `PORT`, `POSTGRES_PORT` and `REDIS_PORT` can each be bound, on the wildcard and on the loopback address.
+
+It prints why it skips a slot for check 2 or 3. These two catch what `git worktree list` cannot: containers that
+outlive a removed or pruned worktree, a worktree of another clone of the repository, and unrelated processes.
+Stopped containers and servers are not seen, so a slot can still collide when they are started again later.
+
+## A recorded slot with a busy port
+
+A recorded slot is always kept. When one of its ports is busy, the script names the port in a warning, and never
+stops the process that holds it. If this worktree's own server or containers hold it, there is nothing to do.
+Otherwise move to a new slot: run `npm run docker:down:test` (do this first, because the move changes the Compose
+project name), remove the `WORKTREE_SLOT` line from `.env.test.local`, and run `node scripts/worktree-setup.js`
+again.
 
 ## Why nothing else had to change
 
