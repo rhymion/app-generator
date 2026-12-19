@@ -47,6 +47,10 @@ describe('x-self-only access control (setting)', () => {
         }).then((res) => {
           expect(res.status).to.eq(200);
           expect(res.body.id).to.eq(ownerId);
+          // The user is the creator of their own row; the audit timestamps are not cut by x-generate.fields.
+          expect(res.body.creator_id).to.eq(ownerId);
+          expect(Date.parse(res.body.created_at), 'created_at').to.be.greaterThan(0);
+          expect(Date.parse(res.body.updated_at), 'updated_at').to.be.greaterThan(0);
         });
 
         cy.request({
