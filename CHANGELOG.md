@@ -6,6 +6,7 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 ## [Unreleased]
 ### Fixed
 - **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
+- **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
 
 ## [9.0.0] - 2026-12-18
 ### Breaking
