@@ -230,6 +230,61 @@ npm --prefix app-generator run test:e2e:cy:spec -- cypress/e2e/<spec>.cy.ts
 
 ---
 
+## Watching a fixture E2E gate in a browser (`cypress open`)
+
+The fixture specs (`code_generator/tests/fixtures/*_e2e_gate/cypress/e2e/`) cannot be opened with `npm run cy:open`
+from the repository root: their entities exist only in the disposable copy the gate script builds
+(`.generated-<name>-e2e-gate/`), and `cy:open` does not start the app. Keep the copy and open Cypress inside it.
+Example for `test:dashboard-e2e-gate`:
+
+1. Build the copy, from the repository root with `.venv` active. `GATE_KEEP_BUILD_DIR=1` keeps it; `GATE_SPEC` limits
+   the headless run that the gate does anyway to one spec.
+
+   ```bash
+   GATE_KEEP_BUILD_DIR=1 \
+   GATE_SPEC='cypress/e2e/dashboard_e2e_gate/dashboard_sum_api.cy.ts' \
+   npm run test:dashboard-e2e-gate
+   ```
+
+   Wait for the final `== dashboard-e2e-gate: <n>s, cypress exit=<status> ==` line and the prompt. The directory appears
+   earlier, while the build is still running. A non-zero status from a failing spec still leaves a usable copy.
+
+2. Start the database again (the gate removes its containers and volume on exit, even when it keeps the copy), then
+   the app and Cypress. The ports come from the copy's own `.env.test`.
+
+   ```bash
+   cd .generated-dashboard-e2e-gate
+   npm run pretest:e2e:cy:api   # docker up, db:push, audit-log SQL, db:generate, baseline seed
+   NODE_ENV=test PAYMENT_FAKE_STRIPE=1 \
+     node scripts/run-e2e.js test:e2e:start 'cypress open --e2e --browser chromium'
+   ```
+
+   Pick a spec under `dashboard_e2e_gate/`. To watch one spec without the Cypress app, pass
+   `'cypress run --headed --no-exit --browser chromium --spec "cypress/e2e/dashboard_e2e_gate/<spec>.cy.ts"'` instead.
+
+3. Clean up after closing Cypress, still inside the copy:
+
+   ```bash
+   node scripts/docker-compose-env.js test -f docker-compose.test.yml down -v
+   cd .. && rm -rf .generated-dashboard-e2e-gate
+   ```
+
+The `child-datagrid`, `list-child`, `comment-rest`, `version-of`, `security-matrix` and `scheduled-task` gates work the
+same way with their own script, directory and spec names. `test:leak-canary-gate` does not: its Cypress run goes
+through a recording proxy that the gate script starts.
+
+- **Edits**: a spec edited in the copy is not written back; copy the change to the fixture directory. The app is a
+  production build, so a change to app code, a template or the schema needs step 1 again.
+- **Do not re-run the same gate while the copy is open.** It starts by removing the containers and the copy, and its lock
+  (`scripts/gate_run_lock.sh`) covers only gate runs, not this manual session.
+- **The copy does not appear for minutes**: see `docs/knowledge/troubleshooting.md` section 2.5.
+- **Results can differ from the gate**: `cypress open` does not retry (`retries.openMode: 0` in `cypress.config.ts`; `run`
+  retries once), and a headed window has real focus (see "`fillDateTime` calendar picker fails in headless mode").
+  Confirm a fix with the normal gate run.
+- A window needs a display (on WSL2, WSLg sets `DISPLAY`). If Chromium does not open, try `--browser electron`.
+
+---
+
 ## Cypress commands and helpers
 
 ### `getDataGridRowCount()`

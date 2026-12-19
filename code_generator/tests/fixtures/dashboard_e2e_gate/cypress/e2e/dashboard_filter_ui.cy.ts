@@ -114,7 +114,11 @@ describe('Dashboard widget filter (editor and chart)', () => {
     }).then((id) => {
       cy.visit(`/en/dashboard/edit/${id}`);
       cy.get('[data-testid="widget-filter-0"]').within(() => {
-        cy.get('[data-testid="list-filter-toggle"]').should('contain.text', '(1)').click();
+        cy.get('[data-testid="list-filter-toggle"]').should(($b) => {
+          expect($b.text()).to.contain('(1)');
+          expect(Object.keys($b[0]).some((k) => k.startsWith('__reactProps$')), 'hydrated').to.eq(true);
+        });
+        cy.get('[data-testid="list-filter-toggle"]').click();
         cy.get('[data-testid="list-filter-status-open"]').should('have.class', 'MuiChip-filled');
         cy.get('[data-testid="widget-filter-other-0-0"]').should('contain.text', '> 4').find('.MuiChip-deleteIcon').click();
         cy.get('[data-testid="widget-filter-other-0-0"]').should('not.exist');
