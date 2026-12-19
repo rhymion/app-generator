@@ -2671,6 +2671,39 @@ class TestDetailSelectForFieldsRestrictedEntity:
         assert "creator_id: true" in ctx["detail_select"]
         assert "shipped_at: true" not in ctx["detail_select"]
 
+    def test_fields_restricted_select_keeps_audit_timestamps(self):
+        """AuditInfo renders nothing without them (`user`, `setting`)."""
+        ctx = build_context(self._entity(["status"]), self._schema())
+        assert "created_at: true" in ctx["detail_select"]
+        assert "updated_at: true" in ctx["detail_select"]
+
+    def test_audit_timestamp_absent_from_prisma_model_is_not_selected(self, tmp_path):
+        from build_context import set_prisma_models
+        from schema_deriver import parse_prisma_schema
+        prisma = tmp_path / "schema.prisma"
+        prisma.write_text(
+            "model proxy_base {\n  id String @id\n  status String\n"
+            "  created_at DateTime @default(now())\n}\n"
+        )
+        set_prisma_models(parse_prisma_schema(prisma))
+        try:
+            ctx = build_context(self._entity(["status"]), self._schema())
+        finally:
+            set_prisma_models({})
+        assert "created_at: true" in ctx["detail_select"]
+        assert "updated_at" not in ctx["detail_select"]
+
+    def test_audit_timestamp_declared_as_virtual_column_is_not_selected(self):
+        """A virtual column is typed `string`; the raw Date would be TS2322."""
+        schema = self._schema()
+        schema["definitions"]["proxy_base"]["x-display"] = {
+            "table": [{"status": {"primary": True}}, {"created_at": {}}],
+        }
+        with pytest.warns(UserWarning, match="Virtual column 'created_at'"):
+            ctx = build_context(self._entity(["status"]), schema)
+        assert "created_at: true" not in ctx["detail_select"]
+        assert "updated_at: true" in ctx["detail_select"]
+
     def test_unrestricted_entity_gets_no_select(self):
         ctx = build_context(self._entity(None), self._schema())
         assert ctx["detail_select"] == ""

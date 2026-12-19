@@ -9,10 +9,11 @@ import path from "node:path";
  * itself) uses `creator_id` as its unconditional ownership filter — the
  * SAME column every other x-self-only entity uses. That only reads as "is
  * this my own account's settings" if `creator_id` equals `id` on every real
- * user row. All 3 production/seed user-creation paths already generate a
- * cuid up front and use it for both `id` and `creator_id`
+ * user row. Every production/seed user-creation path generates a
+ * cuid up front and uses it for both `id` and `creator_id`
  * (lib/auth/create-user.ts, app/api/auth/register/route.ts,
- * scripts/seed-baseline.ts) — this test is a structural gate
+ * app/api/auth/register/complete/route.ts, scripts/seed-baseline.ts, and a
+ * generated addUser() where a schema enables it) — this test is a structural gate
  * against that silently regressing, since "be careful" is not a mechanism.
  *
  * A DB-level `CHECK (creator_id = id)` constraint was considered and
@@ -30,7 +31,7 @@ import path from "node:path";
  * self-only actor whose OWN /setting page is being checked. This test
  * therefore scopes the guarantee to production-reachable code only, with
  * those two paths as a named, reasoned allowlist — anything else that
- * starts writing `prisma.user.create`/`.upsert()` without self-referencing
+ * starts writing `user.create`/`.upsert()` (on `prisma` or a transaction client) without self-referencing
  * `creator_id` fails the build.
  */
 
@@ -94,7 +95,8 @@ function findUserCreateCallSites(): CallSite[] {
     for (const file of listFiles(abs)) {
       const rel = path.relative(REPO_ROOT, file);
       const text = fs.readFileSync(file, "utf8");
-      const re = /prisma\.user\.(create|upsert)\s*\(/g;
+      // Any client name: a transaction client (`tx.user.create`) writes the same row.
+      const re = /\b\w+\.user\.(create\w*|upsert)\s*\(/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(text)) !== null) {
         const parenIdx = m.index + m[0].length - 1;
@@ -135,10 +137,11 @@ describe("user.creator_id self-reference structural gate (cmd_536 §零.五)", (
     const files = new Set(sites.map((s) => s.file));
     expect(files.has("lib/auth/create-user.ts")).toBe(true);
     expect(files.has("app/api/auth/register/route.ts")).toBe(true);
+    expect(files.has("app/api/auth/register/complete/route.ts")).toBe(true);
     expect(files.has("scripts/seed-baseline.ts")).toBe(true);
   });
 
-  it("every non-allowlisted prisma.user.create/upsert call sets creator_id to the same identifier as id", () => {
+  it("every non-allowlisted user.create/upsert call sets creator_id to the same identifier as id", () => {
     const sites = findUserCreateCallSites();
     const violations: string[] = [];
 
@@ -150,7 +153,7 @@ describe("user.creator_id self-reference structural gate (cmd_536 §零.五)", (
 
       if (!idValue || !creatorValue) {
         violations.push(
-          `${site.file}: prisma.user.create/upsert call is missing an explicit ` +
+          `${site.file}: user.create/upsert call is missing an explicit ` +
             `id and/or creator_id assignment — cannot confirm self-reference.`,
         );
         continue;

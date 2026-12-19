@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+### Fixed
+- **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
+
 ## [9.0.0] - 2026-12-18
 ### Breaking
 Regenerate after upgrading. Copy the new columns below into your own `prj/prisma/schema.prisma` (`prj:sync` refuses a

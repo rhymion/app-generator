@@ -4271,6 +4271,8 @@ def service_context(ctx: dict, schema: dict | None = None) -> dict:
     _transaction_imports = [n for n in _transaction_imports if n]
     utility_code = (
         f"import prisma from '@/lib/prisma';\n"
+        # add<User>() gives the new row its own id as creator_id (service.ts.jinja2).
+        + ("import { createId } from '@paralleldrive/cuid2';\n" if (can_create and model == 'user') else '')
         + (f"import {{ {', '.join(_transaction_imports)} }} from '@/lib/_transaction';\n" if _transaction_imports else '')
         + ("import { invalidateHomeTags } from '@/lib/home/invalidate';\n" if _uses_after_commit else '')
         + (f"import {{ Prisma }} from '@/app/generated/prisma/client';\n" if has_item_reservation or can_create or can_update else '')

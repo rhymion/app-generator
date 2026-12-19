@@ -68,9 +68,19 @@ export async function add{{ parent_pascal }}(actorId: string{% if parent_params_
 {% if server_value_pre_create_code %}
 {{ server_value_pre_create_code }}
 {% endif %}
+{% if model == 'user' %}
+    // A user row is its own creator: the Creator role and x-self-only give the user
+    // access to their own `setting` (the same row) through creator_id === id.
+    const _userId = createId();
+{% endif %}
     const created = await tx.{{ model }}.create({
       data: {
+{% if model == 'user' %}
+        id: _userId,
+        creator_id: _userId,
+{% else %}
         creator_id: actorId,
+{% endif %}
         updater_id: actorId,
 {{ parent_data_obj }}
 {% if server_value_data_lines %}

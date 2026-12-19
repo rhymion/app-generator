@@ -4991,6 +4991,11 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
     # or that destructure hits a column absent from the query result
     # entirely (TS2339 -- caught live against this repo's own `user` entity,
     # which combines `fields:` with two `x-pii: sensitive` columns).
+    # created_at / updated_at are force-included as well: AuditInfo on the
+    # view and edit screens renders nothing without them, and the OpenAPI
+    # record schema declares them for every entity. Left out when the Prisma
+    # model has no such column, or when x-display.table declares the name as a
+    # virtual column (typed `string`, the TS2322 case above).
     # include_entries_detail's relation entries (creator/updater/children/
     # parent rels) are folded in verbatim: each is already a self-contained
     # `name: true` / `name: { include: {...} } }` entry, which Prisma
@@ -5008,9 +5013,13 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
         # would emit a duplicate object key.
         def _is_relation_placeholder(v) -> bool:
             return isinstance(v, dict) and ('$ref' in v or v.get('type') == 'array')
+        _pm = _prisma_models.get(model)
+        _audit_timestamps = {
+            c for c in ('created_at', 'updated_at') if _pm is None or c in _pm.fields
+        } - {vc['field_name'] for vc in virtual_columns}
         _detail_select_scalars = sorted(
             {k for k, v in filtered_props.items() if not _is_relation_placeholder(v)}
-            | set(write_only_field_names) | {'id', 'creator_id'}
+            | set(write_only_field_names) | {'id', 'creator_id'} | _audit_timestamps
         )
         detail_select = ', '.join(
             [f'{f}: true' for f in _detail_select_scalars]
