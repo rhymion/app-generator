@@ -257,6 +257,24 @@ honor).
 
 ---
 
+### 2.5 Fixture E2E gate seems to hang before "copying the working tree"
+
+**Symptom**: a `test:*-e2e-gate` script prints its `== ... (project ..., ports ...) ==` line and then nothing for
+minutes, and `.generated-<name>-e2e-gate/` does not exist.
+
+**Root cause**: before it creates the copy, the script checks that each of its ports is free by connecting to
+`127.0.0.1:<port>` through `/dev/tcp`, without a timeout. A free port normally refuses the connection at once. Where the
+connection is dropped instead, each check waits for the TCP connect timeout (about 2 min 14 s with
+`tcp_syn_retries=6`), so three ports take almost 7 minutes. Seen on WSL2 with `networkingMode=mirrored`; that the
+mirrored mode causes it is likely but not confirmed.
+
+**Diagnosis**: `ss -tanp state syn-sent` shows a `bash` connection to one of the ports in the first line.
+
+**Fix**: wait; the gate continues by itself. Do not start it again: the lock refuses a second run while the first is
+alive, and a run started after it finishes deletes a copy kept with `GATE_KEEP_BUILD_DIR=1`.
+
+---
+
 ## 3. Code generation failures
 
 ### 3.1 `validate.py` error messages reference

@@ -416,3 +416,4 @@ every record the caller may read and groups them in the application; an unbucket
   browser, and labels through a relation; `dashboard_sum_api.cy.ts` / `dashboard_sum_ui.cy.ts` (Issue #1473) sum
   `amount` (Decimal) and `points` (Int) on every path, refuse an aggregate or value field that does not fit (aggregate and
   save), keep to the caller's permission and organization, build a Sum widget in the editor and refuse a negative pie.
+  To watch these specs in a browser, see `docs/knowledge/testing-cypress.md` "Watching a fixture E2E gate in a browser".
