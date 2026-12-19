@@ -652,6 +652,13 @@ and no `SMTP_URL`, the first step answers `500` and logs
 instead of answering `202` for mail that is never sent. The mail text is the
 `RegistrationMail` messages of the locale the page sent.
 
+The outbox path is built at runtime, so `lib/mail.ts` marks its path calls with
+`/*turbopackIgnore: true*/`. Without it `next build` warns "Dynamic filesystem
+access causes tracing of the whole project" and lists the entire project
+(including `.mail-outbox/` messages) in the server output of every route that
+imports the module. Keep the comment on any new path call there; the attachment
+storage code does the same (`docs/knowledge/attachment-storage.md`).
+
 What verification does not change: email case is kept as typed, as in sign-in;
 one person with several addresses can still register one account per address
 (Issue #1092 leaves this as expected behavior); the existing-account case skips
