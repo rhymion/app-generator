@@ -60,6 +60,10 @@ export default defineConfig({
           const { runDashboardFilterMigration } = require('./cypress/support/dashboard-filter-migration');
           return await runDashboardFilterMigration(rows);
         },
+        async 'db:runAuditLogConversion'() {
+          const { runAuditLogConversion } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogConversion();
+        },
         async 'db:grantAllPermissions'() {
           const { grantAllEntityPermissions } = require('./cypress/support/db-helpers');
           await grantAllEntityPermissions();

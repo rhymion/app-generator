@@ -15,7 +15,12 @@
 -- audit_log_append_only.sql. The role also gets EXECUTE on
 -- audit_log_create_month_partition() (SECURITY DEFINER) so it can create next
 -- month's partition without owning the table.
+--
+-- Run it again after any later broad grant (GRANT ... ON ALL TABLES): such a
+-- grant gives UPDATE and DELETE on audit_log and on its partitions back. The
+-- last statement takes them away from the partitions.
 
 REVOKE ALL ON audit_log, audit_log_digest FROM :"app_role";
 GRANT SELECT, INSERT ON audit_log, audit_log_digest TO :"app_role";
 GRANT EXECUTE ON FUNCTION audit_log_create_month_partition(timestamptz) TO :"app_role";
+SELECT audit_log_revoke_partition_writes();
