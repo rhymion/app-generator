@@ -44,6 +44,18 @@ function pick(label: string, option: RegExp) {
   cy.document().its('body').find('[role="listbox"]').contains('[role="option"]', option).click();
 }
 
+/**
+ * Opens the filter panel of a stored widget on the edit page. Call it inside `main [data-testid="widget-filter-..."]`:
+ * while React streams the page, a hidden second copy of the form can sit outside <main>. A click before hydration is
+ * lost, so wait until React has attached its handlers (it marks the node with a `__reactProps$` key).
+ */
+function openStoredFilterPanel() {
+  cy.get('[data-testid="list-filter-toggle"]').should(($b) => {
+    expect(Object.keys($b[0]).some((k) => k.startsWith('__reactProps$')), 'hydrated').to.eq(true);
+  });
+  cy.get('[data-testid="list-filter-toggle"]').click();
+}
+
 describe('Dashboard widget filter (editor and chart)', () => {
   beforeEach(() => {
     cy.task('db:reset');
@@ -61,12 +73,12 @@ describe('Dashboard widget filter (editor and chart)', () => {
     cy.visit('/en/dashboard/new');
     cy.fillField('Name', 'Ticket board');
     cy.contains('button', 'Add widget').click();
-    cy.get('[data-testid="widget-row-0"]').within(() => {
+    cy.get('main [data-testid="widget-row-0"]').within(() => {
       cy.get('input').first().type('Calm January tickets');
       pick('Entity Name', /^Dg Ticket$/);
       pick('Group By Field', /^Project/);
     });
-    cy.get('[data-testid="widget-filter-0"]').within(() => {
+    cy.get('main [data-testid="widget-filter-0"]').within(() => {
       // The list's panel offers filters only: no search box, no sort.
       cy.get('[data-testid="list-search"]').should('not.exist');
       cy.get('[data-testid="list-sort-toggle"]').should('not.exist');
@@ -113,12 +125,9 @@ describe('Dashboard widget filter (editor and chart)', () => {
       filter_conditions: [{ field: 'status', value: 'open' }, { field: 'points', operator: '>', value: '4' }],
     }).then((id) => {
       cy.visit(`/en/dashboard/edit/${id}`);
-      cy.get('[data-testid="widget-filter-0"]').within(() => {
-        cy.get('[data-testid="list-filter-toggle"]').should(($b) => {
-          expect($b.text()).to.contain('(1)');
-          expect(Object.keys($b[0]).some((k) => k.startsWith('__reactProps$')), 'hydrated').to.eq(true);
-        });
-        cy.get('[data-testid="list-filter-toggle"]').click();
+      cy.get('main [data-testid="widget-filter-0"]').within(() => {
+        cy.get('[data-testid="list-filter-toggle"]').should('contain.text', '(1)');
+        openStoredFilterPanel();
         cy.get('[data-testid="list-filter-status-open"]').should('have.class', 'MuiChip-filled');
         cy.get('[data-testid="widget-filter-other-0-0"]').should('contain.text', '> 4').find('.MuiChip-deleteIcon').click();
         cy.get('[data-testid="widget-filter-other-0-0"]').should('not.exist');
@@ -133,8 +142,8 @@ describe('Dashboard widget filter (editor and chart)', () => {
   it('refuses to save a widget whose filter value does not fit, naming the problem', () => {
     createDashboard({ group_by_field: 'project_id' }).then((id) => {
       cy.visit(`/en/dashboard/edit/${id}`);
-      cy.get('[data-testid="widget-filter-0"]').within(() => {
-        cy.get('[data-testid="list-filter-toggle"]').click();
+      cy.get('main [data-testid="widget-filter-0"]').within(() => {
+        openStoredFilterPanel();
         cy.get('[data-testid="list-filter-points"]').type('many');
       });
       cy.contains('“many” is not a valid Filter value for').should('be.visible');

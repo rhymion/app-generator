@@ -54,8 +54,11 @@ export function isMailConfigured(env: Env = process.env): boolean {
   return mailTransportKind(env) !== null;
 }
 
+// The outbox path is known only at runtime. Turbopack's file tracer cannot scope it and would otherwise
+// include the whole project in the server output of every route importing this module. The outbox is only
+// written to, so the `turbopackIgnore` comments here and in sendMail() opt these calls out of tracing.
 function outboxDir(env: Env): string {
-  return resolve(env.MAIL_OUTBOX_DIR || DEFAULT_OUTBOX_DIR);
+  return resolve(/*turbopackIgnore: true*/ process.cwd(), env.MAIL_OUTBOX_DIR || DEFAULT_OUTBOX_DIR);
 }
 
 export async function sendMail(message: MailMessage, env: Env = process.env): Promise<void> {
@@ -76,6 +79,6 @@ export async function sendMail(message: MailMessage, env: Env = process.env): Pr
 
   const dir = outboxDir(env);
   await mkdir(dir, { recursive: true });
-  const file = join(dir, `${Date.now()}-${randomUUID()}.json`);
+  const file = join(/*turbopackIgnore: true*/ dir, `${Date.now()}-${randomUUID()}.json`);
   await writeFile(file, JSON.stringify({ from, ...message, at: new Date().toISOString() }, null, 2), { mode: 0o600 });
 }
