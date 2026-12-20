@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Runs scripts/gcp-seed.sh (Issue #1540) against fake `gcloud`, `docker` and
+// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issue #1539) against fake `gcloud`, `docker` and
 // `npx` placed first on PATH. Nothing here contacts GCP or a database. The scripts are copied into a temp project root
 // so no real .env.production.local is read.
 
@@ -108,5 +108,30 @@ describe('gcp-seed.sh', () => {
     expect(missing.stderr).toContain('gcp-deploy.sh first');
     expect(executeCall(missing.calls)).toEqual([]);
     expect(run('gcp-seed.sh', { SEED_COMMAND: ' ' }).status).toBe(1);
+  });
+});
+
+describe('gcp-deploy.sh audit_log check', () => {
+  it('says nothing more when audit_log is append-only', () => {
+    const r = run('gcp-deploy.sh');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('OK: audit_log is append-only.');
+    expect(r.stderr).not.toContain('WARNING');
+  });
+
+  it('warns after the migration and again at the end, and still deploys', () => {
+    const r = run('gcp-deploy.sh', { FAKE_CHECK_STATUS: '3', FAKE_CHECK_OUTPUT: 'audit_log is not partitioned\\n' });
+    expect(r.status).toBe(0);
+    expect(r.calls.some((c) => c.join(' ').startsWith('run deploy'))).toBe(true);
+    expect(r.stderr.match(/WARNING: audit_log is NOT append-only/g)).toHaveLength(2);
+    expect(r.stderr).toContain('  audit_log is not partitioned');
+    expect(r.stderr).toContain('gcp-automation-design.md');
+  });
+
+  it('does not claim the table is unprotected when the check could not run', () => {
+    const r = run('gcp-deploy.sh', { FAKE_CHECK_STATUS: '1', FAKE_CHECK_OUTPUT: 'connect ECONNREFUSED' });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('could not check whether audit_log is append-only');
+    expect(r.stderr).not.toContain('NOT append-only');
   });
 });

@@ -37,6 +37,8 @@ digest chain makes a privileged change visible.
   role would hold `UPDATE` and `DELETE` on each one directly. `audit_log_revoke_partition_writes()` revokes everything but
   `SELECT` and `INSERT` on every partition from every role other than the owner. Both SQL files call it, and so does
   `audit_log_create_month_partition()` for a partition it creates.
+- **Deploy check.** `scripts/check-audit-log-sql.ts` reports, read-only, whether `audit_log` is partitioned and has the trigger.
+  `scripts/gcp-deploy.sh` runs it after the migration and prints a warning when it is not.
 - **Test databases.** `prisma db push` does not run SQL, so `npm run db:apply-audit-log-sql` runs after it (in `setup` and every
   `test:e2e*` script). `resetTestDatabase()` empties `audit_log` and `audit_log_digest` with `TRUNCATE` as the owner, because the
   trigger rejects `DELETE` (`TRUNCATE` is not seen by row triggers).

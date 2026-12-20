@@ -146,6 +146,37 @@ echo "[Step 3] Running prisma migrate deploy against Neon..."
 run gcloud run jobs execute app-migrate --region="${REGION}" --wait
 echo "  OK: Migration complete."
 
+# ─── Step 3.5: Is audit_log append-only? (warning only) ───────────────────────
+# `prisma migrate deploy` applies prisma/sql/audit_log_append_only.sql only when
+# the consumer put it in one of its own migrations; without it audit_log accepts
+# UPDATE and DELETE and nothing else says so (Issue #1539). Read-only, run from
+# this machine over DIRECT_URL. Never fails the deploy; the warning is repeated
+# at the end, where it is not scrolled away.
+_AUDIT_LOG_WARNING=""
+check_audit_log() {
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "[DRY-RUN] npx --no-install tsx scripts/check-audit-log-sql.ts"
+    return 0
+  fi
+  local output status=0
+  output="$(cd "${PROJECT_ROOT}" && NODE_ENV=production npx --no-install tsx scripts/check-audit-log-sql.ts 2>&1)" || status=$?
+  if [[ "$status" -eq 0 ]]; then
+    echo "  OK: audit_log is append-only."
+    return 0
+  fi
+  if [[ "$status" -eq 3 ]]; then
+    _AUDIT_LOG_WARNING="WARNING: audit_log is NOT append-only in this database:"
+  else
+    _AUDIT_LOG_WARNING="WARNING: could not check whether audit_log is append-only:"
+  fi
+  _AUDIT_LOG_WARNING+=$'\n'"$(sed 's/^/  /' <<<"$output")"
+  _AUDIT_LOG_WARNING+=$'\n'"  See docs/knowledge/gcp-automation-design.md, \"Make audit_log append-only\"."
+  echo "$_AUDIT_LOG_WARNING" >&2
+}
+echo ""
+echo "[Step 3.5] Checking that audit_log is append-only..."
+check_audit_log
+
 # ─── Step 4: Deploy Cloud Run service (Neon) ──────────────────────────────────
 echo ""
 echo "[Step 4] Deploying Cloud Run service (Neon)..."
@@ -228,3 +259,7 @@ run gcloud run services update "${SERVICE_NAME}" \
   --update-env-vars=AUTH_URL="${SERVICE_URL}"
 echo "  OK: AUTH_URL set."
 echo ""
+
+if [[ -n "$_AUDIT_LOG_WARNING" ]]; then
+  echo "$_AUDIT_LOG_WARNING" >&2
+fi

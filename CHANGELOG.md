@@ -5,6 +5,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **`gcp-deploy.sh` warns when `audit_log` is not append-only** (Issue #1539), and the GCP runbook has the steps that make it so,
+  in order. See `docs/knowledge/gcp-automation-design.md` ("Make `audit_log` append-only").
 - **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
   seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
