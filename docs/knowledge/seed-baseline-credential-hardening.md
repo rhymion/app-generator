@@ -88,8 +88,8 @@ cost factor), so identical passwords still produce different hash strings.
   generated secret). `gcp-setup.sh` Step 5 registers them as the
   `app-seed-admin-email`/`app-seed-admin-password` Secret Manager secrets;
   `gcp-deploy.sh`'s `app-migrate` Job (Step 2) attaches both alongside
-  `DATABASE_URL` so they're present in the container `scripts/gcp-seed.sh`
-  later repoints at `npm run db:seed-baseline`. `NODE_ENV=production` is
+  `DATABASE_URL` so they're present in the execution in which
+  `scripts/gcp-seed.sh` later runs `npm run db:seed-baseline`. `NODE_ENV=production` is
   already baked into that image via `ENV NODE_ENV=production` in the
   Dockerfile (both `builder` and `runner` stages), so no separate env-var
   wiring was needed for the `NODE_ENV` gate itself — only for the two new

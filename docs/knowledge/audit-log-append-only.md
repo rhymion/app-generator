@@ -25,12 +25,20 @@ digest chain makes a privileged change visible.
 
 - **Partitioning.** `audit_log` is range-partitioned on `created_at` (monthly). A partitioned table's primary key must include the
   partition key, so the Prisma model has `@@id([id, created_at])`. Prisma cannot declare partitioning; the SQL template converts
-  the table (idempotent) and adds a default partition. `prisma db push` and `prisma migrate dev` leave a partitioned parent
+  the table (idempotent) and adds a default partition. A table that already has rows keeps all of them: the template creates
+  a partition for every month present before it copies the rows back, so none ends up in the default partition
+  (Issue #1538; tested by `cypress/e2e/api/audit_log_conversion.cy.ts`). `prisma db push` and `prisma migrate dev` leave a partitioned parent
   table alone (checked: no drift reported, nothing recreated). `audit_log_create_month_partition(timestamptz)` creates a
   monthly partition (`SECURITY DEFINER` with a pinned `search_path`, `EXECUTE` revoked from `PUBLIC` and granted to the application
   role by `audit_log_app_role.sql`, so the restricted role can create next month's partition without owning the table); create next month's ahead of time (`npm run audit-log:digest -- ensure-partitions`, run as the owner),
   because it cannot be created once the default partition holds rows for that month (recovery: "Recovering when the
   default partition already holds a month's rows" below).
+- **Grants on partitions.** `ALTER DEFAULT PRIVILEGES` for the application role also applies to every new partition, so the
+  role would hold `UPDATE` and `DELETE` on each one directly. `audit_log_revoke_partition_writes()` revokes everything but
+  `SELECT` and `INSERT` on every partition from every role other than the owner. Both SQL files call it, and so does
+  `audit_log_create_month_partition()` for a partition it creates.
+- **Deploy check.** `scripts/check-audit-log-sql.ts` reports, read-only, whether `audit_log` is partitioned and has the trigger.
+  `scripts/gcp-deploy.sh` runs it after the migration and prints a warning when it is not.
 - **Test databases.** `prisma db push` does not run SQL, so `npm run db:apply-audit-log-sql` runs after it (in `setup` and every
   `test:e2e*` script). `resetTestDatabase()` empties `audit_log` and `audit_log_digest` with `TRUNCATE` as the owner, because the
   trigger rejects `DELETE` (`TRUNCATE` is not seen by row triggers).
@@ -185,20 +193,52 @@ id without a foreign key, so the row keeps it after the key is revoked. `GET /ap
    reaches every partition; it needs no `UPDATE`, so the append-only trigger does not object. Run it as the owner.
 
 1. Add `prisma/sql/audit_log_append_only.sql` to one of your own Prisma migrations (a hand-edited `migration.sql`; the
-   generator ships no migrations). Clean up any existing `audit_log.metadata` that holds personal data first.
+   generator ships no migrations). Clean up any existing `audit_log.metadata` that holds personal data first: afterwards no
+   row can be changed. See "Putting the SQL into a migration" below.
 2. Create the application role with SQL `CREATE ROLE` (roles made in the Neon console or API are `neon_superuser` members),
    apply `audit_log_app_role.sql` for it, and switch the application's connection string to it. Migrations and the retention
    procedure keep using the owner role. The role-and-connection steps (password, connection strings, per-branch roles,
    verification) are listed under "Switching the application to the restricted role" below.
-   That template covers `audit_log` and `audit_log_digest` only. Give the role its rights on every other table yourself
+   That template covers `audit_log`, its partitions and `audit_log_digest` only. Give the role its rights on every other table yourself
    (for example `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`, plus `USAGE` on sequences) and set
-   `ALTER DEFAULT PRIVILEGES` as the owner so tables created by later migrations are covered too.
-   Re-run `audit_log_append_only.sql` on an existing database to pick up the `SECURITY DEFINER` function.
+   `ALTER DEFAULT PRIVILEGES` as the owner so tables created by later migrations are covered too. Make these grants
+   **before** you apply `audit_log_append_only.sql` and `audit_log_app_role.sql`: a broad grant made later gives `UPDATE` and
+   `DELETE` on `audit_log` back. After any later `GRANT ... ON ALL TABLES`, apply both files again.
+   Re-run `audit_log_append_only.sql` on an existing database to pick up a newer version of its functions.
 3. Provide write-once storage (see "Write-once storage adapters" below) and schedule the digest job against it.
 4. Define the retention procedure: when a partition passes the online retention period, export it, copy the file to the write-once
    bucket, then as the owner `ALTER TABLE audit_log DETACH PARTITION audit_log_YYYY_MM; DROP TABLE audit_log_YYYY_MM;` and log the
    run. No row-level `DELETE` is involved.
 5. Limit who holds owner-role and database console access and keep a record of its use.
+
+### Which SQL file does what
+
+Both are needed. `npm run db:apply-audit-log-sql` applies the first one, and also the second one when `AUDIT_LOG_APP_ROLE`
+names the application role. It connects with `DIRECT_URL` (or `DATABASE_URL`), which must be the owner, and is safe to repeat.
+
+| File | Protects against | Without it |
+|---|---|---|
+| `audit_log_append_only.sql` | `UPDATE` and `DELETE` by any role, the owner included (row trigger) | `audit_log` is an ordinary table |
+| `audit_log_app_role.sql` | `TRUNCATE`, `DROP` and disabling the trigger by the application (it has only `SELECT` and `INSERT`, and is not the owner) | The trigger does not stop a `TRUNCATE` |
+
+### Putting the SQL into a migration
+
+With the SQL in a migration, a new database is protected from its first deploy.
+
+1. `npx prisma migrate dev --create-only --name audit_log_append_only`, then replace the content of the new `migration.sql` with
+   the content of `prisma/sql/audit_log_append_only.sql`. It must come after the migration that creates `audit_log`,
+   `audit_log_digest` and `user`.
+2. Leave `audit_log_app_role.sql` out: it names a role that does not exist in a new database. Apply it once per database, after
+   the role exists.
+
+An existing database, with rows or without, is converted by the same migration. `audit_log` is locked while its rows are
+copied, so deploy it in a quiet period when the table is large. Run on an already converted database, it changes nothing.
+
+**A copy of the SQL from before Issue #1538 was fixed** fails on a table that holds a row of the current month:
+`prisma migrate deploy` reports `P3018` (database error `23514`) and every later deploy stops with `P3009`. Nothing was
+changed: the script runs as one transaction. To recover, replace the content of that `migration.sql` with the current file, mark
+the failed run with `npx prisma migrate resolve --rolled-back <migration name>` (as the owner), and deploy again. Where the old
+copy was already applied successfully, leave that migration alone and add a new one with the current file instead.
 
 ## Switching the application to the restricted role
 
@@ -286,7 +326,8 @@ access to it performs them (see "Switching the application to the restricted rol
    A partition created with `PARTITION OF` gets the parent's indexes and the append-only row trigger automatically.
    `audit_log_app_role.sql` grants the application role on the parent only, which is where the application reads and
    writes, so the new tables need no grant of their own; if your own runbook granted anything on `audit_log_default`,
-   repeat it for the new one. `INSERT ... SELECT *` works because the old default has the parent's column order.
+   repeat it for the new one. When default privileges are set for the application role, the new default partition gets its
+   write grants too: run `SELECT audit_log_revoke_partition_writes();` before the `COMMIT`. `INSERT ... SELECT *` works because the old default has the parent's column order.
 2. Run `audit_log_ensure_partitions` (or `npm run audit-log:digest -- ensure-partitions`) and `verify`
    (`audit_log_digest_verify`). Both must pass.
 3. `DROP TABLE audit_log_default_old;` Do not leave it lying around: **a detached partition loses the cloned
