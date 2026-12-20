@@ -138,7 +138,6 @@ Operations performed (default = Neon pooled/direct connection):
 - Migration Job: `prisma migrate deploy` via Neon `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
-- Run seed
 - Cloud Run Service deploy:
   - `--set-secrets`: DATABASE_URL / AUTH_SECRET / GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
@@ -174,6 +173,29 @@ deleted. To revive it: uncomment those three blocks, complete the Accelerate
 revival procedure in `docs/knowledge/manual-ops.md §1`, and set
 `PRISMA_DATABASE_URL` in `.env.production.local` — no other code changes
 needed (`lib/prisma.ts` already branches on that variable).
+
+### Step 4: Run gcp-seed.sh (first deploy only)
+
+```bash
+bash scripts/gcp-seed.sh
+```
+
+Runs `db:seed-baseline` in one execution of the `app-migrate` Job (`gcloud run jobs execute --args`); the Job itself keeps its
+`prisma migrate deploy` command. The admin's login is `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+
+The same script runs any other npm script in the deployed image:
+
+| Variable | Meaning |
+|---|---|
+| `SEED_COMMAND` | The npm script (default `db:seed-baseline`), as in `vercel-seed.sh`. Its arguments follow `--`; the value is split at spaces and quotes are not interpreted. |
+| `SEED_ENV` | Variables for that script, `KEY=VALUE[,KEY=VALUE...]`, for this execution only. Not for secrets: they are printed and stored in the execution. |
+| `DRY_RUN` | `true` prints the gcloud command and runs nothing. It is not passed on: use `SEED_ENV=DRY_RUN=true` for a script that has its own `DRY_RUN`. |
+
+```bash
+SEED_COMMAND=db:seed-demo SEED_ENV=SEED_DEMO_DATA=true bash scripts/gcp-seed.sh
+# the image sets NODE_ENV=production, where this script needs --force
+SEED_COMMAND="db:grant-all-permissions -- --force" bash scripts/gcp-seed.sh
+```
 
 ### On Redeploy (no infrastructure changes)
 

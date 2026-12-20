@@ -4,6 +4,11 @@ The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
+  seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
+  `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
+
 ### Fixed
 - **`audit_log_append_only.sql` converts a table that already has rows of the current month** (Issue #1538) instead of failing
   with `updated partition constraint for default partition ...`. It and `audit_log_app_role.sql` also revoke direct write grants

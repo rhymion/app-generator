@@ -112,8 +112,8 @@ _MIGRATE_JOB_FLAGS=(
   --image="${MIGRATE_IMAGE_TAG}"
   --region="${REGION}"
   --service-account="${SA_EMAIL}"
-  # SEED_ADMIN_EMAIL/PASSWORD are only read when this Job is temporarily
-  # repointed at `npm run db:seed-baseline` by scripts/gcp-seed.sh — harmless
+  # SEED_ADMIN_EMAIL/PASSWORD are only read when scripts/gcp-seed.sh runs
+  # `npm run db:seed-baseline` in one execution of this Job — harmless
   # while the Job runs its normal `prisma migrate deploy` command. Attached
   # here (not in gcp-seed.sh) so the Job's env/secrets stay fully declared
   # by this one deploy step. See docs/knowledge/seed-baseline-credential-hardening.md.
