@@ -7,7 +7,7 @@
 # version CI uses; see docs/knowledge/dependency-and-resource-controls.md
 # ("Python lock file").
 jinja2>=3.1.6
-pyyaml>=6.0.3
+pyyaml>=6.0.5
 # Round-trip YAML load/dump (preserves comments, quoting, blank lines) used
 # by code_generator/build_user_schema.py -- plain pyyaml dump does not
 # preserve formatting well enough for the cmd_395 Stage 1 byte-for-byte
