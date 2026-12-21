@@ -72,6 +72,14 @@ export default defineConfig({
           const { runAuditLogGrantCarryOver } = require('./cypress/support/audit-log-conversion');
           return await runAuditLogGrantCarryOver(params);
         },
+        async 'db:runDbCreateOnEmptyDatabase'() {
+          const { runDbCreateOnEmptyDatabase } = require('./cypress/support/db-post-migrate');
+          return await runDbCreateOnEmptyDatabase();
+        },
+        async 'db:runDbPostMigrateFailures'() {
+          const { runDbPostMigrateFailures } = require('./cypress/support/db-post-migrate');
+          return await runDbPostMigrateFailures();
+        },
         async 'db:grantAllPermissions'() {
           const { grantAllEntityPermissions } = require('./cypress/support/db-helpers');
           await grantAllEntityPermissions();

@@ -1,13 +1,19 @@
+-- audit_log_append_only.sql version: 2
+--
 -- audit_log append-only template (idempotent; safe to run repeatedly).
 --
--- Applied automatically after `prisma db push` for test databases
--- (npm run db:apply-audit-log-sql). A consumer adds the same statements to
--- one of its own Prisma migrations (a hand-edited migration.sql) at
--- deployment time; the generator ships no migrations.
+-- Raise the version above whenever a statement below changes: it is how
+-- `npm run db:add-audit-log-migration` tells an outdated copy in a consumer's
+-- migrations from the current file. (Copies without the line are version 1.)
+--
+-- Applied by every deploy that finds something missing (npm run
+-- db:post-migrate), and after `prisma db push` for test databases (npm run
+-- db:apply-audit-log-sql). `npm run db:add-audit-log-migration` adds this file
+-- to a consumer's own Prisma migrations; the generator ships no migrations.
 -- See docs/knowledge/audit-log-append-only.md.
 --
 -- Run it as the table owner, in one transaction (a migration and
--- db:apply-audit-log-sql both do). It does three things:
+-- the npm scripts all do). It does three things:
 --   1. Defines audit_log_create_month_partition(), the maintenance function
 --      the retention procedure and the digest job use to add monthly
 --      partitions, and audit_log_revoke_partition_writes(), which it calls.

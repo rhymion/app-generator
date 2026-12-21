@@ -366,6 +366,8 @@ vercel_env_inject() {
     echo "WARNING: ${app_url_name} is not set, so DATABASE_URL (${target}) is set to the OWNER's pooled URL. If this app runs as the restricted audit_log role, this overwrites it. Record the role's connection string as ${app_url_name} in .env.production.local and re-run (docs/knowledge/audit-log-append-only.md)." >&2
   fi
   inject_var DATABASE_URL "$db_url" "$target"
+  # Setting of the step after the migrations.
+  inject_var AUDIT_LOG_AUTO_APPLY "${AUDIT_LOG_AUTO_APPLY:-true}" "$target"
   # DIRECT_URL: the unpooled Neon endpoint, consumed by prisma.config.ts for
   # `migrate:deploy` (both the one-time run in vercel-setup.sh Steps 3/5 and
   # the migrate:deploy embedded in `vercel-build`, which runs on every Vercel

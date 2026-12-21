@@ -135,11 +135,10 @@ push/`gcloud` mutation, if the file is missing.
 
 Operations performed (default = Neon pooled/direct connection):
 - Docker image build + push to Artifact Registry (service + migrate images)
-- Migration Job: `prisma migrate deploy` via Neon `DIRECT_URL` (unpooled) —
+- Migration Job: `npm run db:deploy` (`prisma migrate deploy`, then `db:post-migrate`) via Neon `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
-- Check that `audit_log` is append-only (a warning, printed again at the end; the deploy goes on). It runs from this
-  machine over `DIRECT_URL` and says so when it cannot connect. See "Make `audit_log` append-only" below.
+- `db:post-migrate` makes `audit_log` append-only. If it fails, the script stops and nothing is rolled out.
 - Cloud Run Service deploy:
   - `--set-secrets`: DATABASE_URL / AUTH_SECRET / GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
@@ -183,7 +182,7 @@ bash scripts/gcp-seed.sh
 ```
 
 Runs `db:seed-baseline` in one execution of the `app-migrate` Job (`gcloud run jobs execute --args`); the Job itself keeps its
-`prisma migrate deploy` command. The admin's login is `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+`npm run db:deploy` command. The admin's login is `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 
 The same script runs any other npm script in the deployed image:
 
@@ -201,8 +200,8 @@ SEED_COMMAND="db:grant-all-permissions -- --force" bash scripts/gcp-seed.sh
 
 ### Step 5: Make `audit_log` append-only
 
-After Steps 1 to 4, `audit_log` accepts UPDATE and DELETE unless one of your migrations contains
-`prisma/sql/audit_log_append_only.sql`, and the application connects as the table owner. The steps below close both. **The order
+Every deploy partitions `audit_log` and rejects UPDATE and DELETE (`db:post-migrate`). The application still connects as the table
+owner; the steps below change that. **The order
 matters.** `docs/knowledge/audit-log-append-only.md` has the detail: what each SQL file protects ("Which SQL file does what"), how
 to protect a new database from its first deploy ("Putting the SQL into a migration"), and the password and
 connection-string rules ("Switching the application to the restricted role"). These steps change a deployed database; a
@@ -243,7 +242,7 @@ person with access to it performs them.
 5. **Switch the application.** In `.env.production.local` set `DATABASE_URL` to `app_runtime` with the pooled host and keep
    `DIRECT_URL` as the owner with the unpooled host. Set `DATABASE_URL` explicitly: left blank, `gcp-env.sh` falls back to
    `DATABASE_URL_PROD`, the owner. Then run `bash scripts/gcp-setup.sh` (registers the secret) and
-   `bash scripts/gcp-deploy.sh` (its audit_log check must print `OK`).
+   `bash scripts/gcp-deploy.sh`.
 6. **Make sure something runs `audit_log_ensure_partitions`.** 4 creates the partitions of the current and next month only, and
    `gcp-deploy.sh` schedules nothing. Use the nightly Job below or another caller (`scheduled-task-operations.md`). Without one,
    rows pile up in the default partition ("Recovering when the default partition already holds a month's rows" in

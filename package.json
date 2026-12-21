@@ -28,6 +28,9 @@
     "db:push": "prisma db push",
     "db:create": "bash scripts/db-create.sh",
     "db:apply-audit-log-sql": "tsx scripts/apply-audit-log-sql.ts",
+    "db:add-audit-log-migration": "python3 scripts/add_audit_log_migration.py",
+    "db:post-migrate": "tsx scripts/db-post-migrate.ts",
+    "db:deploy": "run-s migrate:deploy db:post-migrate",
     "audit-log:digest": "tsx scripts/audit-log-digest.ts",
     "secrets:reencrypt": "tsx scripts/reencrypt-secrets.ts",
     "db:purge-expired": "tsx scripts/purge-expired.ts",
@@ -97,7 +100,7 @@
     "test:vitest": "vitest run --exclude 'test/flows/**'",
     "setup": "run-s generate-code db:push db:apply-audit-log-sql db:generate db:seed-baseline",
     "dev:full": "run-s docker:up:dev generate-code migrate:dev db:generate db:seed-baseline dev",
-    "build:full": "cross-env NODE_ENV=production run-s docker:up:prod generate-code migrate:deploy db:generate db:seed-baseline build",
+    "build:full": "cross-env NODE_ENV=production run-s docker:up:prod generate-code db:deploy db:generate db:seed-baseline build",
     "python-generate": "uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install -r requirements.txt && npm run generate-code",
     "vercel-build": "run-s prj:sync python-generate db:create db:generate build",
     "prj:sync": "python3 scripts/prj_sync.py"

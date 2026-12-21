@@ -8,6 +8,10 @@
 | at least one `prisma/migrations/*/migration.sql`     | `migrate:deploy` |
 | missing, empty, or only `migration_lock.toml`        | `db:push`        |
 
+Then, in both cases, `db:post-migrate`: it checks the real database, makes `audit_log` append-only
+([audit-log-append-only.md](audit-log-append-only.md), "What every deploy does"). A
+failure of either command fails the build, so the new version does not go live.
+
 ## Why
 
 `prisma/migrations/` is gitignored in app-generator (migrations are build
@@ -25,5 +29,5 @@ ship migrations keep the `migrate:deploy` path unchanged.
 - Do not mix the two on one database: a DB created by `db:push` has no
   `_prisma_migrations` history, so adding migrations later requires baselining
   (`prisma migrate resolve --applied <name>`) before `migrate:deploy` works.
-- `build:full` (local production build) still calls `migrate:deploy` directly;
+- `build:full` (local production build) calls `db:deploy` (`migrate:deploy`, then `db:post-migrate`);
   it expects `dev:full` to have created migrations first (see README).

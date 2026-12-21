@@ -258,9 +258,9 @@ For a production build:
 npm run build:full
 ```
 
-`build:full` runs: `docker:up:prod` → `generate-code` → `migrate:deploy` → `db:generate` → `db:seed-baseline` → `build`
+`build:full` runs: `docker:up:prod` → `generate-code` → `db:deploy` → `db:generate` → `db:seed-baseline` → `build`
 
-> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `migrate:deploy` which only applies existing ones.
+> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `db:deploy`, which applies only existing ones (`migrate:deploy`) and then runs `db:post-migrate`, which makes `audit_log` append-only.
 
 Or follow the step-by-step instructions below.
 

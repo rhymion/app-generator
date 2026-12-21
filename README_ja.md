@@ -235,9 +235,9 @@ npm run dev:full
 npm run build:full
 ```
 
-`build:full` の実行順序: `docker:up:prod` → `generate-code` → `migrate:deploy` → `db:generate` → `db:seed-baseline` → `build`
+`build:full` の実行順序: `docker:up:prod` → `generate-code` → `db:deploy` → `db:generate` → `db:seed-baseline` → `build`
 
-> **重要**: `build:full` を初めて実行する前に、`dev:full` を少なくとも一度実行してください。`dev:full` は `migrate:dev` を使用して Prisma マイグレーションファイルを作成します。`build:full` が使用する `migrate:deploy` は既存のマイグレーションファイルを適用するだけです。
+> **重要**: `build:full` を初めて実行する前に、`dev:full` を少なくとも一度実行してください。`dev:full` は `migrate:dev` を使用して Prisma マイグレーションファイルを作成します。`build:full` が使用する `db:deploy` は、既存のマイグレーションファイルだけを適用し（`migrate:deploy`）、続けて `db:post-migrate` を実行します。後者は `audit_log` を追記専用にします。
 
 または、以下の手順に従って段階的に実行することもできます。
 

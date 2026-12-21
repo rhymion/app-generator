@@ -53,6 +53,8 @@ migrate-deploy path as forward-only and explicitly contrast it with `db push
 
 - The generator does not emit prisma/migrations/ (SoT is json_schema.yaml + prisma/schema.prisma only)
 - `prisma migrate dev` must be run manually for every schema change
+- The same Job then runs `npm run db:post-migrate`, which protects `audit_log`
+  ([audit-log-append-only.md](audit-log-append-only.md), "What every deploy does").
 - `prisma migrate deploy` (run by `scripts/gcp-deploy.sh`'s migrate Job) is the only
   production path; a plain `prisma db push --accept-data-loss` is not part of the
   GCP deploy flow at all — it remains available as a raw Prisma CLI command

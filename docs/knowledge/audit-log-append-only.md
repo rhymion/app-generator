@@ -39,8 +39,8 @@ digest chain makes a privileged change visible.
   role would hold `UPDATE` and `DELETE` on each one directly. `audit_log_revoke_partition_writes()` revokes everything but
   `SELECT` and `INSERT` on `audit_log`, its partitions and `audit_log_digest` from every role other than the owner. Both SQL
   files call it, and so does `audit_log_create_month_partition()` for a partition it creates.
-- **Deploy check.** `scripts/check-audit-log-sql.ts` reports, read-only, whether `audit_log` is partitioned and has the trigger.
-  `scripts/gcp-deploy.sh` runs it after the migration and prints a warning when it is not.
+- **Deploy step.** Every deploy checks the database and applies what is missing: see "What every deploy does" below.
+  `npx tsx scripts/check-audit-log-sql.ts` reports the state read-only (exit 0 protected, 3 not protected).
 - **Test databases.** `prisma db push` does not run SQL, so `npm run db:apply-audit-log-sql` runs after it (in `setup` and every
   `test:e2e*` script). `resetTestDatabase()` empties `audit_log` and `audit_log_digest` with `TRUNCATE` as the owner, because the
   trigger rejects `DELETE` (`TRUNCATE` is not seen by row triggers).
@@ -194,9 +194,9 @@ id without a foreign key, so the row keeps it after the key is revoked. `GET /ap
    `ALTER TABLE audit_log ADD COLUMN request_id TEXT;`. On a partitioned `audit_log` the statement runs on the parent and
    reaches every partition; it needs no `UPDATE`, so the append-only trigger does not object. Run it as the owner.
 
-1. Add `prisma/sql/audit_log_append_only.sql` to one of your own Prisma migrations (a hand-edited `migration.sql`; the
-   generator ships no migrations). Clean up any existing `audit_log.metadata` that holds personal data first: afterwards no
-   row can be changed. See "Putting the SQL into a migration" below.
+1. Nothing for the partitions and the triggers: each deploy sets them up ("What every deploy does" below). Clean up any existing
+   `audit_log.metadata` that holds personal data **before** the first deploy with this version: afterwards no row can be changed.
+   Add the SQL to your own migrations as well ("Putting the SQL into a migration" below).
 2. Create the application role with SQL `CREATE ROLE` (roles made in the Neon console or API are `neon_superuser` members),
    apply `audit_log_app_role.sql` for it, and switch the application's connection string to it. Migrations and the retention
    procedure keep using the owner role. The role-and-connection steps (password, connection strings, per-branch roles,
@@ -207,15 +207,34 @@ id without a foreign key, so the row keeps it after the key is revoked. `GET /ap
    **before** you apply `audit_log_append_only.sql` and `audit_log_app_role.sql`: a broad grant made later gives `UPDATE` and
    `DELETE` on `audit_log` back. After any later `GRANT ... ON ALL TABLES`, apply both files again.
    Re-run `audit_log_append_only.sql` on an existing database to pick up a newer version of its functions.
-3. Provide write-once storage (see "Write-once storage adapters" below) and schedule the digest job against it.
+3. Provide write-once storage (see "Write-once storage adapters" above) and schedule the digest job against it.
 4. Define the retention procedure: when a partition passes the online retention period, export it, copy the file to the write-once
    bucket, then as the owner `ALTER TABLE audit_log DETACH PARTITION audit_log_YYYY_MM; DROP TABLE audit_log_YYYY_MM;` and log the
    run. No row-level `DELETE` is involved.
 5. Limit who holds owner-role and database console access and keep a record of its use.
 
+### What every deploy does
+
+`npm run db:post-migrate` (`scripts/db-post-migrate.ts`) runs after the migrations, as the owner (`DIRECT_URL`, else
+`DATABASE_URL`), and before the new version goes live: in `scripts/db-create.sh` on Vercel, and in the `app-migrate` Job on GCP
+(`npm run db:deploy` = `migrate:deploy` + `db:post-migrate`). It looks at the real database, not at files, so it also covers a
+missed migration and a database built by `db push`. **Any failure stops the deploy**, and the old version keeps running.
+
+| Step | Checks | Sets when missing |
+|---|---|---|
+| 1. `audit_log` | partitioned; both triggers enabled; the function bodies equal the SQL file; partitions of this and next month; default partition empty; no role but the owner has more than `SELECT` and `INSERT` | applies `audit_log_append_only.sql`, in one transaction, and checks again |
+
+- When nothing is missing, nothing is written and `audit_log` is not locked.
+- **Large tables.** Step 1 locks `audit_log` while it copies the rows, and requests that write to it wait. To choose the time
+  yourself, set `AUDIT_LOG_AUTO_APPLY=false` in `.env.production.local` (GCP: read by `gcp-deploy.sh`; Vercel: injected by
+  `vercel-setup.sh`). The deploy then prints what is missing and goes on. Run
+  `npm run db:apply-audit-log-sql` as the owner in a quiet period, then remove the setting. A Cloud Run Job stops after 10
+  minutes by default (`gcloud run jobs update app-migrate --task-timeout=...`); a stopped conversion changes nothing.
+- The step gives up after waiting 60 seconds for a lock that another transaction holds, and waits up to 10 minutes for another deploy.
+
 ### Which SQL file does what
 
-Both are needed. `npm run db:apply-audit-log-sql` applies the first one, and also the second one when `AUDIT_LOG_APP_ROLE`
+`npm run db:apply-audit-log-sql` applies the first one unconditionally, and also the second one when `AUDIT_LOG_APP_ROLE`
 names the application role. It connects with `DIRECT_URL` (or `DATABASE_URL`), which must be the owner, and is safe to repeat.
 
 | File | Protects against | Without it |
@@ -225,13 +244,20 @@ names the application role. It connects with `DIRECT_URL` (or `DATABASE_URL`), w
 
 ### Putting the SQL into a migration
 
-With the SQL in a migration, a new database is protected from its first deploy.
+The deploy protects the database either way; a migration keeps the change visible and reviewable in your repository.
 
-1. `npx prisma migrate dev --create-only --name audit_log_append_only`, then replace the content of the new `migration.sql` with
-   the content of `prisma/sql/audit_log_append_only.sql`. It must come after the migration that creates `audit_log`,
-   `audit_log_digest` and `user`.
-2. Leave `audit_log_app_role.sql` out: it names a role that does not exist in a new database. Apply it once per database, after
-   the role exists.
+```bash
+npm run db:add-audit-log-migration   # then review, commit, and npm run prj:sync
+```
+
+- It writes one new migration with the current file into `../prj/prisma/migrations` (or `prisma/migrations` when there is no
+  `prj/`), dated after the latest one. It does nothing when a migration already holds the current version, or while no migration
+  creates `audit_log`, `audit_log_digest` and `user`. It never edits an existing migration.
+- The version is the first line of the SQL file. A copy without that line is older, and gets a new migration. When you change
+  a statement in the file, raise the version (`code_generator/tests/test_add_audit_log_migration.py` fails otherwise).
+- It is not part of `generate-code`, which also runs in Docker and Vercel builds, where a migration that is not in the repository
+  would be wrong.
+- Leave `audit_log_app_role.sql` out of migrations: it names a role that does not exist in a new database.
 
 An existing database, with rows or without, is converted by the same migration. `audit_log` is locked while its rows are
 copied, so deploy it in a quiet period when the table is large. Run on an already converted database, it changes nothing.
@@ -295,7 +321,8 @@ called the scheduled tasks, that month's rows land in `audit_log_default`, and c
 updated partition constraint for default partition "audit_log_default" would be violated by some row
 ```
 
-(Prisma reports it as `Raw query failed. Code: 23514`.) No row is lost. To repair it, run `npm run db:apply-audit-log-sql` as the owner in a quiet period.
+(Prisma reports it as `Raw query failed. Code: 23514`.) No row is lost. **The next deploy repairs it**; to repair it without a
+deploy, run `npm run db:apply-audit-log-sql` as the owner in a quiet period.
 
 The SQL file does this for every month found there, in one transaction: it detaches the default partition, creates a new one and
 the monthly partitions, inserts the rows through `audit_log`, and drops the detached table. The rows cannot be moved with `DELETE`,

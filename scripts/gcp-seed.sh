@@ -5,7 +5,7 @@
 # The Job is reused because its builder-stage image already carries tsx, the
 # scripts and the DATABASE_URL / DIRECT_URL wiring. The command is overridden
 # for this single execution (`gcloud run jobs execute --args`); the Job itself
-# keeps its normal command, `npx prisma migrate deploy`.
+# keeps its normal command, `npm run db:deploy`.
 #
 # Prerequisite: gcp-deploy.sh has run at least once (it creates the app-migrate
 # Job with its database and SEED_ADMIN_* secrets attached). The Job runs the

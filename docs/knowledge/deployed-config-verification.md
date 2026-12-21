@@ -32,7 +32,7 @@ of sharing. Two entries that happen to hold the same value are not detected; `ve
 
 Not checked, and left to the platform or a manual look: Vercel Blob store access (the store's private/public setting
 is not exposed by `vercel env ls`), whether `audit_log` is append-only (`gcp-deploy.sh` warns about that, see
-`gcp-automation-design.md` "Make `audit_log` append-only"), request smuggling and other edge behaviour (V4.2.1), Cloud Run settings.
+`audit-log-append-only.md` "What every deploy does"), request smuggling and other edge behaviour (V4.2.1), Cloud Run settings.
 
 ## Guarantees
 

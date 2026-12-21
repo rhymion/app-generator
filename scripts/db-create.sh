@@ -9,6 +9,10 @@
 #     gitignored here, so a deploy of app-generator itself has no migrations
 #     and `migrate:deploy` would apply nothing, leaving the DB without tables.
 #
+# Either way, `db:post-migrate` then checks the real database: it makes audit_log
+# append-only (docs/knowledge/audit-log-append-only.md). A failure in any
+# step fails the build, so the new version never goes live.
+#
 # A bare migration_lock.toml does not count as a migration.
 # `db:push` runs without --accept-data-loss, so a destructive schema change
 # fails the build instead of silently dropping data.
@@ -22,8 +26,11 @@ cd "$PROJ_ROOT"
 
 if compgen -G "$MIGRATIONS_DIR/*/migration.sql" > /dev/null; then
   echo "[db:create] migration files found in prisma/migrations -> migrate:deploy"
-  exec npm run --silent migrate:deploy
+  npm run --silent migrate:deploy
 else
   echo "[db:create] no migration files in prisma/migrations -> db:push"
-  exec npm run --silent db:push
+  npm run --silent db:push
 fi
+
+echo "[db:create] db:post-migrate"
+exec npm run --silent db:post-migrate

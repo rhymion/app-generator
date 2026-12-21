@@ -551,7 +551,7 @@ Check after any change of deploy path: Vercel dashboard → project → Cron
 Jobs (or Schedules) must list one entry per task. An empty list means
 nothing runs the tasks — and on an app with `audit_log`, that
 `audit_log_ensure_partitions` never runs, so next month's rows pile up in the
-default partition (see "When the default partition holds
+default partition until the next deploy moves them (see "When the default partition holds
 a month's rows" in `audit-log-append-only.md`).
 
 Vercel now also offers **Schedules**, which replace Cron Jobs for new
