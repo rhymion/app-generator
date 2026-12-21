@@ -12,6 +12,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Fixed
+- **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants
+  of other roles** (Issue #1550). It used to fail with `updated partition constraint for default partition ...` when the current
+  month had no partition, and to leave the application role without access. See `docs/knowledge/audit-log-append-only.md`
+  ("When the default partition holds a month's rows").
 - **`audit_log_append_only.sql` converts a table that already has rows of the current month** (Issue #1538) instead of failing
   with `updated partition constraint for default partition ...`. It and `audit_log_app_role.sql` also revoke direct write grants
   on the partitions, which default privileges add. **Action:** replace the copy in a migration that has not been applied yet;

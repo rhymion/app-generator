@@ -27,16 +27,18 @@ digest chain makes a privileged change visible.
   partition key, so the Prisma model has `@@id([id, created_at])`. Prisma cannot declare partitioning; the SQL template converts
   the table (idempotent) and adds a default partition. A table that already has rows keeps all of them: the template creates
   a partition for every month present before it copies the rows back, so none ends up in the default partition
-  (Issue #1538; tested by `cypress/e2e/api/audit_log_conversion.cy.ts`). `prisma db push` and `prisma migrate dev` leave a partitioned parent
+  (Issue #1538; tested by `cypress/e2e/api/audit_log_conversion.cy.ts`). The conversion also gives every role other than the
+  owner the `SELECT` and `INSERT` it had on the old table, and nothing more. On a table that is partitioned already, the
+  template moves rows out of the default partition into monthly partitions (Issue #1550). `prisma db push` and `prisma migrate dev` leave a partitioned parent
   table alone (checked: no drift reported, nothing recreated). `audit_log_create_month_partition(timestamptz)` creates a
   monthly partition (`SECURITY DEFINER` with a pinned `search_path`, `EXECUTE` revoked from `PUBLIC` and granted to the application
   role by `audit_log_app_role.sql`, so the restricted role can create next month's partition without owning the table); create next month's ahead of time (`npm run audit-log:digest -- ensure-partitions`, run as the owner),
-  because it cannot be created once the default partition holds rows for that month (recovery: "Recovering when the
-  default partition already holds a month's rows" below).
-- **Grants on partitions.** `ALTER DEFAULT PRIVILEGES` for the application role also applies to every new partition, so the
+  because it cannot be created once the default partition holds rows for that month (see "When the default partition holds
+  a month's rows" below).
+- **Grants.** `ALTER DEFAULT PRIVILEGES` for the application role also applies to every new partition, so the
   role would hold `UPDATE` and `DELETE` on each one directly. `audit_log_revoke_partition_writes()` revokes everything but
-  `SELECT` and `INSERT` on every partition from every role other than the owner. Both SQL files call it, and so does
-  `audit_log_create_month_partition()` for a partition it creates.
+  `SELECT` and `INSERT` on `audit_log`, its partitions and `audit_log_digest` from every role other than the owner. Both SQL
+  files call it, and so does `audit_log_create_month_partition()` for a partition it creates.
 - **Deploy check.** `scripts/check-audit-log-sql.ts` reports, read-only, whether `audit_log` is partitioned and has the trigger.
   `scripts/gcp-deploy.sh` runs it after the migration and prints a warning when it is not.
 - **Test databases.** `prisma db push` does not run SQL, so `npm run db:apply-audit-log-sql` runs after it (in `setup` and every
@@ -284,55 +286,22 @@ The scheduled task `audit_log_ensure_partitions` writes a completion record to `
 missing from the database, the run fails with `The table public.scheduled_task_run does not exist in the current
 database`; see "Consumer migration" in `docs/knowledge/scheduled-task-operations.md`.
 
-## Recovering when the default partition already holds a month's rows
+## When the default partition holds a month's rows
 
-If `audit_log_ensure_partitions` (or `ensure-partitions`) did not run before a month began — for example because nothing
-called the scheduled tasks at all — that month's rows land in `audit_log_default`, and creating the month's partition then
-fails:
+If `audit_log_ensure_partitions` (or `ensure-partitions`) did not run before a month began, for example because nothing
+called the scheduled tasks, that month's rows land in `audit_log_default`, and creating the month's partition fails:
 
 ```
 updated partition constraint for default partition "audit_log_default" would be violated by some row
 ```
 
-(Prisma reports it as `Raw query failed. Code: 23514`.) The rows cannot be moved with `DELETE`: the append-only trigger
-rejects it for the owner too (`audit_log_default is append-only: DELETE is not allowed`). The procedure below moves them
-without changing any row. Checked on PostgreSQL 18 against a database set up with this repository's
-`audit_log_append_only.sql` and `audit_log_app_role.sql`: 900 rows of two months in the default partition, the partition
-creation failing as above, then the procedure; the rows afterwards were identical (same MD5 over every row in
-`created_at`, `id` order), so `verify` has nothing to report for them, and the restricted role could still `INSERT`
-and still could not `DELETE`. `verify` itself was not run in that check: run it before step 3.
+(Prisma reports it as `Raw query failed. Code: 23514`.) No row is lost. To repair it, run `npm run db:apply-audit-log-sql` as the owner in a quiet period.
 
-Run it as the owner, during a quiet period, after a backup. These steps change a deployed database; a person with
-access to it performs them (see "Switching the application to the restricted role" for the same rule).
-
-1. In one transaction, swap the default partition out and move its rows through the parent:
-
-   ```sql
-   BEGIN;
-   ALTER TABLE audit_log DETACH PARTITION audit_log_default;
-   ALTER TABLE audit_log_default RENAME TO audit_log_default_old;
-   CREATE TABLE audit_log_default PARTITION OF audit_log DEFAULT;
-   -- one monthly partition for every month that has rows in the old default
-   SELECT DISTINCT audit_log_create_month_partition(
-            date_trunc('month', created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-     FROM audit_log_default_old;
-   INSERT INTO audit_log SELECT * FROM audit_log_default_old;
-   -- expect equal counts, and 0 rows left in the new default
-   SELECT (SELECT count(*) FROM audit_log_default_old) AS moved_from,
-          (SELECT count(*) FROM audit_log_default)     AS in_new_default;
-   COMMIT;
-   ```
-
-   A partition created with `PARTITION OF` gets the parent's indexes and the append-only row trigger automatically.
-   `audit_log_app_role.sql` grants the application role on the parent only, which is where the application reads and
-   writes, so the new tables need no grant of their own; if your own runbook granted anything on `audit_log_default`,
-   repeat it for the new one. When default privileges are set for the application role, the new default partition gets its
-   write grants too: run `SELECT audit_log_revoke_partition_writes();` before the `COMMIT`. `INSERT ... SELECT *` works because the old default has the parent's column order.
-2. Run `audit_log_ensure_partitions` (or `npm run audit-log:digest -- ensure-partitions`) and `verify`
-   (`audit_log_digest_verify`). Both must pass.
-3. `DROP TABLE audit_log_default_old;` Do not leave it lying around: **a detached partition loses the cloned
-   append-only trigger** (checked on PostgreSQL 18), so until it is dropped its rows can be changed by the owner,
-   and nothing reads them any more. The application role has no grant on it.
+The SQL file does this for every month found there, in one transaction: it detaches the default partition, creates a new one and
+the monthly partitions, inserts the rows through `audit_log`, and drops the detached table. The rows cannot be moved with `DELETE`,
+because the trigger rejects it for the owner too. They stay identical, so existing digests still verify
+(`cypress/e2e/api/audit_log_conversion.cy.ts` compares an MD5 over every row). `audit_log_create_month_partition()` does not
+repair: the application role may call it, and moving rows is left to the owner.
 
 Prevent a repeat by making sure something calls the scheduled tasks (`scheduled-task-operations.md`, "Nothing calls this
 unless something outside the repo calls it").

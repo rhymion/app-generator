@@ -64,6 +64,14 @@ export default defineConfig({
           const { runAuditLogConversion } = require('./cypress/support/audit-log-conversion');
           return await runAuditLogConversion();
         },
+        async 'db:runAuditLogDefaultRepair'() {
+          const { runAuditLogDefaultRepair } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogDefaultRepair();
+        },
+        async 'db:runAuditLogGrantCarryOver'(params: { defaultPrivileges: boolean }) {
+          const { runAuditLogGrantCarryOver } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogGrantCarryOver(params);
+        },
         async 'db:grantAllPermissions'() {
           const { grantAllEntityPermissions } = require('./cypress/support/db-helpers');
           await grantAllEntityPermissions();
