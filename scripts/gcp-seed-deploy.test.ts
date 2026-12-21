@@ -191,6 +191,28 @@ describe('gcp-env.sh DATABASE_PROVIDER', () => {
     expect(r.stdout + r.stderr).not.toContain('hunter2');
   });
 
+  describe('Neon endpoint warnings', () => {
+    const NEON_POOLED = 'postgres://u:hunter2@ep-x-1-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require';
+    const NEON_DIRECT = 'postgres://u:hunter2@ep-x-1.ap-southeast-1.aws.neon.tech/db?sslmode=require';
+    const APP_WARNING = "WARNING: DATABASE_URL points at Neon's direct endpoint";
+    const MIGRATE_WARNING = "WARNING: DIRECT_URL points at Neon's pooled endpoint";
+
+    it.each([
+      ['correct endpoints', NEON_POOLED, NEON_DIRECT, []],
+      ['a direct DATABASE_URL', NEON_DIRECT, NEON_DIRECT, [APP_WARNING]],
+      ['a pooled DIRECT_URL', NEON_POOLED, NEON_POOLED, [MIGRATE_WARNING]],
+      ['swapped endpoints', NEON_DIRECT, NEON_POOLED, [APP_WARNING, MIGRATE_WARNING]],
+      ['hosts that are not Neon', 'postgres://u:hunter2@10.0.0.5/db', 'postgres://u:hunter2@10.0.0.5/db', []],
+    ])('%s: warns only where needed and still deploys', (_name, databaseUrl, directUrl, warnings) => {
+      const r = runWith([`DATABASE_URL=${databaseUrl}`, `DIRECT_URL=${directUrl}`]);
+      expect(r.status).toBe(0);
+      expect(deployed(r)).toBeDefined();
+      expect(r.stderr.split('\n').filter((l) => l.startsWith('WARNING:'))).toHaveLength(warnings.length);
+      for (const w of warnings) expect(r.stderr).toContain(w);
+      expect(r.stdout + r.stderr).not.toContain('hunter2');
+    });
+  });
+
   it('refuses an unknown provider', () => {
     const r = runWith([...NEON_FALLBACK, 'DATABASE_PROVIDER=mysql']);
     expect(r.status).toBe(1);

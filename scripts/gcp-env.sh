@@ -80,6 +80,20 @@ case "$DATABASE_PROVIDER" in
         exit 1
       fi
     done
+    # Neon names its pooled endpoint `<endpoint>-pooler.<region>.<cloud>.neon.tech`.
+    # Warnings, not errors: a direct DATABASE_URL works with PRISMA_POOL_MAX=2
+    # (docs/knowledge/prisma-pool-max-tuning.md). Other hosts (Cloud SQL, a
+    # self-managed PgBouncer) have no such naming rule and are not checked.
+    _host="$(_db_host "$DATABASE_URL")"
+    if [[ "$_host" == *.neon.tech && "${_host%%.*}" != *-pooler ]]; then
+      echo "WARNING: DATABASE_URL points at Neon's direct endpoint (no '-pooler' in the host), so the app runs without Neon's connection pooler." >&2
+      echo "  Use the pooled connection string, or set PRISMA_POOL_MAX=2 if this is intended (docs/knowledge/prisma-pool-max-tuning.md)." >&2
+    fi
+    _host="$(_db_host "$DIRECT_URL")"
+    if [[ "$_host" == *.neon.tech && "${_host%%.*}" == *-pooler ]]; then
+      echo "WARNING: DIRECT_URL points at Neon's pooled endpoint ('-pooler' in the host), which is not safe for migrations." >&2
+      echo "  Use the direct connection string (docs/knowledge/prisma-direct-vs-pooled-connection.md)." >&2
+    fi
     ;;
   prisma-postgres)
     : "${DATABASE_URL:?DATABASE_URL is required — set in .env.production.local (Prisma Postgres pooled connection string, host pooled.db.prisma.io)}"

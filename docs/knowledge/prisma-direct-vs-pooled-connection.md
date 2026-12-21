@@ -34,7 +34,8 @@ Manager secret `app-direct-database-url`) also attached. Both values come from
 
 On GCP the database can be Prisma Postgres instead (`DATABASE_PROVIDER=prisma-postgres`,
 [prisma-postgres.md](prisma-postgres.md)). The split is the same: `pooled.db.prisma.io` for `DATABASE_URL`,
-`db.prisma.io` for `DIRECT_URL`, and `gcp-env.sh` checks that they are not swapped.
+`db.prisma.io` for `DIRECT_URL`, and `gcp-env.sh` stops when they are swapped. For Neon it only warns, when
+`DATABASE_URL` is a `*.neon.tech` host without `-pooler` or `DIRECT_URL` is one with it.
 
 Only local dev and CI have no pooler: they connect to a bare local Postgres,
 so `DATABASE_URL` is already a direct connection there. **DIRECT_URL exists

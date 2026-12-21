@@ -76,7 +76,7 @@ Built with [Next.js](https://nextjs.org/), [Prisma](https://www.prisma.io/), and
 - Streaming Suspense for fast TTFB
 - Skeleton screens during loading
 - Parallel data and permissions fetching
-- Configurable query timeout on the direct-connection path (`STATEMENT_TIMEOUT_MS`, default 30s, `0` disables)
+- Configurable query timeout on every path except Accelerate (`STATEMENT_TIMEOUT_MS`, default 30s, `0` disables)
 - Automatic FK index coverage (`@relation` columns) and a generated pg_trgm GIN index script for search
 - Search `COUNT(*)` opt-out (`SearchOpts.count: false`) to skip both count queries on large result sets
 
@@ -397,7 +397,7 @@ left for a consumer to add. See
 - **Streaming Suspense**: pages stream HTML to the browser immediately, reducing TTFB. Data is loaded asynchronously in Suspense boundaries.
 - **Skeleton screens**: every generated list and view page renders a skeleton while data loads, preventing layout shift.
 - **Parallel fetching**: data and permission checks are fetched in parallel using `Promise.all`, minimizing server round-trips.
-- **Query timeout** (`lib/prisma.ts`): the direct-connection (PrismaPg) path applies a default 30-second `statement_timeout`, configurable via `STATEMENT_TIMEOUT_MS` (`0` disables it). This is the default path in every environment — Accelerate (`PRISMA_DATABASE_URL`) is opt-in and off by default; if enabled, `statement_timeout` is not forwarded and has no effect.
+- **Query timeout** (`lib/prisma.ts`): connections to `DATABASE_URL` get a default 30-second `statement_timeout`, configurable via `STATEMENT_TIMEOUT_MS` (`0` disables it). This is the default path in every environment — Accelerate (`PRISMA_DATABASE_URL`) is opt-in and off by default; if enabled, `statement_timeout` is not forwarded and has no effect.
 - **FK index coverage**: `scripts/add_required_indexes.py` auto-detects `@relation` FK columns and adds `@@index` for them (the generator's demo schema grew from 18 to 36 indexes).
 - **pg_trgm + tsvector GIN indexes for search**: `generate-code` emits `instrumentation.ts`, which calls `lib/db-init.ts`'s `ensureSearchIndexes()` on every server cold start (Vercel and GCP/Cloud Run alike) to create them automatically; `scripts/create-gin-indexes.sql` is a manual/migration-time fallback — and the way to create them when the app connects as a restricted (non-owner) role: run it as the table owner after the switch and after any deploy that adds a searchable field; `ensureSearchIndexes()` only creates missing indexes and warns, once, about any the role may not create — kept outside `prisma/schema.prisma` to avoid a `prisma migrate dev` drift loop on `gin_trgm_ops`.
 - **List search box**: an entity that is a cross-entity search target has a search box on its list over its trigram search columns, sharing their GIN indexes; the column-level `x-trigram-filter: true` / `false` (on the column's entry under `properties:`) adds or removes a column — see [`docs/knowledge/list-panel-trigram-filter.md`](docs/knowledge/list-panel-trigram-filter.md).

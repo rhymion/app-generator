@@ -41,7 +41,7 @@ const slowQueryThresholdMs = Number(process.env.PRISMA_SLOW_QUERY_THRESHOLD_MS ?
 // for the full derivation and how to re-check this against your own
 // provisioned pooler). **A direct/unpooled connection (e.g. Cloud SQL) must
 // set PRISMA_POOL_MAX=2 explicitly** — see the `max: 2` exception-case
-// rationale comment at the PrismaPg direct-connection adapter construction
+// rationale comment at the PrismaPg adapter construction
 // site below.
 const prismaPoolMax = resolvePrismaPoolMax(process.env.PRISMA_POOL_MAX);
 
@@ -55,7 +55,8 @@ function attachSlowQueryListener(client: PrismaClient<'query'>): void {
   });
 }
 
-// Use Accelerate URL if available, otherwise fall back to direct connection.
+// Use Accelerate URL if available, otherwise connect to DATABASE_URL with a driver
+// adapter (PrismaNeon or PrismaPg).
 // Accelerate is off by default (PRISMA_DATABASE_URL unset) because it has
 // never reached this environment's Cloud SQL instance — GOOGLE_MANAGED_INTERNAL_CA
 // TLS verification fails (rca_266a/267a). Doreen is following up with
@@ -126,7 +127,9 @@ const createBasePrismaClient = () => {
     const client = new PrismaClient({ adapter, log: prismaLogLevels });
     return client;
   } else {
-    logger.info('Using direct database connection for Prisma Client');
+    // Whether this goes through a connection pooler depends on DATABASE_URL's
+    // host, not on the adapter: GCP Cloud Run uses a pooled endpoint here.
+    logger.info('Using PrismaPg adapter for Prisma Client');
     const rawUrl = `${process.env.DATABASE_URL}`;
     assertSecureDatabaseUrl(rawUrl);
 
