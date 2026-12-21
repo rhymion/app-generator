@@ -128,7 +128,7 @@
     "@types/mdx": "^2.0.14",
     "@types/papaparse": "^5.5.3",
     "@vercel/blob": "^2.9.0",
-    "@vercel/oidc": "^5.1.0",
+    "@vercel/oidc": "^6.0.3",
     "@vercel/postgres": "^0.10.0",
     "bcryptjs": "^3.0.3",
     "cron-parser": "^5.10.7",
