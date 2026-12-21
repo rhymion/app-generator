@@ -59,7 +59,14 @@ BEGIN
 END
 $$;
 
-REVOKE EXECUTE ON FUNCTION audit_log_revoke_partition_writes() FROM PUBLIC;
+DO $$
+BEGIN
+  REVOKE EXECUTE ON FUNCTION audit_log_revoke_partition_writes() FROM PUBLIC;
+EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM NOT LIKE 'restricted superuser%' THEN RAISE; END IF;
+  RAISE WARNING 'EXECUTE left with PUBLIC: %', SQLERRM;
+END
+$$;
 
 -- Monthly partition maintenance. Creates the partition covering the month
 -- that contains `month_start` (UTC) if it does not exist yet. It fails when
@@ -90,7 +97,14 @@ BEGIN
 END
 $$;
 
-REVOKE EXECUTE ON FUNCTION audit_log_create_month_partition(timestamptz) FROM PUBLIC;
+DO $$
+BEGIN
+  REVOKE EXECUTE ON FUNCTION audit_log_create_month_partition(timestamptz) FROM PUBLIC;
+EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM NOT LIKE 'restricted superuser%' THEN RAISE; END IF;
+  RAISE WARNING 'EXECUTE left with PUBLIC: %', SQLERRM;
+END
+$$;
 
 -- 2. Partition audit_log, or repair one that is partitioned already.
 DO $$
