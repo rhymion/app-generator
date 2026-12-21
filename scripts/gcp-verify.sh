@@ -30,7 +30,7 @@ AUDIT_LOG_GCS_BUCKET="$(verify_env_value AUDIT_LOG_GCS_BUCKET)"
 
 # Secrets the Cloud Run service needs (scripts/gcp-setup.sh, scripts/gcp-deploy.sh). Presence only.
 REQUIRED_SECRETS=(app-database-url app-direct-database-url app-auth-secret app-nextauth-secret app-gcs-bucket-name)
-OPTIONAL_SECRETS=(app-cron-secret app-redis-url)
+OPTIONAL_SECRETS=(app-runtime-database-url app-cron-secret app-redis-url)
 
 check_bucket() {
   local label="$1" bucket="$2" pap ubla policy

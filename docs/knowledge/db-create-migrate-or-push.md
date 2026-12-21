@@ -8,8 +8,8 @@
 | at least one `prisma/migrations/*/migration.sql`     | `migrate:deploy` |
 | missing, empty, or only `migration_lock.toml`        | `db:push`        |
 
-Then, in both cases, `db:post-migrate`: it checks the real database, makes `audit_log` append-only
-([audit-log-append-only.md](audit-log-append-only.md), "What every deploy does"). A
+Then, in both cases, `db:post-migrate`: it checks the real database, makes `audit_log` append-only, creates missing search indexes and
+prepares the restricted database role ([audit-log-append-only.md](audit-log-append-only.md), "What every deploy does"). A
 failure of either command fails the build, so the new version does not go live.
 
 ## Why
@@ -29,5 +29,7 @@ ship migrations keep the `migrate:deploy` path unchanged.
 - Do not mix the two on one database: a DB created by `db:push` has no
   `_prisma_migrations` history, so adding migrations later requires baselining
   (`prisma migrate resolve --applied <name>`) before `migrate:deploy` works.
+- `db:push` drops the `idx_*_gin_trgm` search indexes on plain columns, which `schema.prisma` does not declare;
+  `db:post-migrate` creates them again on the same deploy.
 - `build:full` (local production build) calls `db:deploy` (`migrate:deploy`, then `db:post-migrate`);
   it expects `dev:full` to have created migrations first (see README).

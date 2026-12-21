@@ -80,6 +80,10 @@ export default defineConfig({
           const { runDbPostMigrateFailures } = require('./cypress/support/db-post-migrate');
           return await runDbPostMigrateFailures();
         },
+        async 'db:runAppRole'() {
+          const { runAppRole } = require('./cypress/support/db-post-migrate');
+          return await runAppRole();
+        },
         async 'db:grantAllPermissions'() {
           const { grantAllEntityPermissions } = require('./cypress/support/db-helpers');
           await grantAllEntityPermissions();

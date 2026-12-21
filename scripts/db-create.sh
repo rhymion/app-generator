@@ -10,7 +10,8 @@
 #     and `migrate:deploy` would apply nothing, leaving the DB without tables.
 #
 # Either way, `db:post-migrate` then checks the real database: it makes audit_log
-# append-only (docs/knowledge/audit-log-append-only.md). A failure in any
+# append-only, creates missing search indexes and prepares the restricted
+# application role (docs/knowledge/audit-log-append-only.md). A failure in any
 # step fails the build, so the new version never goes live.
 #
 # A bare migration_lock.toml does not count as a migration.

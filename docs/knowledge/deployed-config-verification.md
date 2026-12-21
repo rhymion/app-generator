@@ -20,7 +20,7 @@ set). The output names settings, never values, so it can be pasted into an Issue
 | | It uses uniform bucket-level access | `gcloud storage buckets describe` |
 | | Its IAM policy has no `allUsers` / `allAuthenticatedUsers` binding | `gcloud storage buckets get-iam-policy` |
 | | The same three for the audit-log bucket, when `AUDIT_LOG_GCS_BUCKET` is set | as above |
-| | Secrets the service needs exist: `app-database-url`, `app-direct-database-url`, `app-auth-secret`, `app-nextauth-secret`, `app-gcs-bucket-name` (`app-cron-secret`, `app-redis-url` reported when present) | `gcloud secrets list` (names only) |
+| | Secrets the service needs exist: `app-database-url`, `app-direct-database-url`, `app-auth-secret`, `app-nextauth-secret`, `app-gcs-bucket-name` (`app-runtime-database-url`, `app-cron-secret`, `app-redis-url` reported when present) | `gcloud secrets list` (names only) |
 | `vercel-verify.sh` | Production has `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `REDIS_URL` | `vercel env ls` |
 | | When Preview has any variable, it has its own `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET` | `vercel env ls` |
 | | No secret (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `REDIS_URL`, `BLOB_READ_WRITE_TOKEN`, `GOOGLE_CLIENT_SECRET`) is one entry shared by Production and Preview | `vercel env ls` |

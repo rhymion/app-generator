@@ -260,7 +260,7 @@ npm run build:full
 
 `build:full` runs: `docker:up:prod` → `generate-code` → `db:deploy` → `db:generate` → `db:seed-baseline` → `build`
 
-> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `db:deploy`, which applies only existing ones (`migrate:deploy`) and then runs `db:post-migrate`, which makes `audit_log` append-only.
+> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `db:deploy`, which applies only existing ones (`migrate:deploy`) and then runs `db:post-migrate`: it makes `audit_log` append-only, creates missing search indexes and prepares the restricted database role.
 
 Or follow the step-by-step instructions below.
 
@@ -348,7 +348,7 @@ See [docs/knowledge/multi-tenancy-and-permissions.md](docs/knowledge/multi-tenan
 
 ## Audit & Compliance
 
-**Audit log** — a schema-agnostic, read-only viewer (`app/[locale]/audit_log/page.tsx`) over the `audit_log` model, showing the create/update/delete actions recorded for entities the schema marks with `x-audit: true` (entities without it are not recorded). `lib/audit_log/getters.ts` resolves the actor user via FK join and paginates via `CardListPagination`; the raw `metadata` JSON is shown only on the admin-only detail page. The `audit_log` model's columns predate 2.0.0, but the `actor_user` relation it joins through (and its `onDelete: Restrict` foreign key) is new in 3.0 — see [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md). The table is append-only (client guard, row trigger, restricted application role) with a chained digest for tamper detection — see [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md), including the steps for switching the application to the restricted database role. A consumer keeps its own deployment runbook at `docs/knowledge/audit-log-operations.md`.
+**Audit log** — a schema-agnostic, read-only viewer (`app/[locale]/audit_log/page.tsx`) over the `audit_log` model, showing the create/update/delete actions recorded for entities the schema marks with `x-audit: true` (entities without it are not recorded). `lib/audit_log/getters.ts` resolves the actor user via FK join and paginates via `CardListPagination`; the raw `metadata` JSON is shown only on the admin-only detail page. The `audit_log` model's columns predate 2.0.0, but the `actor_user` relation it joins through (and its `onDelete: Restrict` foreign key) is new in 3.0 — see [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md). The table is append-only (client guard, row trigger, restricted application role) with a chained digest for tamper detection — see [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md), which every deploy sets up and checks, including the restricted database role. A consumer keeps its own deployment runbook at `docs/knowledge/audit-log-operations.md`.
 
 **GDPR / data protection**:
 - `x-pii` field classification (`direct` / `sensitive` / `indirect`) drives which `user` fields `anonymizeUser()` scrubs on erasure (GDPR Art. 17 right to erasure). The scrub is transactional and irreversible; it does not delete the user row, to preserve referential integrity, and records `anonymized_at` on the `user` model. It runs from the user's `invalidate` action, not from a reversible deactivation. See [docs/knowledge/x-pii.md](docs/knowledge/x-pii.md).

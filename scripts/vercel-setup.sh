@@ -21,6 +21,10 @@
 #   ./scripts/vercel-setup.sh              # live run
 #   DRY_RUN=true ./scripts/vercel-setup.sh # echo all write commands, no Vercel/DB changes
 #   ./scripts/vercel-setup.sh --status     # read-only diagnostic, no writes (see bottom of file)
+#   SWITCH_TO_APP_ROLE=preview|production|true ./scripts/vercel-setup.sh
+#       run the application of that environment (true: both) as the restricted database role
+#   ROTATE_APP_ROLE_PASSWORD=preview|production ./scripts/vercel-setup.sh
+#       new password for that role; see docs/knowledge/audit-log-append-only.md
 #
 # Prerequisites: vercel CLI, npm
 # Must run after: git submodule update --init --recursive (or let Step 0 do it)
@@ -35,6 +39,9 @@ source "${SCRIPT_DIR}/vercel-env.sh"
 chmod 600 "${_ENV_FILE}"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/vercel-region.sh"
+# Resolved through the symlink a consumer keeps to this file, so it needs none of its own.
+# shellcheck source=db-app-role.sh disable=SC1091
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/db-app-role.sh"
 
 # ── --status: read-only migration-state diagnostic, no writes ──────────────
 # Compares production vs. staging `prisma migrate status` without touching
@@ -795,6 +802,60 @@ done
 unset _blob_target
 _blob_assert_distinct_stores || exit 1
 echo "  OK: Production and Preview do not share a Blob store."
+
+# ── Step D: Restricted database role, one per target (Issue #1552) ──────────
+# Records the pooled connection string of the role the application runs as.
+# Neon roles belong to a branch, so each target has its own password. The role
+# is created by the build (npm run db:post-migrate), as the owner.
+#   DATABASE_URL_APP_<PROD|STAGING>           in use: injected as DATABASE_URL
+#   DATABASE_URL_APP_<PROD|STAGING>_PREPARED  prepared; the app still runs as the owner
+# A target that has no DATABASE_URL on Vercel yet starts with the restricted
+# role. An existing one is switched only by SWITCH_TO_APP_ROLE, because a
+# privilege its own code needs may be missing. A re-run keeps the password.
+_app_role_setup_target() {
+  local target="$1" name="$2" base="$3" listing
+  local prepared="${name}_PREPARED"
+  if [[ "${ROTATE_APP_ROLE_PASSWORD:-}" == "$target" ]]; then
+    if [[ -n "${!name:-}" ]]; then _app_role_rotate_url "$name"; else _app_role_rotate_url "$prepared"; fi
+    return
+  fi
+  if [[ -n "${!name:-}" ]]; then
+    echo "  [SKIP] ${target}: ${name} is set; the application runs as the restricted role."
+    return 0
+  fi
+  _app_role_ensure_url "$prepared" "$base"
+  if [[ "${SWITCH_TO_APP_ROLE:-}" != "true" && "${SWITCH_TO_APP_ROLE:-}" != "$target" ]]; then
+    # Names only are read, never values.
+    if ! listing=$(vercel env ls --environment "$target"); then
+      echo "ERROR: vercel env ls --environment ${target} failed (see the message above)." >&2
+      return 1
+    fi
+    if awk '$1 == "DATABASE_URL" { found = 1 } END { exit !found }' <<<"$listing"; then
+      echo "  ${target}: the application keeps running as the owner. After a deploy has prepared the role, switch with SWITCH_TO_APP_ROLE=${target}."
+      return 0
+    fi
+  fi
+  _env_file_set "$name" "${!prepared}"
+  _env_file_set "$prepared" ""
+  echo "  ${target}: the application runs as ${APP_DB_ROLE} from the next deploy (${name})."
+}
+
+echo ""
+echo "=== Step D: Restricted database role (${APP_DB_ROLE}) ==="
+case "${SWITCH_TO_APP_ROLE:-}" in
+  ""|true|production|preview) ;;
+  *) echo "ERROR: SWITCH_TO_APP_ROLE must be production, preview or true." >&2; exit 1 ;;
+esac
+case "${ROTATE_APP_ROLE_PASSWORD:-}" in
+  ""|production|preview) ;;
+  *) echo "ERROR: ROTATE_APP_ROLE_PASSWORD must be production or preview." >&2; exit 1 ;;
+esac
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[DRY-RUN] Would make sure .env.production.local holds the connection string of ${APP_DB_ROLE} per target (values not shown)"
+else
+  _app_role_setup_target production DATABASE_URL_APP_PROD "$DATABASE_URL_PROD"
+  _app_role_setup_target preview DATABASE_URL_APP_STAGING "$DATABASE_URL_STAGING"
+fi
 
 # ── Step 2: Inject env vars (production + preview) ──────────────────────────
 echo ""

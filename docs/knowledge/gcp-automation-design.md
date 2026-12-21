@@ -92,6 +92,7 @@ Operations performed (idempotent — safe to re-run):
   - app-database-url (Neon `DATABASE_URL`, pooled)
   - app-direct-database-url (Neon `DIRECT_URL`, unpooled — used only by the
     `app-migrate` Job, see Step 3 below)
+  - app-runtime-database-url (`DATABASE_URL_APP`: the restricted database role, generated here on the first run)
   - app-nextauth-secret (AUTH_SECRET)
   - app-gcs-bucket-name (read by the app as `GCS_BUCKET_NAME`)
   - app-redis-url (REDIS_URL)
@@ -138,9 +139,11 @@ Operations performed (default = Neon pooled/direct connection):
 - Migration Job: `npm run db:deploy` (`prisma migrate deploy`, then `db:post-migrate`) via Neon `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
-- `db:post-migrate` makes `audit_log` append-only. If it fails, the script stops and nothing is rolled out.
+- `db:post-migrate` makes `audit_log` append-only, creates missing search indexes and prepares the restricted database role. If it
+  fails, the script stops and nothing is rolled out. See Step 5 below.
 - Cloud Run Service deploy:
-  - `--set-secrets`: DATABASE_URL / AUTH_SECRET / GCS_BUCKET_NAME / REDIS_URL
+  - `--set-secrets`: DATABASE_URL (from `app-database-url` or `app-runtime-database-url`, see Step 5) / AUTH_SECRET /
+    GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
     PRISMA_POOL_MAX=<value> when that var is set in `.env.production.local`
     (blank by default — see below)
@@ -198,55 +201,21 @@ SEED_COMMAND=db:seed-demo SEED_ENV=SEED_DEMO_DATA=true bash scripts/gcp-seed.sh
 SEED_COMMAND="db:grant-all-permissions -- --force" bash scripts/gcp-seed.sh
 ```
 
-### Step 5: Make `audit_log` append-only
+### Step 5: `audit_log` and the restricted database role
 
-Every deploy partitions `audit_log` and rejects UPDATE and DELETE (`db:post-migrate`). The application still connects as the table
-owner; the steps below change that. **The order
-matters.** `docs/knowledge/audit-log-append-only.md` has the detail: what each SQL file protects ("Which SQL file does what"), how
-to protect a new database from its first deploy ("Putting the SQL into a migration"), and the password and
-connection-string rules ("Switching the application to the restricted role"). These steps change a deployed database; a
-person with access to it performs them.
+`gcp-deploy.sh` does this itself on every run ("What every deploy does" and "The restricted application role" in
+`docs/knowledge/audit-log-append-only.md`). What is left for you:
 
-1. **Deploy, seed and sign in with `DATABASE_URL` set to the owner role** (Steps 1 to 4).
-2. **Check that the search indexes exist.** The app creates them at startup and needs to own the tables, so switching the
-   role first leaves them missing. As the owner, compare the result with the names in `scripts/create-gin-indexes.sql`, and run
-   that file if one is missing:
+1. **Before the first deploy with this version**, remove personal data from existing `audit_log.metadata`: afterwards no row can be
+   changed. When the table is large, read "Large tables" there: the conversion locks it once.
+2. **An app that was deployed before** keeps connecting as the owner. Run `bash scripts/gcp-setup.sh` (it registers
+   `app-runtime-database-url`) and, when you are ready, `SWITCH_TO_APP_ROLE=true bash scripts/gcp-deploy.sh`. Later deploys keep the
+   choice; `false` goes back. A new app uses the restricted role from its first deploy.
+3. **Make sure something runs `audit_log_ensure_partitions`.** A deploy creates the partitions of the current and next month only,
+   and `gcp-deploy.sh` schedules nothing. Use the nightly Job below or another caller (`scheduled-task-operations.md`). Without one,
+   rows pile up in the default partition until the next deploy moves them.
 
-   ```sql
-   SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%gin_trgm%' ORDER BY 1;
-   ```
-
-3. **Create the application role**, as the owner and with SQL (not in the Neon console), then set its password as described in
-   `audit-log-append-only.md`:
-
-   ```sql
-   CREATE ROLE app_runtime LOGIN;
-   GRANT USAGE ON SCHEMA public TO app_runtime;
-   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_runtime;
-   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_runtime;
-   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
-   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
-   ```
-
-4. **Apply both SQL files.** This must come after 3: a broad grant made later gives UPDATE and DELETE on `audit_log` back.
-   `AUDIT_LOG_APP_ROLE` is what makes the script apply the second file, `audit_log_app_role.sql`. The Job connects as the owner
-   (`DIRECT_URL`):
-
-   ```bash
-   SEED_COMMAND=db:apply-audit-log-sql SEED_ENV=AUDIT_LOG_APP_ROLE=app_runtime bash scripts/gcp-seed.sh
-   ```
-
-   Existing `audit_log` rows are kept, and their content can no longer be changed, so remove personal data from `metadata` first.
-   An image built before Issue #1538 was fixed fails here with `updated partition constraint for default partition
-   "audit_log_default" would be violated by some row` and changes nothing: deploy the current version, then repeat.
-5. **Switch the application.** In `.env.production.local` set `DATABASE_URL` to `app_runtime` with the pooled host and keep
-   `DIRECT_URL` as the owner with the unpooled host. Set `DATABASE_URL` explicitly: left blank, `gcp-env.sh` falls back to
-   `DATABASE_URL_PROD`, the owner. Then run `bash scripts/gcp-setup.sh` (registers the secret) and
-   `bash scripts/gcp-deploy.sh`.
-6. **Make sure something runs `audit_log_ensure_partitions`.** 4 creates the partitions of the current and next month only, and
-   `gcp-deploy.sh` schedules nothing. Use the nightly Job below or another caller (`scheduled-task-operations.md`). Without one,
-   rows pile up in the default partition ("Recovering when the default partition already holds a month's rows" in
-   `audit-log-append-only.md`).
+`gcp-seed.sh` and the Job's `DATABASE_URL` keep the secret `app-database-url`, normally the owner.
 
 ### On Redeploy (no infrastructure changes)
 

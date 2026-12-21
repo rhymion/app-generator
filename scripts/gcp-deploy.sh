@@ -61,6 +61,63 @@ echo "  REGION       : ${REGION}"
 echo "================================================================="
 echo ""
 
+# ─── Step 0.5: Which database role does the service run as? ───────────────────
+# app-database-url is the owner's connection string (or whatever DATABASE_URL
+# is set to); app-runtime-database-url is the restricted role's, registered by
+# gcp-setup.sh. A service that does not exist yet starts with the restricted
+# role. An existing one keeps what it uses, because a privilege its own code
+# needs may be missing, until SWITCH_TO_APP_ROLE=true asks for the change
+# (false goes back). The app-migrate Job (Step 3) prepares the role and signs in
+# as it before the service is deployed.
+# See docs/knowledge/audit-log-append-only.md, "The restricted application role".
+OWNER_DB_SECRET=app-database-url
+RUNTIME_DB_SECRET=app-runtime-database-url
+echo "[Step 0.5] Choosing the database role of the service..."
+_HAS_RUNTIME_SECRET=false
+if gcloud secrets describe "$RUNTIME_DB_SECRET" --project="${PROJECT_ID}" &>/dev/null; then
+  _HAS_RUNTIME_SECRET=true
+fi
+_SERVICE_STATE=existing
+if ! _SERVICE_JSON="$(gcloud run services describe "${SERVICE_NAME}" --region="${REGION}" --format=json 2>&1)"; then
+  # Only "not found" means a new service; any other error must not look like one.
+  if grep -qiE 'cannot find|not found|NOT_FOUND|could not be found' <<<"$_SERVICE_JSON"; then
+    _SERVICE_STATE=new
+  else
+    echo "$_SERVICE_JSON" >&2
+    echo "ERROR: could not read the Cloud Run service ${SERVICE_NAME}." >&2
+    exit 1
+  fi
+fi
+SERVICE_DB_SECRET="$OWNER_DB_SECRET"
+case "${SWITCH_TO_APP_ROLE:-}" in
+  true) SERVICE_DB_SECRET="$RUNTIME_DB_SECRET" ;;
+  false) ;;
+  "")
+    if [[ "$_SERVICE_STATE" == "existing" ]]; then
+      grep -q "$RUNTIME_DB_SECRET" <<<"$_SERVICE_JSON" && SERVICE_DB_SECRET="$RUNTIME_DB_SECRET"
+    elif [[ "$_HAS_RUNTIME_SECRET" == "true" ]]; then
+      SERVICE_DB_SECRET="$RUNTIME_DB_SECRET"
+    fi
+    ;;
+  *) echo "ERROR: SWITCH_TO_APP_ROLE must be true or false." >&2; exit 1 ;;
+esac
+if [[ "$SERVICE_DB_SECRET" == "$RUNTIME_DB_SECRET" && "$_HAS_RUNTIME_SECRET" != "true" ]]; then
+  echo "ERROR: the secret ${RUNTIME_DB_SECRET} does not exist. Run scripts/gcp-setup.sh first." >&2
+  exit 1
+fi
+_JOB_SECRETS="DATABASE_URL=${OWNER_DB_SECRET}:latest,DIRECT_URL=app-direct-database-url:latest,SEED_ADMIN_EMAIL=app-seed-admin-email:latest,SEED_ADMIN_PASSWORD=app-seed-admin-password:latest"
+_ROLE_NOTE=""
+if [[ "$_HAS_RUNTIME_SECRET" == "true" ]]; then
+  _JOB_SECRETS+=",DATABASE_URL_APP=${RUNTIME_DB_SECRET}:latest"
+  if [[ "$SERVICE_DB_SECRET" == "$OWNER_DB_SECRET" ]]; then
+    _ROLE_NOTE="NOTE: the service still uses ${OWNER_DB_SECRET}. To run it as the restricted role, deploy with SWITCH_TO_APP_ROLE=true."
+  fi
+else
+  _ROLE_NOTE="NOTE: ${RUNTIME_DB_SECRET} is not registered, so the restricted role gets no password. Run scripts/gcp-setup.sh to register it."
+fi
+echo "  DATABASE_URL of the service: ${SERVICE_DB_SECRET}"
+echo ""
+
 # ─── Step 1: Build + push BOTH images from the one multi-stage Dockerfile ──────
 # The service and the migration Job need different images out of the same build:
 #   - service image : final "runner" stage — slim (Next.js standalone + `node server.js`).
@@ -97,7 +154,8 @@ echo "  OK: Images pushed."
 #   * forward-only; applies the committed migration files under prisma/migrations/
 #   * NEVER drops data (unlike `db push --accept-data-loss`)
 # followed by `npm run db:post-migrate` (together: `npm run db:deploy`), which
-# makes audit_log append-only. A failure of either fails the Job, and with it this
+# makes audit_log append-only, creates missing search indexes and prepares the
+# restricted database role. A failure of either fails the Job, and with it this
 # script, before the new revision is rolled out. An existing audit_log is copied
 # once, which locks it: AUDIT_LOG_AUTO_APPLY=false in .env.production.local
 # leaves it alone (docs/knowledge/audit-log-append-only.md).
@@ -123,12 +181,14 @@ _MIGRATE_JOB_FLAGS=(
   # while the Job runs its normal `prisma migrate deploy` command. Attached
   # here (not in gcp-seed.sh) so the Job's env/secrets stay fully declared
   # by this one deploy step. See docs/knowledge/seed-baseline-credential-hardening.md.
-  --set-secrets="DATABASE_URL=app-database-url:latest,DIRECT_URL=app-direct-database-url:latest,SEED_ADMIN_EMAIL=app-seed-admin-email:latest,SEED_ADMIN_PASSWORD=app-seed-admin-password:latest"
+  --set-secrets="${_JOB_SECRETS}"
   --command="npx"
   --args="^@@^--call@@unset npm_config_call; npm run db:deploy"
 )
-# Not secret. Always set, so a value removed from .env.production.local is reset.
-_MIGRATE_JOB_ENV="AUDIT_LOG_AUTO_APPLY=${AUDIT_LOG_AUTO_APPLY:-true}"
+# Not secret. Always all three, so a value removed from .env.production.local is reset.
+_APP_ROLE_IN_USE=false
+[[ "$SERVICE_DB_SECRET" == "$RUNTIME_DB_SECRET" ]] && _APP_ROLE_IN_USE=true
+_MIGRATE_JOB_ENV="AUDIT_LOG_AUTO_APPLY=${AUDIT_LOG_AUTO_APPLY:-true},AUDIT_LOG_APP_ROLE=${AUDIT_LOG_APP_ROLE:-},APP_ROLE_IN_USE=${_APP_ROLE_IN_USE}"
 if gcloud run jobs describe app-migrate --region="${REGION}" &>/dev/null; then
   echo "  Updating existing app-migrate Job..."
   run gcloud run jobs update app-migrate "${_MIGRATE_JOB_FLAGS[@]}" --update-env-vars="${_MIGRATE_JOB_ENV}"
@@ -156,7 +216,7 @@ if ! run gcloud run jobs execute app-migrate --region="${REGION}" --wait; then
   echo "  gcloud run jobs logs read app-migrate --region=${REGION} --limit=100" >&2
   exit 1
 fi
-echo "  OK: Migration complete; audit_log is checked."
+echo "  OK: Migration complete; audit_log, search indexes and the database role are checked."
 
 # ─── Step 4: Deploy Cloud Run service (Neon) ──────────────────────────────────
 echo ""
@@ -190,7 +250,7 @@ run gcloud run deploy "${SERVICE_NAME}" \
   --image="${SERVICE_IMAGE_TAG}" \
   --region="${REGION}" \
   --service-account="${SA_EMAIL}" \
-  --set-secrets="DATABASE_URL=app-database-url:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest" \
+  --set-secrets="DATABASE_URL=${SERVICE_DB_SECRET}:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest" \
   --set-env-vars="${_DEPLOY_ENV_VARS}" \
   --no-invoker-iam-check \
   --min-instances=0 \
@@ -241,6 +301,9 @@ run gcloud run services update "${SERVICE_NAME}" \
 echo "  OK: AUTH_URL set."
 echo ""
 
+if [[ -n "$_ROLE_NOTE" ]]; then
+  echo "$_ROLE_NOTE"
+fi
 if [[ "${AUDIT_LOG_AUTO_APPLY:-true}" == "false" ]]; then
   echo "WARNING: AUDIT_LOG_AUTO_APPLY=false, so the deploy did not protect audit_log. The Job's log says what is missing." >&2
 fi

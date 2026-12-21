@@ -194,19 +194,12 @@ id without a foreign key, so the row keeps it after the key is revoked. `GET /ap
    `ALTER TABLE audit_log ADD COLUMN request_id TEXT;`. On a partitioned `audit_log` the statement runs on the parent and
    reaches every partition; it needs no `UPDATE`, so the append-only trigger does not object. Run it as the owner.
 
-1. Nothing for the partitions and the triggers: each deploy sets them up ("What every deploy does" below). Clean up any existing
-   `audit_log.metadata` that holds personal data **before** the first deploy with this version: afterwards no row can be changed.
-   Add the SQL to your own migrations as well ("Putting the SQL into a migration" below).
-2. Create the application role with SQL `CREATE ROLE` (roles made in the Neon console or API are `neon_superuser` members),
-   apply `audit_log_app_role.sql` for it, and switch the application's connection string to it. Migrations and the retention
-   procedure keep using the owner role. The role-and-connection steps (password, connection strings, per-branch roles,
-   verification) are listed under "Switching the application to the restricted role" below.
-   That template covers `audit_log`, its partitions and `audit_log_digest` only. Give the role its rights on every other table yourself
-   (for example `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`, plus `USAGE` on sequences) and set
-   `ALTER DEFAULT PRIVILEGES` as the owner so tables created by later migrations are covered too. Make these grants
-   **before** you apply `audit_log_append_only.sql` and `audit_log_app_role.sql`: a broad grant made later gives `UPDATE` and
-   `DELETE` on `audit_log` back. After any later `GRANT ... ON ALL TABLES`, apply both files again.
-   Re-run `audit_log_append_only.sql` on an existing database to pick up a newer version of its functions.
+1. Nothing for the partitions, the triggers and the restricted role: each deploy sets them up ("What every deploy does"
+   below). Clean up any existing `audit_log.metadata` that holds personal data **before** the first deploy with this version:
+   afterwards no row can be changed. Add the SQL to your own migrations as well, so the change is visible in your repository
+   ("Putting the SQL into a migration" below).
+2. In an environment that ran before this version, switch the application to the restricted role when you are ready ("The
+   restricted application role" below). A new environment uses it from the first deploy.
 3. Provide write-once storage (see "Write-once storage adapters" above) and schedule the digest job against it.
 4. Define the retention procedure: when a partition passes the online retention period, export it, copy the file to the write-once
    bucket, then as the owner `ALTER TABLE audit_log DETACH PARTITION audit_log_YYYY_MM; DROP TABLE audit_log_YYYY_MM;` and log the
@@ -223,11 +216,15 @@ missed migration and a database built by `db push`. **Any failure stops the depl
 | Step | Checks | Sets when missing |
 |---|---|---|
 | 1. `audit_log` | partitioned; both triggers enabled; the function bodies equal the SQL file; partitions of this and next month; default partition empty; no role but the owner has more than `SELECT` and `INSERT` | applies `audit_log_append_only.sql`, in one transaction, and checks again |
+| 2. Search indexes | each index of `scripts/create-gin-indexes.sql` exists | `CREATE INDEX CONCURRENTLY` for the missing ones |
+| 3. Restricted role | see "The restricted application role" | the role, its privileges and default privileges |
 
-- When nothing is missing, nothing is written and `audit_log` is not locked.
+- When nothing is missing, nothing is written and `audit_log` is not locked. Step 1 is committed before the others, so it does
+  not depend on the role.
 - **Large tables.** Step 1 locks `audit_log` while it copies the rows, and requests that write to it wait. To choose the time
   yourself, set `AUDIT_LOG_AUTO_APPLY=false` in `.env.production.local` (GCP: read by `gcp-deploy.sh`; Vercel: injected by
-  `vercel-setup.sh`). The deploy then prints what is missing and goes on. Run
+  `vercel-setup.sh`). The deploy then prints what is missing and goes on; step 3 is skipped while the functions do not exist (and the
+  deploy stops then if the application already uses the restricted role). Run
   `npm run db:apply-audit-log-sql` as the owner in a quiet period, then remove the setting. A Cloud Run Job stops after 10
   minutes by default (`gcloud run jobs update app-migrate --task-timeout=...`); a stopped conversion changes nothing.
 - The step gives up after waiting 60 seconds for a lock that another transaction holds, and waits up to 10 minutes for another deploy.
@@ -257,7 +254,7 @@ npm run db:add-audit-log-migration   # then review, commit, and npm run prj:sync
   a statement in the file, raise the version (`code_generator/tests/test_add_audit_log_migration.py` fails otherwise).
 - It is not part of `generate-code`, which also runs in Docker and Vercel builds, where a migration that is not in the repository
   would be wrong.
-- Leave `audit_log_app_role.sql` out of migrations: it names a role that does not exist in a new database.
+- Leave `audit_log_app_role.sql` out of migrations: the deploy step applies it.
 
 An existing database, with rows or without, is converted by the same migration. `audit_log` is locked while its rows are
 copied, so deploy it in a quiet period when the table is large. Run on an already converted database, it changes nothing.
@@ -268,45 +265,67 @@ changed: the script runs as one transaction. To recover, replace the content of 
 the failed run with `npx prisma migrate resolve --rolled-back <migration name>` (as the owner), and deploy again. Where the old
 copy was already applied successfully, leave that migration alone and add a new one with the current file instead.
 
-## Switching the application to the restricted role
+## The restricted application role
 
-A consumer's own runbook is the place for its exact commands; a consumer generated from this repository that follows the
-steps below ends with a working restricted role. The reference runbook of the app-template consumer is
-`docs/knowledge/audit-log-operations.md` in that repository.
+The application should connect as a role that does not own the tables: the owner can disable the trigger or `TRUNCATE`. The
+role is `app_runtime`; set `AUDIT_LOG_APP_ROLE` in `.env.production.local` for another name (lower-case letters, digits and `_`).
 
-These steps change a deployed database. A person with access to it performs them; an automated agent does not, and no
-password or connection string is ever passed on a command line or recorded in a repository.
+### What the deploy prepares
 
-1. **`CREATE ROLE ... LOGIN` sets no password.** Until one is set, a connection as the role fails with
-   `password authentication failed`.
-2. **Set the password with a plaintext `ALTER ROLE`, fed through standard input.** Neon does not accept a hashed password,
-   which is what psql's `\password` sends, and a role created with SQL needs a high-entropy password (generate a long random
-   one). Feed `ALTER ROLE app_runtime PASSWORD '...'` to `psql` on standard input, so the password appears neither in the
-   process arguments nor in the psql history.
-3. **Assemble the connection strings by hand.** The Neon console's Connect dialog lists only roles that Neon manages, so a
-   role created with SQL is not offered. `DATABASE_URL` is the restricted role with the pooled host; `DIRECT_URL` is the
-   owner with the unpooled host (read only by the Prisma CLI for `migrate deploy`).
-4. **Create the role on every Neon branch.** Neon roles belong to a branch: staging and production each need their own
-   `app_runtime`, with its own password.
-5. **Verify as the restricted role, with its own credentials.** When switching `PGUSER` in a shell, switch `PGPASSWORD` as
-   well; a leftover owner password makes a wrong-password failure indistinguishable from a missing grant. `SELECT
-   current_user` returns `app_runtime`, and `TRUNCATE audit_log` fails with `permission denied`.
-6. **Record the restricted role's URL so a re-run keeps it.** `scripts/vercel-setup.sh` and
-   `scripts/vercel-env.sh inject` inject the owner's pooled URL as `DATABASE_URL`, which would overwrite a
-   `DATABASE_URL` set to the restricted role. Put the role's pooled connection string in `.env.production.local` as
-   `DATABASE_URL_APP_PROD` (Production) and `DATABASE_URL_APP_STAGING` (Preview). When one is set, the script injects it
-   as `DATABASE_URL` for that target and says so; `DIRECT_URL` stays the owner's unpooled URL, because migrations need
-   the owner. When it is not set, every run prints a warning that `DATABASE_URL` is being set to the owner's URL. The
-   script never creates the role or handles its password beyond reading that file. Re-running it on branches that also
-   have `app_runtime` is supported: Step A always asks `neonctl` for the owner role's URLs by name (`NEON_OWNER_ROLE`,
-   default `neondb_owner`; set it in `.env.production.local` if the owner role has another name), so the second role does
-   not make it fail with `Multiple roles found for the branch`.
-7. **Create the search indexes as the owner.** The generated `ensureSearchIndexes()` (`lib/db-init.ts`, run from
-   `instrumentation.ts` on every cold start) reads `pg_indexes` and runs `CREATE INDEX CONCURRENTLY` only for indexes that
-   are missing. A role that does not own the tables cannot create them (`42501`, `must be owner of table`), so it logs one
-   warning naming the missing indexes and skips them. After the switch, and after any deploy that adds a searchable field
-   or an `x-trigram-filter` column, run `scripts/create-gin-indexes.sql` as the owner (`DIRECT_URL`). With every index
-   present the function does nothing and logs nothing.
+As the owner, on every deploy, only what is missing (`scripts/app-role.ts`):
+
+1. The role exists, with `LOGIN`. An existing role that is a superuser, owns tables, or is a member of the owner role or of
+   `neon_superuser` is reported and not changed, and the deploy stops. So does an owner that may not create roles.
+2. `USAGE` on the schema; `SELECT, INSERT, UPDATE, DELETE` on your tables; `USAGE, SELECT` on sequences; `SELECT` on views.
+   `_prisma_migrations` is left out.
+3. `ALTER DEFAULT PRIVILEGES`, so tables of later migrations are covered.
+4. `SELECT` and `INSERT` only on `audit_log`, its partitions and `audit_log_digest`. A broad grant made by hand is reduced
+   again. 2 to 4 are one transaction.
+5. With a connection string: sign in as the role, read, insert (rolled back), and check that it cannot change `audit_log`.
+
+### Where the connection string comes from
+
+The setup scripts generate the password once and record the pooled connection string in `.env.production.local`. A re-run keeps it.
+The password is in no migration, process argument or log line. PostgreSQL receives it in plain text over the encrypted connection,
+because Neon does not accept a hashed one.
+
+| | In use | Prepared, application still the owner | Reaches the deploy as |
+|---|---|---|---|
+| GCP | `DATABASE_URL_APP`; the service mounts the secret `app-runtime-database-url` | the same, but the service mounts `app-database-url` | secret on the `app-migrate` Job |
+| Vercel Production | `DATABASE_URL_APP_PROD` | `DATABASE_URL_APP_PROD_PREPARED` | variable `DATABASE_URL_APP` |
+| Vercel Preview | `DATABASE_URL_APP_STAGING` | `DATABASE_URL_APP_STAGING_PREPARED` | variable `DATABASE_URL_APP` |
+
+`DIRECT_URL` stays the owner. Neon roles belong to a branch, so Production and Preview have different passwords. GCP and Vercel
+deployments of the same database share one.
+
+### Switching the application to the restricted role
+
+- **New environment** (no Cloud Run service yet, or no `DATABASE_URL` on that Vercel target): uses the role from the first deploy.
+- **Existing environment**: prepared, but not switched, because a privilege your own code needs may be missing (`TRUNCATE`, DDL,
+  another schema). Try Preview first.
+
+  | | Switch | Back to the owner |
+  |---|---|---|
+  | GCP | `bash scripts/gcp-setup.sh` once, then `SWITCH_TO_APP_ROLE=true bash scripts/gcp-deploy.sh` | `SWITCH_TO_APP_ROLE=false bash scripts/gcp-deploy.sh` |
+  | Vercel | run `vercel-setup.sh` and deploy once, then `SWITCH_TO_APP_ROLE=preview` (or `production`) `bash scripts/vercel-setup.sh` and deploy | rename `DATABASE_URL_APP_...` to `DATABASE_URL_APP_..._PREPARED` in `.env.production.local`, `bash scripts/vercel-env.sh inject <target>`, deploy |
+
+  Later deploys keep the choice. The deploy signs in as the role before the new version goes live, and stops if that fails.
+- **Switched by hand before this version**: nothing to do. `gcp-setup.sh` records a `DATABASE_URL` that already uses the role, and
+  a recorded `DATABASE_URL_APP_PROD` / `_STAGING` keeps its meaning.
+
+### Rotating the password
+
+Never automatic. A role has one password, so connections opened between steps 2 and 3 fail; do it in a quiet period.
+
+1. New password in `.env.production.local` and the secret store: `ROTATE_APP_ROLE_PASSWORD=true bash scripts/gcp-setup.sh`, or
+   `ROTATE_APP_ROLE_PASSWORD=production` (or `preview`) `bash scripts/vercel-setup.sh`. Run both when both use the database: rotate
+   with one, then run the other without the option.
+2. Set it in the database, as the owner: `SEED_COMMAND=db:set-app-role-password bash scripts/gcp-seed.sh`, or
+   `SEED_COMMAND=db:set-app-role-password bash scripts/vercel-seed.sh [--prod]`.
+3. Deploy, so every instance uses the new string.
+
+Step 2 is also the answer to `the password in its connection string is refused`, for example on a Neon branch copied from one that
+already had the role. Anything else that signs in as the role (the task runner's own secrets file) needs the new string too.
 
 The scheduled task `audit_log_ensure_partitions` writes a completion record to `scheduled_task_run`. If that table is
 missing from the database, the run fails with `The table public.scheduled_task_run does not exist in the current

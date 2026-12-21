@@ -9,6 +9,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   **Action:** before the next deploy, remove personal data from `audit_log.metadata`, and for a large table read "Large tables"
   (`AUDIT_LOG_AUTO_APPLY=false`). `npm run db:add-audit-log-migration` adds the SQL to your migrations. See
   `docs/knowledge/audit-log-append-only.md` ("What every deploy does").
+- **Every deploy prepares the restricted database role `app_runtime`** (Issue #1552) and creates missing search indexes. New
+  environments run as the role; existing ones keep the owner until `SWITCH_TO_APP_ROLE` is given. **Action:** the owner must be
+  allowed to create roles, or create the role yourself; then re-run `gcp-setup.sh` / `vercel-setup.sh`. See
+  `docs/knowledge/audit-log-append-only.md` ("The restricted application role").
 - **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
   seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
