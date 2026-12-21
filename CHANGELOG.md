@@ -7,11 +7,18 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 ### Added
 - **A GCP deployment can use Prisma Postgres** (Tokyo region) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`. The URLs of a
   Neon-backed Vercel deployment are then never reused, and `npm run db:check-connection` checks a new database. Prisma Postgres
-  allows no custom roles, so `audit_log` has no privilege layer there. See `docs/knowledge/prisma-postgres.md`.
+  allows no custom roles, so the deploy skips the restricted role and `audit_log` has no privilege layer there. See
+  `docs/knowledge/prisma-postgres.md`.
 - **`gcp-deploy.sh` forwards `STATEMENT_TIMEOUT_MS`** to the Cloud Run service when it is set.
 - **The GCP scripts warn when a Neon URL is the wrong endpoint**: `DATABASE_URL` without `-pooler`, or `DIRECT_URL` with it.
-- **`gcp-deploy.sh` warns when `audit_log` is not append-only** (Issue #1539), and the GCP runbook has the steps that make it so,
-  in order. See `docs/knowledge/gcp-automation-design.md` ("Make `audit_log` append-only").
+- **Every deploy makes `audit_log` partitioned and append-only** (Issues #1539, #1551), on GCP and Vercel, and stops when that fails.
+  **Action:** before the next deploy, remove personal data from `audit_log.metadata`, and for a large table read "Large tables"
+  (`AUDIT_LOG_AUTO_APPLY=false`). `npm run db:add-audit-log-migration` adds the SQL to your migrations. See
+  `docs/knowledge/audit-log-append-only.md` ("What every deploy does").
+- **Every deploy prepares the restricted database role `app_runtime`** (Issue #1552) and creates missing search indexes. New
+  environments run as the role; existing ones keep the owner until `SWITCH_TO_APP_ROLE` is given. **Action:** the owner must be
+  allowed to create roles, or create the role yourself; then re-run `gcp-setup.sh` / `vercel-setup.sh`. See
+  `docs/knowledge/audit-log-append-only.md` ("The restricted application role").
 - **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
   seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
@@ -23,6 +30,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   Update any log filter that matches the old text.
 
 ### Fixed
+- **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants
+  of other roles** (Issue #1550). It used to fail with `updated partition constraint for default partition ...` when the current
+  month had no partition, and to leave the application role without access. See `docs/knowledge/audit-log-append-only.md`
+  ("When the default partition holds a month's rows").
 - **`audit_log_append_only.sql` converts a table that already has rows of the current month** (Issue #1538) instead of failing
   with `updated partition constraint for default partition ...`. It and `audit_log_app_role.sql` also revoke direct write grants
   on the partitions, which default privileges add. **Action:** replace the copy in a migration that has not been applied yet;

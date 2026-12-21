@@ -59,13 +59,14 @@ where the pool cap, `statement_timeout` and the slow-query log do not apply.
 
 `CREATE ROLE` fails on Prisma Postgres with `restricted superuser cannot create roles`, and every credential has full access
 ([FAQ](https://www.prisma.io/docs/postgres/faq)). So `prisma/sql/audit_log_app_role.sql` and the switch to `app_runtime`
-([audit-log-append-only.md](audit-log-append-only.md)) cannot be used, and the app connects as the owner of its tables.
+([audit-log-append-only.md](audit-log-append-only.md)) cannot be used, and the app connects as the owner of its tables. `gcp-setup.sh`, `gcp-deploy.sh` and `db:post-migrate` skip
+the role there, and `SWITCH_TO_APP_ROLE=true` is refused.
 
 - **Lost:** nothing in the database stops the app's own credential from running `TRUNCATE audit_log` or disabling the trigger.
 - **Kept:** the application guard, the trigger that rejects `UPDATE` and `DELETE`, and the digest chain that makes a change
   visible. Keep the digest copies in write-once storage: here they are the main defence against a privileged change.
 - **Unverified:** that `audit_log_append_only.sql` (partitions, `SECURITY DEFINER` functions, triggers) runs there.
-  `gcp-deploy.sh` reports whether the table is protected after each deploy.
+  Every deploy applies it and stops when it fails. `AUDIT_LOG_AUTO_APPLY=false` lets the deploy go on with the table unprotected.
 
 app-generator accepts this trade-off; whether an application may accept it is its owner's decision. Where the privilege
 layer is required, use Neon or another PostgreSQL that allows `CREATE ROLE`.

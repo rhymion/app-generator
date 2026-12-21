@@ -113,6 +113,10 @@ case "$DATABASE_PROVIDER" in
     ;;
 esac
 
+# DATABASE_URL_APP: connection string of the restricted database role the
+# application runs as. Written by gcp-setup.sh (scripts/db-app-role.sh).
+DATABASE_URL_APP="${DATABASE_URL_APP:-}"
+
 # AUTH_SECRET: generate-once-persist (if unset, generates and writes back to .env.production.local)
 if [[ -z "${AUTH_SECRET:-}" ]]; then
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
@@ -178,7 +182,7 @@ REDIS_URL="${REDIS_URL:-}"
 
 export PROJECT_ID REGION SERVICE_NAME
 export SA_NAME SA_EMAIL REPO_NAME GCS_BUCKET
-export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL REDIS_URL
+export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL DATABASE_URL_APP REDIS_URL
 export AUTH_SECRET UPSTASH_EMAIL UPSTASH_API_KEY PRISMA_ACCELERATE_API_KEY
 export DATABASE_PROVIDER PRISMA_POOL_MAX STATEMENT_TIMEOUT_MS CRON_SECRET
 export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD

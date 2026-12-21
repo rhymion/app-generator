@@ -4,8 +4,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issue #1539) against fake `gcloud`, `docker` and
-// `npx` placed first on PATH. Nothing here contacts GCP or a database. The scripts are copied into a temp project root
+// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issues #1551, #1552) against fake `gcloud` and `docker`
+// placed first on PATH. Nothing here contacts GCP or a database. The scripts are copied into a temp project root
 // so no real .env.production.local is read.
 
 let root: string;
@@ -50,10 +50,15 @@ beforeEach(() => {
   fake('gcloud', `${LOG_CALL}
 [[ "$*" == "run jobs describe"* && -n "\${FAKE_NO_JOB:-}" ]] && exit 1
 [[ "$*" == "run jobs execute"* ]] && exit "\${FAKE_EXECUTE_STATUS:-0}"
-[[ "$*" == "run services describe"* ]] && echo https://app.example.run.app
+[[ "$*" == "secrets describe"* && -n "\${FAKE_NO_SECRET:-}" ]] && exit 1
+if [[ "$*" == "run services describe"*"--format=json" ]]; then
+  [[ -n "\${FAKE_NO_SERVICE:-}" ]] && { echo "$FAKE_NO_SERVICE" >&2; exit 1; }
+  echo "\${FAKE_SERVICE_JSON:-{\}}"
+elif [[ "$*" == "run services describe"* ]]; then
+  echo https://app.example.run.app
+fi
 exit 0`);
   fake('docker', 'exit 0');
-  fake('npx', `printf '%b' "\${FAKE_CHECK_OUTPUT:-}"; exit "\${FAKE_CHECK_STATUS:-0}"`);
 });
 
 afterEach(() => {
@@ -111,28 +116,65 @@ describe('gcp-seed.sh', () => {
   });
 });
 
-describe('gcp-deploy.sh audit_log check', () => {
-  it('says nothing more when audit_log is append-only', () => {
+describe('gcp-deploy.sh database step and role', () => {
+  const jobCall = (calls: string[][]) => calls.find((c) => c.slice(0, 2).join(' ') === 'run jobs' && ['create', 'update'].includes(c[2]))!;
+  const deployCall = (calls: string[][]) => calls.find((c) => c.slice(0, 2).join(' ') === 'run deploy');
+  const serviceSecret = (calls: string[][]) => deployCall(calls)?.find((a) => a.startsWith('--set-secrets='))?.match(/DATABASE_URL=([\w-]+):/)?.[1];
+
+  it('runs the migrations and db:post-migrate in the Job, before the service is deployed', () => {
     const r = run('gcp-deploy.sh');
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('OK: audit_log is append-only.');
-    expect(r.stderr).not.toContain('WARNING');
+    const job = jobCall(r.calls);
+    expect(job).toContain('--command=npx');
+    expect(job).toContain('--args=^@@^--call@@unset npm_config_call; npm run db:deploy');
+    expect(job.find((a) => a.startsWith('--set-secrets='))).toContain('DATABASE_URL_APP=app-runtime-database-url:latest');
+    expect(job).toContain('--update-env-vars=AUDIT_LOG_AUTO_APPLY=true,AUDIT_LOG_APP_ROLE=,APP_ROLE_IN_USE=false');
+    expect(r.calls.indexOf(executeCall(r.calls)[0])).toBeLessThan(r.calls.indexOf(deployCall(r.calls)!));
+    const pkg = JSON.parse(readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')) as { scripts: Record<string, string> };
+    expect(pkg.scripts['db:deploy']).toBe('run-s migrate:deploy db:post-migrate');
   });
 
-  it('warns after the migration and again at the end, and still deploys', () => {
-    const r = run('gcp-deploy.sh', { FAKE_CHECK_STATUS: '3', FAKE_CHECK_OUTPUT: 'audit_log is not partitioned\\n' });
-    expect(r.status).toBe(0);
-    expect(r.calls.some((c) => c.join(' ').startsWith('run deploy'))).toBe(true);
-    expect(r.stderr.match(/WARNING: audit_log is NOT append-only/g)).toHaveLength(2);
-    expect(r.stderr).toContain('  audit_log is not partitioned');
-    expect(r.stderr).toContain('gcp-automation-design.md');
+  it('stops before the service is deployed when the Job fails', () => {
+    const r = run('gcp-deploy.sh', { FAKE_EXECUTE_STATUS: '1' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('nothing was rolled out');
+    expect(deployCall(r.calls)).toBeUndefined();
   });
 
-  it('does not claim the table is unprotected when the check could not run', () => {
-    const r = run('gcp-deploy.sh', { FAKE_CHECK_STATUS: '1', FAKE_CHECK_OUTPUT: 'connect ECONNREFUSED' });
+  it('starts a new service as the restricted role', () => {
+    const r = run('gcp-deploy.sh', { FAKE_NO_SERVICE: 'ERROR: (gcloud.run.services.describe) Cannot find service [app]', FAKE_NO_JOB: '1' });
     expect(r.status).toBe(0);
-    expect(r.stderr).toContain('could not check whether audit_log is append-only');
-    expect(r.stderr).not.toContain('NOT append-only');
+    expect(serviceSecret(r.calls)).toBe('app-runtime-database-url');
+    expect(jobCall(r.calls)).toContain('--set-env-vars=AUDIT_LOG_AUTO_APPLY=true,AUDIT_LOG_APP_ROLE=,APP_ROLE_IN_USE=true');
+  });
+
+  it('keeps an existing service on the role it uses until it is asked to switch', () => {
+    const owner = run('gcp-deploy.sh');
+    expect(serviceSecret(owner.calls)).toBe('app-database-url');
+    expect(owner.stdout).toContain('SWITCH_TO_APP_ROLE=true');
+    expect(serviceSecret(run('gcp-deploy.sh', { SWITCH_TO_APP_ROLE: 'true' }).calls)).toBe('app-runtime-database-url');
+    const switched = { FAKE_SERVICE_JSON: '{"name":"app-runtime-database-url"}' };
+    expect(serviceSecret(run('gcp-deploy.sh', switched).calls)).toBe('app-runtime-database-url');
+    expect(serviceSecret(run('gcp-deploy.sh', { ...switched, SWITCH_TO_APP_ROLE: 'false' }).calls)).toBe('app-database-url');
+  });
+
+  it('does not take an unreadable service for a new one, nor switch without the secret', () => {
+    const denied = run('gcp-deploy.sh', { FAKE_NO_SERVICE: 'ERROR: PERMISSION_DENIED' });
+    expect(denied.status).toBe(1);
+    expect(deployCall(denied.calls)).toBeUndefined();
+    const noSecret = run('gcp-deploy.sh', { FAKE_NO_SECRET: '1', SWITCH_TO_APP_ROLE: 'true' });
+    expect(noSecret.status).toBe(1);
+    expect(noSecret.stderr).toContain('gcp-setup.sh first');
+    const without = run('gcp-deploy.sh', { FAKE_NO_SECRET: '1' });
+    expect(without.status).toBe(0);
+    expect(serviceSecret(without.calls)).toBe('app-database-url');
+    expect(jobCall(without.calls).join(' ')).not.toContain('DATABASE_URL_APP');
+  });
+
+  it('passes the opt-out on and repeats at the end that audit_log was not protected', () => {
+    const r = run('gcp-deploy.sh', { AUDIT_LOG_AUTO_APPLY: 'false' });
+    expect(jobCall(r.calls)).toContain('--update-env-vars=AUDIT_LOG_AUTO_APPLY=false,AUDIT_LOG_APP_ROLE=,APP_ROLE_IN_USE=false');
+    expect(r.stderr).toContain('did not protect audit_log');
   });
 });
 
@@ -141,11 +183,11 @@ describe('gcp-env.sh DATABASE_PROVIDER', () => {
   const DIRECT = 'postgres://u:hunter2@db.prisma.io:5432/postgres?sslmode=require';
   const NEON_FALLBACK = ['DATABASE_URL_PROD=postgres://u:hunter2@ep-x-pooler.example/db', 'DATABASE_URL_UNPOOLED_PROD=postgres://u:hunter2@ep-x.example/db'];
 
-  function runWith(lines: string[]) {
+  function runWith(lines: string[], env: Record<string, string> = {}) {
     const file = path.join(root, '.env.production.local');
     const rest = readFileSync(file, 'utf8').split('\n').filter((l) => !/^(DATABASE_URL|DIRECT_URL)=/.test(l));
     writeFileSync(file, [...rest, ...lines, ''].join('\n'));
-    return run('gcp-deploy.sh');
+    return run('gcp-deploy.sh', env);
   }
   const deployed = (r: ReturnType<typeof run>) => r.calls.find((c) => c.slice(0, 2).join(' ') === 'run deploy');
 
@@ -160,6 +202,20 @@ describe('gcp-env.sh DATABASE_PROVIDER', () => {
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('DATABASE     : prisma-postgres');
+  });
+
+  it('never uses the restricted role on Prisma Postgres, even when its secret exists', () => {
+    const lines = ['DATABASE_PROVIDER=prisma-postgres', `DATABASE_URL=${POOLED}`, `DIRECT_URL=${DIRECT}`];
+    const services: Record<string, string>[] = [{ FAKE_NO_SERVICE: 'Cannot find service [app]' }, { FAKE_SERVICE_JSON: '{"name":"app-runtime-database-url"}' }];
+    for (const env of services) {
+      const r = runWith(lines, env);
+      expect(r.status).toBe(0);
+      expect(deployed(r)?.join(' ')).toContain('DATABASE_URL=app-database-url:');
+      expect(r.calls.map((c) => c.join(' ')).join('\n')).not.toContain('DATABASE_URL_APP=');
+    }
+    const refused = runWith(lines, { SWITCH_TO_APP_ROLE: 'true' });
+    expect(refused.status).toBe(1);
+    expect(deployed(refused)).toBeUndefined();
   });
 
   it.each([

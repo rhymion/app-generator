@@ -1,7 +1,7 @@
 // Reports whether audit_log is append-only in the database in DIRECT_URL / DATABASE_URL. Read-only.
-// Called by scripts/gcp-deploy.sh after the migration. Exit status: 0 protected, 3 not protected
-// (one line per problem on stdout), anything else could not check (1 is also what npx and tsx exit
-// with when they fail to start). See docs/knowledge/audit-log-append-only.md.
+// For an operator (`npx tsx scripts/check-audit-log-sql.ts`); a deploy checks and repairs by itself
+// (scripts/db-post-migrate.ts). Exit status: 0 protected, 3 not protected (one line per problem on
+// stdout), anything else could not check. See docs/knowledge/audit-log-append-only.md.
 import path from 'node:path';
 import { loadEnvConfig } from '@next/env';
 loadEnvConfig(path.resolve(process.cwd()), process.env.NODE_ENV !== 'production');

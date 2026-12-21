@@ -27,18 +27,20 @@ digest chain makes a privileged change visible.
   partition key, so the Prisma model has `@@id([id, created_at])`. Prisma cannot declare partitioning; the SQL template converts
   the table (idempotent) and adds a default partition. A table that already has rows keeps all of them: the template creates
   a partition for every month present before it copies the rows back, so none ends up in the default partition
-  (Issue #1538; tested by `cypress/e2e/api/audit_log_conversion.cy.ts`). `prisma db push` and `prisma migrate dev` leave a partitioned parent
+  (Issue #1538; tested by `cypress/e2e/api/audit_log_conversion.cy.ts`). The conversion also gives every role other than the
+  owner the `SELECT` and `INSERT` it had on the old table, and nothing more. On a table that is partitioned already, the
+  template moves rows out of the default partition into monthly partitions (Issue #1550). `prisma db push` and `prisma migrate dev` leave a partitioned parent
   table alone (checked: no drift reported, nothing recreated). `audit_log_create_month_partition(timestamptz)` creates a
   monthly partition (`SECURITY DEFINER` with a pinned `search_path`, `EXECUTE` revoked from `PUBLIC` and granted to the application
   role by `audit_log_app_role.sql`, so the restricted role can create next month's partition without owning the table); create next month's ahead of time (`npm run audit-log:digest -- ensure-partitions`, run as the owner),
-  because it cannot be created once the default partition holds rows for that month (recovery: "Recovering when the
-  default partition already holds a month's rows" below).
-- **Grants on partitions.** `ALTER DEFAULT PRIVILEGES` for the application role also applies to every new partition, so the
+  because it cannot be created once the default partition holds rows for that month (see "When the default partition holds
+  a month's rows" below).
+- **Grants.** `ALTER DEFAULT PRIVILEGES` for the application role also applies to every new partition, so the
   role would hold `UPDATE` and `DELETE` on each one directly. `audit_log_revoke_partition_writes()` revokes everything but
-  `SELECT` and `INSERT` on every partition from every role other than the owner. Both SQL files call it, and so does
-  `audit_log_create_month_partition()` for a partition it creates.
-- **Deploy check.** `scripts/check-audit-log-sql.ts` reports, read-only, whether `audit_log` is partitioned and has the trigger.
-  `scripts/gcp-deploy.sh` runs it after the migration and prints a warning when it is not.
+  `SELECT` and `INSERT` on `audit_log`, its partitions and `audit_log_digest` from every role other than the owner. Both SQL
+  files call it, and so does `audit_log_create_month_partition()` for a partition it creates.
+- **Deploy step.** Every deploy checks the database and applies what is missing: see "What every deploy does" below.
+  `npx tsx scripts/check-audit-log-sql.ts` reports the state read-only (exit 0 protected, 3 not protected).
 - **Test databases.** `prisma db push` does not run SQL, so `npm run db:apply-audit-log-sql` runs after it (in `setup` and every
   `test:e2e*` script). `resetTestDatabase()` empties `audit_log` and `audit_log_digest` with `TRUNCATE` as the owner, because the
   trigger rejects `DELETE` (`TRUNCATE` is not seen by row triggers).
@@ -192,28 +194,44 @@ id without a foreign key, so the row keeps it after the key is revoked. `GET /ap
    `ALTER TABLE audit_log ADD COLUMN request_id TEXT;`. On a partitioned `audit_log` the statement runs on the parent and
    reaches every partition; it needs no `UPDATE`, so the append-only trigger does not object. Run it as the owner.
 
-1. Add `prisma/sql/audit_log_append_only.sql` to one of your own Prisma migrations (a hand-edited `migration.sql`; the
-   generator ships no migrations). Clean up any existing `audit_log.metadata` that holds personal data first: afterwards no
-   row can be changed. See "Putting the SQL into a migration" below.
-2. Create the application role with SQL `CREATE ROLE` (roles made in the Neon console or API are `neon_superuser` members),
-   apply `audit_log_app_role.sql` for it, and switch the application's connection string to it. Migrations and the retention
-   procedure keep using the owner role. The role-and-connection steps (password, connection strings, per-branch roles,
-   verification) are listed under "Switching the application to the restricted role" below.
-   That template covers `audit_log`, its partitions and `audit_log_digest` only. Give the role its rights on every other table yourself
-   (for example `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`, plus `USAGE` on sequences) and set
-   `ALTER DEFAULT PRIVILEGES` as the owner so tables created by later migrations are covered too. Make these grants
-   **before** you apply `audit_log_append_only.sql` and `audit_log_app_role.sql`: a broad grant made later gives `UPDATE` and
-   `DELETE` on `audit_log` back. After any later `GRANT ... ON ALL TABLES`, apply both files again.
-   Re-run `audit_log_append_only.sql` on an existing database to pick up a newer version of its functions.
-3. Provide write-once storage (see "Write-once storage adapters" below) and schedule the digest job against it.
+1. Nothing for the partitions, the triggers and the restricted role: each deploy sets them up ("What every deploy does"
+   below). Clean up any existing `audit_log.metadata` that holds personal data **before** the first deploy with this version:
+   afterwards no row can be changed. Add the SQL to your own migrations as well, so the change is visible in your repository
+   ("Putting the SQL into a migration" below).
+2. In an environment that ran before this version, switch the application to the restricted role when you are ready ("The
+   restricted application role" below). A new environment uses it from the first deploy.
+3. Provide write-once storage (see "Write-once storage adapters" above) and schedule the digest job against it.
 4. Define the retention procedure: when a partition passes the online retention period, export it, copy the file to the write-once
    bucket, then as the owner `ALTER TABLE audit_log DETACH PARTITION audit_log_YYYY_MM; DROP TABLE audit_log_YYYY_MM;` and log the
    run. No row-level `DELETE` is involved.
 5. Limit who holds owner-role and database console access and keep a record of its use.
 
+### What every deploy does
+
+`npm run db:post-migrate` (`scripts/db-post-migrate.ts`) runs after the migrations, as the owner (`DIRECT_URL`, else
+`DATABASE_URL`), and before the new version goes live: in `scripts/db-create.sh` on Vercel, and in the `app-migrate` Job on GCP
+(`npm run db:deploy` = `migrate:deploy` + `db:post-migrate`). It looks at the real database, not at files, so it also covers a
+missed migration and a database built by `db push`. **Any failure stops the deploy**, and the old version keeps running.
+
+| Step | Checks | Sets when missing |
+|---|---|---|
+| 1. `audit_log` | partitioned; both triggers enabled; the function bodies equal the SQL file; partitions of this and next month; default partition empty; no role but the owner has more than `SELECT` and `INSERT` | applies `audit_log_append_only.sql`, in one transaction, and checks again |
+| 2. Search indexes | each index of `scripts/create-gin-indexes.sql` exists | `CREATE INDEX CONCURRENTLY` for the missing ones |
+| 3. Restricted role | see "The restricted application role" | the role, its privileges and default privileges (skipped on Prisma Postgres) |
+
+- When nothing is missing, nothing is written and `audit_log` is not locked. Step 1 is committed before the others, so it does
+  not depend on the role.
+- **Large tables.** Step 1 locks `audit_log` while it copies the rows, and requests that write to it wait. To choose the time
+  yourself, set `AUDIT_LOG_AUTO_APPLY=false` in `.env.production.local` (GCP: read by `gcp-deploy.sh`; Vercel: injected by
+  `vercel-setup.sh`). The deploy then prints what is missing and goes on; step 3 is skipped while the functions do not exist (and the
+  deploy stops then if the application already uses the restricted role). Run
+  `npm run db:apply-audit-log-sql` as the owner in a quiet period, then remove the setting. A Cloud Run Job stops after 10
+  minutes by default (`gcloud run jobs update app-migrate --task-timeout=...`); a stopped conversion changes nothing.
+- The step gives up after waiting 60 seconds for a lock that another transaction holds, and waits up to 10 minutes for another deploy.
+
 ### Which SQL file does what
 
-Both are needed. `npm run db:apply-audit-log-sql` applies the first one, and also the second one when `AUDIT_LOG_APP_ROLE`
+`npm run db:apply-audit-log-sql` applies the first one unconditionally, and also the second one when `AUDIT_LOG_APP_ROLE`
 names the application role. It connects with `DIRECT_URL` (or `DATABASE_URL`), which must be the owner, and is safe to repeat.
 
 | File | Protects against | Without it |
@@ -223,13 +241,20 @@ names the application role. It connects with `DIRECT_URL` (or `DATABASE_URL`), w
 
 ### Putting the SQL into a migration
 
-With the SQL in a migration, a new database is protected from its first deploy.
+The deploy protects the database either way; a migration keeps the change visible and reviewable in your repository.
 
-1. `npx prisma migrate dev --create-only --name audit_log_append_only`, then replace the content of the new `migration.sql` with
-   the content of `prisma/sql/audit_log_append_only.sql`. It must come after the migration that creates `audit_log`,
-   `audit_log_digest` and `user`.
-2. Leave `audit_log_app_role.sql` out: it names a role that does not exist in a new database. Apply it once per database, after
-   the role exists.
+```bash
+npm run db:add-audit-log-migration   # then review, commit, and npm run prj:sync
+```
+
+- It writes one new migration with the current file into `../prj/prisma/migrations` (or `prisma/migrations` when there is no
+  `prj/`), dated after the latest one. It does nothing when a migration already holds the current version, or while no migration
+  creates `audit_log`, `audit_log_digest` and `user`. It never edits an existing migration.
+- The version is the first line of the SQL file. A copy without that line is older, and gets a new migration. When you change
+  a statement in the file, raise the version (`code_generator/tests/test_add_audit_log_migration.py` fails otherwise).
+- It is not part of `generate-code`, which also runs in Docker and Vercel builds, where a migration that is not in the repository
+  would be wrong.
+- Leave `audit_log_app_role.sql` out of migrations: the deploy step applies it.
 
 An existing database, with rows or without, is converted by the same migration. `audit_log` is locked while its rows are
 copied, so deploy it in a quiet period when the table is large. Run on an already converted database, it changes nothing.
@@ -240,102 +265,92 @@ changed: the script runs as one transaction. To recover, replace the content of 
 the failed run with `npx prisma migrate resolve --rolled-back <migration name>` (as the owner), and deploy again. Where the old
 copy was already applied successfully, leave that migration alone and add a new one with the current file instead.
 
-## Switching the application to the restricted role
+## The restricted application role
 
-Not possible on Prisma Postgres, which refuses `CREATE ROLE`; what remains there is in
+The application should connect as a role that does not own the tables: the owner can disable the trigger or `TRUNCATE`. The
+role is `app_runtime`; set `AUDIT_LOG_APP_ROLE` in `.env.production.local` for another name (lower-case letters, digits and `_`).
+
+Not possible on Prisma Postgres, which refuses `CREATE ROLE`: the deploy skips this step there. What remains is in
 [prisma-postgres.md](prisma-postgres.md).
 
-A consumer's own runbook is the place for its exact commands; a consumer generated from this repository that follows the
-steps below ends with a working restricted role. The reference runbook of the app-template consumer is
-`docs/knowledge/audit-log-operations.md` in that repository.
+### What the deploy prepares
 
-These steps change a deployed database. A person with access to it performs them; an automated agent does not, and no
-password or connection string is ever passed on a command line or recorded in a repository.
+As the owner, on every deploy, only what is missing (`scripts/app-role.ts`):
 
-1. **`CREATE ROLE ... LOGIN` sets no password.** Until one is set, a connection as the role fails with
-   `password authentication failed`.
-2. **Set the password with a plaintext `ALTER ROLE`, fed through standard input.** Neon does not accept a hashed password,
-   which is what psql's `\password` sends, and a role created with SQL needs a high-entropy password (generate a long random
-   one). Feed `ALTER ROLE app_runtime PASSWORD '...'` to `psql` on standard input, so the password appears neither in the
-   process arguments nor in the psql history.
-3. **Assemble the connection strings by hand.** The Neon console's Connect dialog lists only roles that Neon manages, so a
-   role created with SQL is not offered. `DATABASE_URL` is the restricted role with the pooled host; `DIRECT_URL` is the
-   owner with the unpooled host (read only by the Prisma CLI for `migrate deploy`).
-4. **Create the role on every Neon branch.** Neon roles belong to a branch: staging and production each need their own
-   `app_runtime`, with its own password.
-5. **Verify as the restricted role, with its own credentials.** When switching `PGUSER` in a shell, switch `PGPASSWORD` as
-   well; a leftover owner password makes a wrong-password failure indistinguishable from a missing grant. `SELECT
-   current_user` returns `app_runtime`, and `TRUNCATE audit_log` fails with `permission denied`.
-6. **Record the restricted role's URL so a re-run keeps it.** `scripts/vercel-setup.sh` and
-   `scripts/vercel-env.sh inject` inject the owner's pooled URL as `DATABASE_URL`, which would overwrite a
-   `DATABASE_URL` set to the restricted role. Put the role's pooled connection string in `.env.production.local` as
-   `DATABASE_URL_APP_PROD` (Production) and `DATABASE_URL_APP_STAGING` (Preview). When one is set, the script injects it
-   as `DATABASE_URL` for that target and says so; `DIRECT_URL` stays the owner's unpooled URL, because migrations need
-   the owner. When it is not set, every run prints a warning that `DATABASE_URL` is being set to the owner's URL. The
-   script never creates the role or handles its password beyond reading that file. Re-running it on branches that also
-   have `app_runtime` is supported: Step A always asks `neonctl` for the owner role's URLs by name (`NEON_OWNER_ROLE`,
-   default `neondb_owner`; set it in `.env.production.local` if the owner role has another name), so the second role does
-   not make it fail with `Multiple roles found for the branch`.
-7. **Create the search indexes as the owner.** The generated `ensureSearchIndexes()` (`lib/db-init.ts`, run from
-   `instrumentation.ts` on every cold start) reads `pg_indexes` and runs `CREATE INDEX CONCURRENTLY` only for indexes that
-   are missing. A role that does not own the tables cannot create them (`42501`, `must be owner of table`), so it logs one
-   warning naming the missing indexes and skips them. After the switch, and after any deploy that adds a searchable field
-   or an `x-trigram-filter` column, run `scripts/create-gin-indexes.sql` as the owner (`DIRECT_URL`). With every index
-   present the function does nothing and logs nothing.
+1. The role exists, with `LOGIN`. An existing role that is a superuser, owns tables, or is a member of the owner role or of
+   `neon_superuser` is reported and not changed, and the deploy stops. So does an owner that may not create roles.
+2. `USAGE` on the schema; `SELECT, INSERT, UPDATE, DELETE` on your tables; `USAGE, SELECT` on sequences; `SELECT` on views.
+   `_prisma_migrations` is left out.
+3. `ALTER DEFAULT PRIVILEGES`, so tables of later migrations are covered.
+4. `SELECT` and `INSERT` only on `audit_log`, its partitions and `audit_log_digest`. A broad grant made by hand is reduced
+   again. 2 to 4 are one transaction.
+5. With a connection string: sign in as the role, read, insert (rolled back), and check that it cannot change `audit_log`.
+
+### Where the connection string comes from
+
+The setup scripts generate the password once and record the pooled connection string in `.env.production.local`. A re-run keeps it.
+The password is in no migration, process argument or log line. PostgreSQL receives it in plain text over the encrypted connection,
+because Neon does not accept a hashed one.
+
+| | In use | Prepared, application still the owner | Reaches the deploy as |
+|---|---|---|---|
+| GCP | `DATABASE_URL_APP`; the service mounts the secret `app-runtime-database-url` | the same, but the service mounts `app-database-url` | secret on the `app-migrate` Job |
+| Vercel Production | `DATABASE_URL_APP_PROD` | `DATABASE_URL_APP_PROD_PREPARED` | variable `DATABASE_URL_APP` |
+| Vercel Preview | `DATABASE_URL_APP_STAGING` | `DATABASE_URL_APP_STAGING_PREPARED` | variable `DATABASE_URL_APP` |
+
+`DIRECT_URL` stays the owner. Neon roles belong to a branch, so Production and Preview have different passwords. GCP and Vercel
+deployments of the same database share one.
+
+### Switching the application to the restricted role
+
+- **New environment** (no Cloud Run service yet, or no `DATABASE_URL` on that Vercel target): uses the role from the first deploy.
+- **Existing environment**: prepared, but not switched, because a privilege your own code needs may be missing (`TRUNCATE`, DDL,
+  another schema). Try Preview first.
+
+  | | Switch | Back to the owner |
+  |---|---|---|
+  | GCP | `bash scripts/gcp-setup.sh` once, then `SWITCH_TO_APP_ROLE=true bash scripts/gcp-deploy.sh` | `SWITCH_TO_APP_ROLE=false bash scripts/gcp-deploy.sh` |
+  | Vercel | run `vercel-setup.sh` and deploy once, then `SWITCH_TO_APP_ROLE=preview` (or `production`) `bash scripts/vercel-setup.sh` and deploy | rename `DATABASE_URL_APP_...` to `DATABASE_URL_APP_..._PREPARED` in `.env.production.local`, `bash scripts/vercel-env.sh inject <target>`, deploy |
+
+  Later deploys keep the choice. The deploy signs in as the role before the new version goes live, and stops if that fails.
+- **Switched by hand before this version**: nothing to do. `gcp-setup.sh` records a `DATABASE_URL` that already uses the role, and
+  a recorded `DATABASE_URL_APP_PROD` / `_STAGING` keeps its meaning.
+
+### Rotating the password
+
+Never automatic. A role has one password, so connections opened between steps 2 and 3 fail; do it in a quiet period.
+
+1. New password in `.env.production.local` and the secret store: `ROTATE_APP_ROLE_PASSWORD=true bash scripts/gcp-setup.sh`, or
+   `ROTATE_APP_ROLE_PASSWORD=production` (or `preview`) `bash scripts/vercel-setup.sh`. Run both when both use the database: rotate
+   with one, then run the other without the option.
+2. Set it in the database, as the owner: `SEED_COMMAND=db:set-app-role-password bash scripts/gcp-seed.sh`, or
+   `SEED_COMMAND=db:set-app-role-password bash scripts/vercel-seed.sh [--prod]`.
+3. Deploy, so every instance uses the new string.
+
+Step 2 is also the answer to `the password in its connection string is refused`, for example on a Neon branch copied from one that
+already had the role. Anything else that signs in as the role (the task runner's own secrets file) needs the new string too.
 
 The scheduled task `audit_log_ensure_partitions` writes a completion record to `scheduled_task_run`. If that table is
 missing from the database, the run fails with `The table public.scheduled_task_run does not exist in the current
 database`; see "Consumer migration" in `docs/knowledge/scheduled-task-operations.md`.
 
-## Recovering when the default partition already holds a month's rows
+## When the default partition holds a month's rows
 
-If `audit_log_ensure_partitions` (or `ensure-partitions`) did not run before a month began — for example because nothing
-called the scheduled tasks at all — that month's rows land in `audit_log_default`, and creating the month's partition then
-fails:
+If `audit_log_ensure_partitions` (or `ensure-partitions`) did not run before a month began, for example because nothing
+called the scheduled tasks, that month's rows land in `audit_log_default`, and creating the month's partition fails:
 
 ```
 updated partition constraint for default partition "audit_log_default" would be violated by some row
 ```
 
-(Prisma reports it as `Raw query failed. Code: 23514`.) The rows cannot be moved with `DELETE`: the append-only trigger
-rejects it for the owner too (`audit_log_default is append-only: DELETE is not allowed`). The procedure below moves them
-without changing any row. Checked on PostgreSQL 18 against a database set up with this repository's
-`audit_log_append_only.sql` and `audit_log_app_role.sql`: 900 rows of two months in the default partition, the partition
-creation failing as above, then the procedure; the rows afterwards were identical (same MD5 over every row in
-`created_at`, `id` order), so `verify` has nothing to report for them, and the restricted role could still `INSERT`
-and still could not `DELETE`. `verify` itself was not run in that check: run it before step 3.
+(Prisma reports it as `Raw query failed. Code: 23514`.) No row is lost. **The next deploy repairs it**; to repair it without a
+deploy, run `npm run db:apply-audit-log-sql` as the owner in a quiet period.
 
-Run it as the owner, during a quiet period, after a backup. These steps change a deployed database; a person with
-access to it performs them (see "Switching the application to the restricted role" for the same rule).
-
-1. In one transaction, swap the default partition out and move its rows through the parent:
-
-   ```sql
-   BEGIN;
-   ALTER TABLE audit_log DETACH PARTITION audit_log_default;
-   ALTER TABLE audit_log_default RENAME TO audit_log_default_old;
-   CREATE TABLE audit_log_default PARTITION OF audit_log DEFAULT;
-   -- one monthly partition for every month that has rows in the old default
-   SELECT DISTINCT audit_log_create_month_partition(
-            date_trunc('month', created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-     FROM audit_log_default_old;
-   INSERT INTO audit_log SELECT * FROM audit_log_default_old;
-   -- expect equal counts, and 0 rows left in the new default
-   SELECT (SELECT count(*) FROM audit_log_default_old) AS moved_from,
-          (SELECT count(*) FROM audit_log_default)     AS in_new_default;
-   COMMIT;
-   ```
-
-   A partition created with `PARTITION OF` gets the parent's indexes and the append-only row trigger automatically.
-   `audit_log_app_role.sql` grants the application role on the parent only, which is where the application reads and
-   writes, so the new tables need no grant of their own; if your own runbook granted anything on `audit_log_default`,
-   repeat it for the new one. When default privileges are set for the application role, the new default partition gets its
-   write grants too: run `SELECT audit_log_revoke_partition_writes();` before the `COMMIT`. `INSERT ... SELECT *` works because the old default has the parent's column order.
-2. Run `audit_log_ensure_partitions` (or `npm run audit-log:digest -- ensure-partitions`) and `verify`
-   (`audit_log_digest_verify`). Both must pass.
-3. `DROP TABLE audit_log_default_old;` Do not leave it lying around: **a detached partition loses the cloned
-   append-only trigger** (checked on PostgreSQL 18), so until it is dropped its rows can be changed by the owner,
-   and nothing reads them any more. The application role has no grant on it.
+The SQL file does this for every month found there, in one transaction: it detaches the default partition, creates a new one and
+the monthly partitions, inserts the rows through `audit_log`, and drops the detached table. The rows cannot be moved with `DELETE`,
+because the trigger rejects it for the owner too. They stay identical, so existing digests still verify
+(`cypress/e2e/api/audit_log_conversion.cy.ts` compares an MD5 over every row). `audit_log_create_month_partition()` does not
+repair: the application role may call it, and moving rows is left to the owner.
 
 Prevent a repeat by making sure something calls the scheduled tasks (`scheduled-task-operations.md`, "Nothing calls this
 unless something outside the repo calls it").
