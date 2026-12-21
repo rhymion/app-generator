@@ -11,6 +11,8 @@
 # Usage:
 #   ./scripts/gcp-setup.sh             # live run
 #   DRY_RUN=true ./scripts/gcp-setup.sh  # echo all write commands, no GCP changes
+#   ROTATE_APP_ROLE_PASSWORD=true ./scripts/gcp-setup.sh  # new password for the restricted
+#       database role; follow "Rotating the password" in docs/knowledge/audit-log-append-only.md
 #
 # Prerequisites: gcloud CLI, curl, docker
 # Must run before: scripts/gcp-deploy.sh (this script creates the Artifact
@@ -20,6 +22,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/gcp-env.sh"
+# shellcheck source=db-app-role.sh disable=SC1091
+source "${SCRIPT_DIR}/db-app-role.sh"
 
 # Derive PROJECT_NUMBER from PROJECT_ID at runtime (do not store in .env)
 PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')
@@ -267,12 +271,30 @@ for db in dbs:
 fi
 export REDIS_URL
 
+# ── Step 4.6: Restricted database role ───────────────────────────────────────
+# Records the connection string of the role the application runs as
+# (DATABASE_URL_APP) and stores it as a secret of its own in Step 5. The role is
+# created by the app-migrate Job, and gcp-deploy.sh decides which of the two
+# secrets the service uses. A re-run keeps the password.
+echo ""
+echo "=== Step 4.6: Restricted database role (${APP_DB_ROLE}) ==="
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[DRY-RUN] Would make sure DATABASE_URL_APP in .env.production.local holds the connection string of ${APP_DB_ROLE} (value not shown)"
+else
+  if [[ "${ROTATE_APP_ROLE_PASSWORD:-false}" == "true" ]]; then
+    _app_role_rotate_url DATABASE_URL_APP
+  else
+    _app_role_ensure_url DATABASE_URL_APP "$DATABASE_URL"
+  fi
+fi
+
 # ── Step 5: Secret Manager ────────────────────────────────────────────────────
 echo ""
 echo "=== Step 5: Secret Manager ==="
 
 upsert_secret "app-database-url"        "$DATABASE_URL"
 upsert_secret "app-direct-database-url" "$DIRECT_URL"
+upsert_secret "app-runtime-database-url" "${DATABASE_URL_APP:-}"
 upsert_secret "app-nextauth-secret"     "$AUTH_SECRET"
 upsert_secret "app-auth-secret"         "$AUTH_SECRET"
 upsert_secret "app-gcs-bucket-name"     "$GCS_BUCKET"

@@ -355,17 +355,26 @@ vercel_env_inject() {
   # string as DATABASE_URL_APP_PROD / DATABASE_URL_APP_STAGING in
   # .env.production.local (Issue #1174). When it is set, it is what gets injected as
   # DATABASE_URL, so re-running this script keeps the restricted role. DIRECT_URL stays
-  # the owner's unpooled URL: migrations need the owner. The role's password is only
-  # ever read from .env.production.local, never created or logged here.
+  # the owner's unpooled URL: migrations need the owner. vercel-setup.sh generates the
+  # string (Issue #1552); one it prepared for an environment that still runs as the owner
+  # is kept as DATABASE_URL_APP_*_PREPARED. Either is also injected as DATABASE_URL_APP,
+  # which the build (npm run db:post-migrate) reads to create and check the role.
   local app_url_name="DATABASE_URL_APP_PROD"
   [[ "$target" == "preview" ]] && app_url_name="DATABASE_URL_APP_STAGING"
+  local prepared_name="${app_url_name}_PREPARED"
   if [[ -n "${!app_url_name:-}" ]]; then
     db_url="${!app_url_name}"
     echo "  DATABASE_URL (${target}): using the restricted-role URL from ${app_url_name}." >&2
+  elif [[ -n "${!prepared_name:-}" ]]; then
+    echo "WARNING: ${app_url_name} is not set, so DATABASE_URL (${target}) is set to the OWNER's pooled URL. The restricted role is prepared; switch to it with SWITCH_TO_APP_ROLE=${target} bash scripts/vercel-setup.sh (docs/knowledge/audit-log-append-only.md)." >&2
   else
     echo "WARNING: ${app_url_name} is not set, so DATABASE_URL (${target}) is set to the OWNER's pooled URL. If this app runs as the restricted audit_log role, this overwrites it. Record the role's connection string as ${app_url_name} in .env.production.local and re-run (docs/knowledge/audit-log-append-only.md)." >&2
   fi
   inject_var DATABASE_URL "$db_url" "$target"
+  inject_var DATABASE_URL_APP "${!app_url_name:-${!prepared_name:-}}" "$target"
+  # Settings of the step after the migrations.
+  inject_var AUDIT_LOG_APP_ROLE "${AUDIT_LOG_APP_ROLE:-}" "$target"
+  inject_var AUDIT_LOG_AUTO_APPLY "${AUDIT_LOG_AUTO_APPLY:-true}" "$target"
   # DIRECT_URL: the unpooled Neon endpoint, consumed by prisma.config.ts for
   # `migrate:deploy` (both the one-time run in vercel-setup.sh Steps 3/5 and
   # the migrate:deploy embedded in `vercel-build`, which runs on every Vercel

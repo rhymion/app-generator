@@ -61,6 +61,10 @@ DIRECT_URL="${DIRECT_URL:-${DATABASE_URL_UNPOOLED_PROD:-}}"
 : "${DATABASE_URL:?DATABASE_URL is required — set in .env.production.local (Neon pooled connection string), or run scripts/vercel-setup.sh first to derive DATABASE_URL_PROD automatically}"
 : "${DIRECT_URL:?DIRECT_URL is required — set in .env.production.local (Neon direct/unpooled connection string, used by the app-migrate Job; see docs/knowledge/prisma-direct-vs-pooled-connection.md), or run scripts/vercel-setup.sh first to derive DATABASE_URL_UNPOOLED_PROD automatically}"
 
+# DATABASE_URL_APP: connection string of the restricted database role the
+# application runs as. Written by gcp-setup.sh (scripts/db-app-role.sh).
+DATABASE_URL_APP="${DATABASE_URL_APP:-}"
+
 # AUTH_SECRET: generate-once-persist (if unset, generates and writes back to .env.production.local)
 if [[ -z "${AUTH_SECRET:-}" ]]; then
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
@@ -122,7 +126,7 @@ REDIS_URL="${REDIS_URL:-}"
 
 export PROJECT_ID REGION SERVICE_NAME
 export SA_NAME SA_EMAIL REPO_NAME GCS_BUCKET
-export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL REDIS_URL
+export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL DATABASE_URL_APP REDIS_URL
 export AUTH_SECRET UPSTASH_EMAIL UPSTASH_API_KEY PRISMA_ACCELERATE_API_KEY
 export PRISMA_POOL_MAX CRON_SECRET
 export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
