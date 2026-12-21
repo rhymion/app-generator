@@ -37,7 +37,7 @@ printf '%s=%s\\n' "$3/$5" "$(cat)" >> "$INJECT_LOG"
     envFile,
     [
       '# kept', 'VERCEL_PROJECT_NAME=p', 'REDIS_URL=r', 'AUTH_SECRET=a', 'CRON_SECRET=c', 'AUTH_SECRET_STAGING=as', 'CRON_SECRET_STAGING=cs',
-      `DATABASE_URL_PROD="${OWNER_PROD.replace('$', '\\$')}"`, 'DATABASE_URL_UNPOOLED_PROD=postgresql://owner:o1@prod.example/neondb',
+      `DATABASE_URL_PROD="${OWNER_PROD.replace(/\\/g, '\\\\').replace(/\$/g, '\\$')}"`, 'DATABASE_URL_UNPOOLED_PROD=postgresql://owner:o1@prod.example/neondb',
       `DATABASE_URL_STAGING="${OWNER_STAGING}"`, 'DATABASE_URL_UNPOOLED_STAGING=postgresql://owner:o2@staging.example/neondb', '',
     ].join('\n'),
   );
