@@ -12,7 +12,7 @@ loadEnvConfig(path.resolve(process.cwd()), process.env.NODE_ENV !== 'production'
 import { Client } from 'pg';
 import { ensureAuditLogAppendOnly } from '../lib/audit-log-integrity/ensure';
 import { pinSslModeVerifyFull } from '../lib/db-url';
-import { appRoleConfig, ensureAppRole, ensureSearchIndexes, setAppRolePassword } from './app-role';
+import { appRoleConfig, ensureAppRole, ensureSearchIndexes, setAppRolePassword, supportsAppRole } from './app-role';
 
 const log = (line: string) => console.log(`[db:post-migrate] ${line}`);
 
@@ -48,6 +48,11 @@ async function main(): Promise<void> {
       log('audit_log: to keep the change visible in the repository, add it to the migrations: npm run db:add-audit-log-migration');
     }
     await ensureSearchIndexes(client, log);
+    if (!supportsAppRole(ownerUrl)) {
+      if (config.inUse) throw new Error(`the application connects as ${config.role}, but Prisma Postgres has no custom roles`);
+      log('app role: skipped, Prisma Postgres has no custom roles (docs/knowledge/prisma-postgres.md)');
+      return;
+    }
     const { rows } = await client.query<{ ready: boolean }>(
       `SELECT to_regprocedure('public.audit_log_create_month_partition(timestamptz)') IS NOT NULL AS ready`,
     );

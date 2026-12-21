@@ -105,7 +105,10 @@ the same environment: still 4 module evaluations, but exactly 1 pool
 created and 1 live connection group — the `× PRISMA_POOL_MAX` term is now
 actually true, not just assumed.
 
-## Does not apply to Prisma Postgres / Accelerate (`prisma+postgres://`)
+## Does not apply to Accelerate (`prisma+postgres://`)
+
+Prisma Postgres reached over its ordinary `postgres://` URL (`pooled.db.prisma.io`) takes the `PrismaPg` branch, so
+`PRISMA_POOL_MAX` does apply there. Its pooler limits are in [prisma-postgres.md](prisma-postgres.md).
 
 `PRISMA_POOL_MAX` has **no effect** when `lib/prisma.ts` takes its
 `PRISMA_DATABASE_URL` (Accelerate) branch. That branch constructs the

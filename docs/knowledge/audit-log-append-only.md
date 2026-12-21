@@ -217,7 +217,7 @@ missed migration and a database built by `db push`. **Any failure stops the depl
 |---|---|---|
 | 1. `audit_log` | partitioned; both triggers enabled; the function bodies equal the SQL file; partitions of this and next month; default partition empty; no role but the owner has more than `SELECT` and `INSERT` | applies `audit_log_append_only.sql`, in one transaction, and checks again |
 | 2. Search indexes | each index of `scripts/create-gin-indexes.sql` exists | `CREATE INDEX CONCURRENTLY` for the missing ones |
-| 3. Restricted role | see "The restricted application role" | the role, its privileges and default privileges |
+| 3. Restricted role | see "The restricted application role" | the role, its privileges and default privileges (skipped on Prisma Postgres) |
 
 - When nothing is missing, nothing is written and `audit_log` is not locked. Step 1 is committed before the others, so it does
   not depend on the role.
@@ -269,6 +269,9 @@ copy was already applied successfully, leave that migration alone and add a new 
 
 The application should connect as a role that does not own the tables: the owner can disable the trigger or `TRUNCATE`. The
 role is `app_runtime`; set `AUDIT_LOG_APP_ROLE` in `.env.production.local` for another name (lower-case letters, digits and `_`).
+
+Not possible on Prisma Postgres, which refuses `CREATE ROLE`: the deploy skips this step there. What remains is in
+[prisma-postgres.md](prisma-postgres.md).
 
 ### What the deploy prepares
 

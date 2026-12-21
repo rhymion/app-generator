@@ -130,6 +130,13 @@ describe('vercel-setup.sh Step D', () => {
 });
 
 describe('gcp-setup.sh Step 4.6', () => {
+  it('records nothing on Prisma Postgres, which has no custom roles', () => {
+    const r = gcp({ DATABASE_PROVIDER: 'prisma-postgres' });
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('[SKIP] Prisma Postgres');
+    expect(r.output).not.toContain('generated a password');
+  });
+
   it('generates the string once, without showing it', () => {
     const r = gcp();
     expect(r.status, r.output).toBe(0);

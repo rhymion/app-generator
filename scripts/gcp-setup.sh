@@ -137,7 +137,7 @@ fi
 run gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
 # ── Step 3: [retired] Cloud SQL provisioning ─────────────────────────────────
-# The DB moved to Neon (DATABASE_URL/DIRECT_URL come from .env.production.local
+# The DB is Neon or Prisma Postgres (DATABASE_URL/DIRECT_URL come from .env.production.local
 # via gcp-env.sh) — there is no GCP-side database instance left to provision.
 # See docs/knowledge/gcp-automation-design.md.
 
@@ -278,7 +278,9 @@ export REDIS_URL
 # secrets the service uses. A re-run keeps the password.
 echo ""
 echo "=== Step 4.6: Restricted database role (${APP_DB_ROLE}) ==="
-if [[ "$DRY_RUN" == "true" ]]; then
+if [[ "${DATABASE_PROVIDER:-neon}" == "prisma-postgres" ]]; then
+  echo "[SKIP] Prisma Postgres has no custom roles (docs/knowledge/prisma-postgres.md)"
+elif [[ "$DRY_RUN" == "true" ]]; then
   echo "[DRY-RUN] Would make sure DATABASE_URL_APP in .env.production.local holds the connection string of ${APP_DB_ROLE} (value not shown)"
 else
   if [[ "${ROTATE_APP_ROLE_PASSWORD:-false}" == "true" ]]; then
@@ -294,7 +296,9 @@ echo "=== Step 5: Secret Manager ==="
 
 upsert_secret "app-database-url"        "$DATABASE_URL"
 upsert_secret "app-direct-database-url" "$DIRECT_URL"
-upsert_secret "app-runtime-database-url" "${DATABASE_URL_APP:-}"
+if [[ "$DATABASE_PROVIDER" != "prisma-postgres" ]]; then
+  upsert_secret "app-runtime-database-url" "${DATABASE_URL_APP:-}"
+fi
 upsert_secret "app-nextauth-secret"     "$AUTH_SECRET"
 upsert_secret "app-auth-secret"         "$AUTH_SECRET"
 upsert_secret "app-gcs-bucket-name"     "$GCS_BUCKET"

@@ -53,6 +53,15 @@ export function appRoleConfig(env: Record<string, string | undefined>): AppRoleC
   return { role };
 }
 
+/** Prisma Postgres refuses CREATE ROLE, so there is no restricted role to prepare. See docs/knowledge/prisma-postgres.md. */
+export function supportsAppRole(ownerUrl: string): boolean {
+  try {
+    return !new URL(ownerUrl).hostname.endsWith('.prisma.io');
+  } catch {
+    return true;
+  }
+}
+
 function errorCode(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
 }

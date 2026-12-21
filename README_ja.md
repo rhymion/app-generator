@@ -80,7 +80,7 @@ YAML スキーマ定義から本番対応の Web アプリケーションを生�
 - 高速 TTFB のためのストリーミング Suspense
 - ローディング中のスケルトン画面
 - データと権限の並列フェッチ
-- 直結接続パスにおけるクエリタイムアウトの設定（`STATEMENT_TIMEOUT_MS`、デフォルト30秒、`0` で無効化）
+- Accelerate 以外の接続におけるクエリタイムアウトの設定（`STATEMENT_TIMEOUT_MS`、デフォルト30秒、`0` で無効化）
 - FK インデックスの自動網羅と、検索用の pg_trgm GIN インデックス自動生成
 - 検索の `COUNT(*)` オプトアウト（`SearchOpts.count: false`）で大量結果時に2本のCOUNTクエリをスキップ
 
@@ -373,7 +373,7 @@ client に差し替えます。本番相当の環境では決して有効にな�
 - **ストリーミング Suspense**: ページが即座にブラウザへ HTML をストリームし、TTFB を削減します。データは Suspense 境界内で非同期に読み込まれます。
 - **スケルトン画面**: 生成されたすべてのリスト・詳細ページは、データ読み込み中にスケルトンを表示してレイアウトシフトを防ぎます。
 - **並列フェッチ**: データと権限チェックを `Promise.all` で並列フェッチし、サーバーへのラウンドトリップを最小化します。
-- **クエリタイムアウト**（`lib/prisma.ts`）: 直結接続（PrismaPg）パスにはデフォルト30秒の `statement_timeout` が適用されます。`STATEMENT_TIMEOUT_MS` で設定変更可能（`0` で無効化）。この直結パスが全環境のデフォルトです — Accelerate（`PRISMA_DATABASE_URL`）はオプトインでデフォルト無効、有効化した場合は `statement_timeout` を転送しないため対象外です。
+- **クエリタイムアウト**（`lib/prisma.ts`）: `DATABASE_URL` への接続にはデフォルト30秒の `statement_timeout` が適用されます。`STATEMENT_TIMEOUT_MS` で設定変更可能（`0` で無効化）。この接続方法が全環境のデフォルトです — Accelerate（`PRISMA_DATABASE_URL`）はオプトインでデフォルト無効、有効化した場合は `statement_timeout` を転送しないため対象外です。
 - **FK インデックス網羅**: `scripts/add_required_indexes.py` が `@relation` の FK カラムを自動検出し `@@index` を追加します（ジェネレーターのデモスキーマは18本から36本へ増加）。
 - **検索用 pg_trgm + tsvector GIN インデックス**: `generate-code` が `instrumentation.ts` を生成し、サーバーのcold start毎（Vercel・GCP/Cloud Run いずれも）に `lib/db-init.ts` の `ensureSearchIndexes()` を呼んで自動作成します。`scripts/create-gin-indexes.sql` は手動/migration時のfallbackであり、アプリが制限ロール（テーブル非所有者）で接続する場合の作成手段でもあります（切替後と、検索可能な項目を追加するdeployの後に、テーブル所有者として実行します。`ensureSearchIndexes()` は不足しているindexだけを作成し、ロールに作成権限がないindexについては警告を1回出します）— `gin_trgm_ops` による `prisma migrate dev` のドリフトループを避けるため `prisma/schema.prisma` の外に置いています。
 - **一覧の検索ボックス**: 横断検索の対象エンティティは、一覧にtrigram検索列を対象とする検索ボックスを持ち、検索と同じGINインデックスを共有します。列単位の `x-trigram-filter: true` / `false`（列の `properties:` エントリ上）で列を追加・除外できます — [`docs/knowledge/list-panel-trigram-filter.md`](docs/knowledge/list-panel-trigram-filter.md) を参照。
@@ -513,7 +513,7 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 は [docs/knowledge/gcp-automation-design.md](docs/knowledge/gcp-automation-design.md)
 のランブックを参照してください。
 
-GCP はデータベースに直結します（`DATABASE_URL`、`PrismaPg`、pooler 無し、`STATEMENT_TIMEOUT_MS` 適用）。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
+GCP は Neon（デフォルト）または東京リージョンのある Prisma Postgres のプール接続エンドポイントに接続します（`DATABASE_PROVIDER` で選択。`docs/knowledge/prisma-postgres.md` を参照）。接続には `DATABASE_URL` と `PrismaPg` を使い、`STATEMENT_TIMEOUT_MS` が適用されます。マイグレーションは `DIRECT_URL` を使います。Vercel は Neon を使います。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
 
 ---
 

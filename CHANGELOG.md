@@ -5,6 +5,12 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **A GCP deployment can use Prisma Postgres** (Tokyo region) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`. The URLs of a
+  Neon-backed Vercel deployment are then never reused, and `npm run db:check-connection` checks a new database. Prisma Postgres
+  allows no custom roles, so the deploy skips the restricted role and `audit_log` has no privilege layer there. See
+  `docs/knowledge/prisma-postgres.md`.
+- **`gcp-deploy.sh` forwards `STATEMENT_TIMEOUT_MS`** to the Cloud Run service when it is set.
+- **The GCP scripts warn when a Neon URL is the wrong endpoint**: `DATABASE_URL` without `-pooler`, or `DIRECT_URL` with it.
 - **Every deploy makes `audit_log` partitioned and append-only** (Issues #1539, #1551), on GCP and Vercel, and stops when that fails.
   **Action:** before the next deploy, remove personal data from `audit_log.metadata`, and for a large table read "Large tables"
   (`AUDIT_LOG_AUTO_APPLY=false`). `npm run db:add-audit-log-migration` adds the SQL to your migrations. See
@@ -16,6 +22,12 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 - **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
   seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
+
+### Changed
+- **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
+  that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
+- **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".
+  Update any log filter that matches the old text.
 
 ### Fixed
 - **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants

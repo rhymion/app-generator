@@ -28,6 +28,7 @@
     "db:push": "prisma db push",
     "db:create": "bash scripts/db-create.sh",
     "db:apply-audit-log-sql": "tsx scripts/apply-audit-log-sql.ts",
+    "db:check-connection": "tsx scripts/check-db-connection.ts",
     "db:add-audit-log-migration": "python3 scripts/add_audit_log_migration.py",
     "db:post-migrate": "tsx scripts/db-post-migrate.ts",
     "db:set-app-role-password": "tsx scripts/db-post-migrate.ts --set-app-password",

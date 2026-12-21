@@ -53,6 +53,9 @@ exist in the tree beforehand. This step is a hard requirement of Step 3
 cp .env.gcp.production.local.example .env.production.local
 # Fill in required values: PROJECT_ID / DATABASE_URL / DIRECT_URL / AUTH_SECRET /
 #   UPSTASH_EMAIL / UPSTASH_API_KEY / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+# DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
+#   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
+#   comment is about neon.
 # DATABASE_URL / DIRECT_URL are Neon connection strings. If a Vercel deployment
 #   for the same app was already set up (scripts/vercel-setup.sh), leave both
 #   blank instead: gcp-env.sh automatically reuses DATABASE_URL_PROD /
@@ -89,8 +92,8 @@ Operations performed (idempotent — safe to re-run):
 - Create service account + IAM bindings
 - Automatically create Redis DB via Upstash Management API → obtain REDIS_URL
 - Register the following in Secret Manager:
-  - app-database-url (Neon `DATABASE_URL`, pooled)
-  - app-direct-database-url (Neon `DIRECT_URL`, unpooled — used only by the
+  - app-database-url (`DATABASE_URL`, pooled)
+  - app-direct-database-url (`DIRECT_URL`, unpooled — used only by the
     `app-migrate` Job, see Step 3 below)
   - app-runtime-database-url (`DATABASE_URL_APP`: the restricted database role, generated here on the first run)
   - app-nextauth-secret (AUTH_SECRET)
@@ -100,7 +103,7 @@ Operations performed (idempotent — safe to re-run):
 
 There is no longer a Cloud SQL instance/DB/user to create, no public IP to
 obtain, and no "register in Prisma Console" prompt at the end — the DB is
-already provisioned (as a Neon project) before this script runs; it only
+already provisioned (at Neon or Prisma Postgres) before this script runs; it only
 reads the connection strings from `.env.production.local` and registers them
 as secrets. Accelerate (`PRISMA_DATABASE_URL` / `app-prisma-database-url`)
 stays off by default, same as before this change — see
@@ -134,9 +137,9 @@ confirm the `Dockerfile` is actually present before deploying — the build
 step alone is safe to test this way since it fails locally, before any
 push/`gcloud` mutation, if the file is missing.
 
-Operations performed (default = Neon pooled/direct connection):
+Operations performed:
 - Docker image build + push to Artifact Registry (service + migrate images)
-- Migration Job: `npm run db:deploy` (`prisma migrate deploy`, then `db:post-migrate`) via Neon `DIRECT_URL` (unpooled) —
+- Migration Job: `npm run db:deploy` (`prisma migrate deploy`, then `db:post-migrate`) via `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
 - `db:post-migrate` makes `audit_log` append-only, creates missing search indexes and prepares the restricted database role. If it
@@ -145,8 +148,8 @@ Operations performed (default = Neon pooled/direct connection):
   - `--set-secrets`: DATABASE_URL (from `app-database-url` or `app-runtime-database-url`, see Step 5) / AUTH_SECRET /
     GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
-    PRISMA_POOL_MAX=<value> when that var is set in `.env.production.local`
-    (blank by default — see below)
+    PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
+    those vars are set in `.env.production.local` (blank by default)
   - `--max-instances=10` — this instance cap and the `lib/prisma.ts`
     PrismaPg/PrismaNeon pool cap (`lib/prisma-pool.ts`'s `resolvePrismaPoolMax`
     default, now `5`) were previously sized against the db-f1-micro Cloud SQL
@@ -216,6 +219,9 @@ SEED_COMMAND="db:grant-all-permissions -- --force" bash scripts/gcp-seed.sh
    rows pile up in the default partition until the next deploy moves them.
 
 `gcp-seed.sh` and the Job's `DATABASE_URL` keep the secret `app-database-url`, normally the owner.
+
+On Prisma Postgres there is no restricted role: the scripts skip it and the service stays on `app-database-url`, so 2 does not
+apply (`prisma-postgres.md`).
 
 ### On Redeploy (no infrastructure changes)
 

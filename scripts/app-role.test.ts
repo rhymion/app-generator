@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appRoleConfig, indexStatements } from './app-role';
+import { appRoleConfig, indexStatements, supportsAppRole } from './app-role';
 
 // The parts of scripts/app-role.ts that need no database; the rest runs in cypress/e2e/api/db_post_migrate.cy.ts.
 
@@ -29,6 +29,15 @@ describe('appRoleConfig', () => {
     expect(() => appRoleConfig({ DATABASE_URL_APP: url('x'), AUDIT_LOG_APP_ROLE: 'y' })).toThrow('for the role x, but AUDIT_LOG_APP_ROLE is y');
     expect(() => appRoleConfig({ DATABASE_URL_APP: 'postgresql://x@pooler/db' })).toThrow('a user and a password');
     expect(() => appRoleConfig({ DATABASE_URL_APP: 'secret-text' })).toThrow(/^DATABASE_URL_APP is not a valid connection string$/);
+  });
+});
+
+describe('supportsAppRole', () => {
+  it('is false only for Prisma Postgres hosts', () => {
+    expect(supportsAppRole('postgres://u:p@db.prisma.io:5432/postgres?sslmode=require')).toBe(false);
+    expect(supportsAppRole('postgres://u:p@pooled.db.prisma.io:5432/postgres')).toBe(false);
+    expect(supportsAppRole('postgres://u:p@ep-x.ap-southeast-1.aws.neon.tech/db')).toBe(true);
+    expect(supportsAppRole(OWNER)).toBe(true);
   });
 });
 

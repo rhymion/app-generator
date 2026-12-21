@@ -5,8 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/gcp-env.sh"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# NOTE: The service runs against Neon (DATABASE_URL = pooled endpoint for app
-# runtime queries, DIRECT_URL = unpooled endpoint for the migrate Job), NOT
+# NOTE: The service runs against Neon or Prisma Postgres (DATABASE_PROVIDER in
+# gcp-env.sh; DATABASE_URL = pooled endpoint for app runtime queries,
+# DIRECT_URL = unpooled endpoint for the migrate Job), NOT
 # Prisma Accelerate and NOT the retired Cloud SQL direct-socket path — see
 # docs/knowledge/gcp-automation-design.md. The Accelerate wiring below is
 # COMMENTED OUT (not deleted) so it can be revived if that link is ever fixed.
@@ -53,11 +54,12 @@ run() {
 
 echo ""
 echo "================================================================="
-echo "  GCP deploy script (service + migrate: Neon)"
+echo "  GCP deploy script (service + migrate)"
 echo "================================================================="
 echo "  PROJECT_ID   : ${PROJECT_ID}"
 echo "  SERVICE_NAME : ${SERVICE_NAME}"
 echo "  REGION       : ${REGION}"
+echo "  DATABASE     : ${DATABASE_PROVIDER}"
 echo "================================================================="
 echo ""
 
@@ -69,12 +71,20 @@ echo ""
 # needs may be missing, until SWITCH_TO_APP_ROLE=true asks for the change
 # (false goes back). The app-migrate Job (Step 3) prepares the role and signs in
 # as it before the service is deployed.
+# Prisma Postgres refuses CREATE ROLE, so there the service always uses the owner.
 # See docs/knowledge/audit-log-append-only.md, "The restricted application role".
 OWNER_DB_SECRET=app-database-url
 RUNTIME_DB_SECRET=app-runtime-database-url
 echo "[Step 0.5] Choosing the database role of the service..."
 _HAS_RUNTIME_SECRET=false
-if gcloud secrets describe "$RUNTIME_DB_SECRET" --project="${PROJECT_ID}" &>/dev/null; then
+if [[ "$DATABASE_PROVIDER" == "prisma-postgres" ]]; then
+  if [[ "${SWITCH_TO_APP_ROLE:-}" == "true" ]]; then
+    echo "ERROR: SWITCH_TO_APP_ROLE=true is not possible on Prisma Postgres, which has no custom roles (docs/knowledge/prisma-postgres.md)." >&2
+    exit 1
+  fi
+  # Also moves a service off the secret of a former Neon database.
+  SWITCH_TO_APP_ROLE=false
+elif gcloud secrets describe "$RUNTIME_DB_SECRET" --project="${PROJECT_ID}" &>/dev/null; then
   _HAS_RUNTIME_SECRET=true
 fi
 _SERVICE_STATE=existing
@@ -112,6 +122,8 @@ if [[ "$_HAS_RUNTIME_SECRET" == "true" ]]; then
   if [[ "$SERVICE_DB_SECRET" == "$OWNER_DB_SECRET" ]]; then
     _ROLE_NOTE="NOTE: the service still uses ${OWNER_DB_SECRET}. To run it as the restricted role, deploy with SWITCH_TO_APP_ROLE=true."
   fi
+elif [[ "$DATABASE_PROVIDER" == "prisma-postgres" ]]; then
+  _ROLE_NOTE="NOTE: Prisma Postgres has no custom roles, so the service connects as the owner (docs/knowledge/prisma-postgres.md)."
 else
   _ROLE_NOTE="NOTE: ${RUNTIME_DB_SECRET} is not registered, so the restricted role gets no password. Run scripts/gcp-setup.sh to register it."
 fi
@@ -160,7 +172,7 @@ echo "  OK: Images pushed."
 # once, which locks it: AUDIT_LOG_AUTO_APPLY=false in .env.production.local
 # leaves it alone (docs/knowledge/audit-log-append-only.md).
 # The command stays `npx`: gcp-seed.sh overrides only the arguments.
-# Connects to Neon via DIRECT_URL (unpooled) — prisma.config.ts prefers
+# Connects via DIRECT_URL (unpooled) — prisma.config.ts prefers
 # DIRECT_URL over DATABASE_URL for the Prisma CLI, so `prisma migrate deploy`
 # never runs through the pooled connection. See
 # docs/knowledge/prisma-direct-vs-pooled-connection.md for why that matters
@@ -171,7 +183,7 @@ echo "  OK: Images pushed."
 # image/command stay in sync; `create` covers a first-ever deploy (was Gap 2 —
 # nothing previously created this Job, so `jobs update` failed with NOT_FOUND).
 echo ""
-echo "[Step 2] Ensuring app-migrate Job (npm run db:deploy, Neon direct connection)..."
+echo "[Step 2] Ensuring app-migrate Job (npm run db:deploy, direct connection)..."
 _MIGRATE_JOB_FLAGS=(
   --image="${MIGRATE_IMAGE_TAG}"
   --region="${REGION}"
@@ -210,7 +222,7 @@ echo "  OK: app-migrate Job ready."
 # schema. Do destructive changes (drop column/table) in a LATER deploy, after the
 # revisions that depended on them have drained.
 echo ""
-echo "[Step 3] Running the migrations and db:post-migrate against Neon..."
+echo "[Step 3] Running the migrations and db:post-migrate against ${DATABASE_PROVIDER}..."
 if ! run gcloud run jobs execute app-migrate --region="${REGION}" --wait; then
   echo "ERROR: the app-migrate Job failed, so nothing was rolled out. The reason is in its log:" >&2
   echo "  gcloud run jobs logs read app-migrate --region=${REGION} --limit=100" >&2
@@ -218,22 +230,22 @@ if ! run gcloud run jobs execute app-migrate --region="${REGION}" --wait; then
 fi
 echo "  OK: Migration complete; audit_log, search indexes and the database role are checked."
 
-# ─── Step 4: Deploy Cloud Run service (Neon) ──────────────────────────────────
+# ─── Step 4: Deploy Cloud Run service ─────────────────────────────────────────
 echo ""
-echo "[Step 4] Deploying Cloud Run service (Neon)..."
+echo "[Step 4] Deploying Cloud Run service..."
 # NOTE: AUTH_URL can't be set here — the service's URL isn't known until
 # after this first deploy creates/updates it (Step 5 discovers it). Step 5.5
 # below sets AUTH_URL once SERVICE_URL is known. AUTH_TRUST_HOST=true alone
 # is NOT sufficient on Cloud Run (see Step 5.5's comment) — this used to say
 # it was; that was wrong (cmd_1114).
 
-# The service connects to Neon's pooled endpoint via DATABASE_URL.
+# The service connects to the pooled endpoint via DATABASE_URL.
 # lib/prisma.ts takes the pooled (else) branch when PRISMA_DATABASE_URL is absent.
 # To revive Accelerate, add PRISMA_DATABASE_URL=app-prisma-database-url:latest back
 # to the --set-secrets list below (and re-enable the guard + Step 0 above).
 
 # PRISMA_POOL_MAX forwarding: unset by default, which is correct for this
-# script's own target (Neon's pooled endpoint) — lib/prisma-pool.ts's own
+# script's own target (a pooled endpoint) — lib/prisma-pool.ts's own
 # default (5) is already sized for that shape, and forwarding nothing here
 # leaves that default in effect. Only set PRISMA_POOL_MAX in
 # .env.production.local (see gcp-env.sh) if DATABASE_URL above has been
@@ -244,6 +256,9 @@ echo "[Step 4] Deploying Cloud Run service (Neon)..."
 _DEPLOY_ENV_VARS="AUTH_TRUST_HOST=true,NODE_ENV=production"
 if [[ -n "${PRISMA_POOL_MAX:-}" ]]; then
   _DEPLOY_ENV_VARS="${_DEPLOY_ENV_VARS},PRISMA_POOL_MAX=${PRISMA_POOL_MAX}"
+fi
+if [[ -n "${STATEMENT_TIMEOUT_MS:-}" ]]; then
+  _DEPLOY_ENV_VARS="${_DEPLOY_ENV_VARS},STATEMENT_TIMEOUT_MS=${STATEMENT_TIMEOUT_MS}"
 fi
 
 run gcloud run deploy "${SERVICE_NAME}" \
