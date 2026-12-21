@@ -53,6 +53,9 @@ exist in the tree beforehand. This step is a hard requirement of Step 3
 cp .env.gcp.production.local.example .env.production.local
 # Fill in required values: PROJECT_ID / DATABASE_URL / DIRECT_URL / AUTH_SECRET /
 #   UPSTASH_EMAIL / UPSTASH_API_KEY / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+# DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
+#   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
+#   comment is about neon.
 # DATABASE_URL / DIRECT_URL are Neon connection strings. If a Vercel deployment
 #   for the same app was already set up (scripts/vercel-setup.sh), leave both
 #   blank instead: gcp-env.sh automatically reuses DATABASE_URL_PROD /
@@ -89,8 +92,8 @@ Operations performed (idempotent — safe to re-run):
 - Create service account + IAM bindings
 - Automatically create Redis DB via Upstash Management API → obtain REDIS_URL
 - Register the following in Secret Manager:
-  - app-database-url (Neon `DATABASE_URL`, pooled)
-  - app-direct-database-url (Neon `DIRECT_URL`, unpooled — used only by the
+  - app-database-url (`DATABASE_URL`, pooled)
+  - app-direct-database-url (`DIRECT_URL`, unpooled — used only by the
     `app-migrate` Job, see Step 3 below)
   - app-nextauth-secret (AUTH_SECRET)
   - app-gcs-bucket-name (read by the app as `GCS_BUCKET_NAME`)
@@ -99,7 +102,7 @@ Operations performed (idempotent — safe to re-run):
 
 There is no longer a Cloud SQL instance/DB/user to create, no public IP to
 obtain, and no "register in Prisma Console" prompt at the end — the DB is
-already provisioned (as a Neon project) before this script runs; it only
+already provisioned (at Neon or Prisma Postgres) before this script runs; it only
 reads the connection strings from `.env.production.local` and registers them
 as secrets. Accelerate (`PRISMA_DATABASE_URL` / `app-prisma-database-url`)
 stays off by default, same as before this change — see
@@ -133,9 +136,9 @@ confirm the `Dockerfile` is actually present before deploying — the build
 step alone is safe to test this way since it fails locally, before any
 push/`gcloud` mutation, if the file is missing.
 
-Operations performed (default = Neon pooled/direct connection):
+Operations performed:
 - Docker image build + push to Artifact Registry (service + migrate images)
-- Migration Job: `prisma migrate deploy` via Neon `DIRECT_URL` (unpooled) —
+- Migration Job: `prisma migrate deploy` via `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
 - Check that `audit_log` is append-only (a warning, printed again at the end; the deploy goes on). It runs from this
@@ -143,8 +146,8 @@ Operations performed (default = Neon pooled/direct connection):
 - Cloud Run Service deploy:
   - `--set-secrets`: DATABASE_URL / AUTH_SECRET / GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
-    PRISMA_POOL_MAX=<value> when that var is set in `.env.production.local`
-    (blank by default — see below)
+    PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
+    those vars are set in `.env.production.local` (blank by default)
   - `--max-instances=10` — this instance cap and the `lib/prisma.ts`
     PrismaPg/PrismaNeon pool cap (`lib/prisma-pool.ts`'s `resolvePrismaPoolMax`
     default, now `5`) were previously sized against the db-f1-micro Cloud SQL
@@ -217,6 +220,8 @@ person with access to it performs them.
    SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%gin_trgm%' ORDER BY 1;
    ```
 
+   On Prisma Postgres, stop here for the role: it refuses `CREATE ROLE`. Skip 3 and 5, and in 4 leave out
+   `SEED_ENV=AUDIT_LOG_APP_ROLE=app_runtime` (`prisma-postgres.md`).
 3. **Create the application role**, as the owner and with SQL (not in the Neon console), then set its password as described in
    `audit-log-append-only.md`:
 

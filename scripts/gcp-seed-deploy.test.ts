@@ -135,3 +135,70 @@ describe('gcp-deploy.sh audit_log check', () => {
     expect(r.stderr).not.toContain('NOT append-only');
   });
 });
+
+describe('gcp-env.sh DATABASE_PROVIDER', () => {
+  const POOLED = 'postgres://u:hunter2@pooled.db.prisma.io:5432/postgres?sslmode=require';
+  const DIRECT = 'postgres://u:hunter2@db.prisma.io:5432/postgres?sslmode=require';
+  const NEON_FALLBACK = ['DATABASE_URL_PROD=postgres://u:hunter2@ep-x-pooler.example/db', 'DATABASE_URL_UNPOOLED_PROD=postgres://u:hunter2@ep-x.example/db'];
+
+  function runWith(lines: string[]) {
+    const file = path.join(root, '.env.production.local');
+    const rest = readFileSync(file, 'utf8').split('\n').filter((l) => !/^(DATABASE_URL|DIRECT_URL)=/.test(l));
+    writeFileSync(file, [...rest, ...lines, ''].join('\n'));
+    return run('gcp-deploy.sh');
+  }
+  const deployed = (r: ReturnType<typeof run>) => r.calls.find((c) => c.slice(0, 2).join(' ') === 'run deploy');
+
+  it('defaults to neon and reuses the URLs of the Vercel setup', () => {
+    const r = runWith(NEON_FALLBACK);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('DATABASE     : neon');
+  });
+
+  it('accepts Prisma Postgres URLs next to the Neon URLs of a Vercel deployment', () => {
+    const r = runWith([...NEON_FALLBACK, 'DATABASE_PROVIDER=prisma-postgres', `DATABASE_URL=${POOLED}`, `DIRECT_URL=${DIRECT}`]);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('DATABASE     : prisma-postgres');
+  });
+
+  it.each([
+    ['DIRECT_URL', [`DATABASE_URL=${POOLED}`]],
+    ['DATABASE_URL', [`DIRECT_URL=${DIRECT}`]],
+  ])('never falls back to Neon when %s is missing', (name, urls) => {
+    const r = runWith([...NEON_FALLBACK, 'DATABASE_PROVIDER=prisma-postgres', ...urls]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`${name} is required`);
+    expect(deployed(r)).toBeUndefined();
+  });
+
+  it.each([
+    ['swapped hosts', [`DATABASE_URL=${DIRECT}`, `DIRECT_URL=${POOLED}`], 'DATABASE_URL must be'],
+    ['a pooled DIRECT_URL', [`DATABASE_URL=${POOLED}`, `DIRECT_URL=${POOLED}`], 'DIRECT_URL must be'],
+    ['an Accelerate URL', ['DATABASE_URL=prisma+postgres://accelerate.prisma-data.net/?api_key=hunter2', `DIRECT_URL=${DIRECT}`], 'DATABASE_URL must be'],
+  ])('refuses %s without printing the password', (_name, urls, message) => {
+    const r = runWith(['DATABASE_PROVIDER=prisma-postgres', ...urls]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(message);
+    expect(r.stdout + r.stderr).not.toContain('hunter2');
+    expect(deployed(r)).toBeUndefined();
+  });
+
+  it('refuses a Prisma Postgres URL while the provider is neon (DIRECT_URL would fall back to Neon)', () => {
+    const r = runWith([...NEON_FALLBACK, `DATABASE_URL=${POOLED}`]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('DATABASE_PROVIDER=prisma-postgres');
+    expect(r.stdout + r.stderr).not.toContain('hunter2');
+  });
+
+  it('refuses an unknown provider', () => {
+    const r = runWith([...NEON_FALLBACK, 'DATABASE_PROVIDER=mysql']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("got 'mysql'");
+  });
+
+  it('forwards STATEMENT_TIMEOUT_MS to the service only when it is set', () => {
+    expect(deployed(runWith(NEON_FALLBACK))?.join(' ')).not.toContain('STATEMENT_TIMEOUT_MS');
+    expect(deployed(runWith([...NEON_FALLBACK, 'STATEMENT_TIMEOUT_MS=0']))?.join(' ')).toContain('STATEMENT_TIMEOUT_MS=0');
+  });
+});

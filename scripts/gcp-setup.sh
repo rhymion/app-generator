@@ -133,7 +133,7 @@ fi
 run gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
 # ── Step 3: [retired] Cloud SQL provisioning ─────────────────────────────────
-# The DB moved to Neon (DATABASE_URL/DIRECT_URL come from .env.production.local
+# The DB is Neon or Prisma Postgres (DATABASE_URL/DIRECT_URL come from .env.production.local
 # via gcp-env.sh) — there is no GCP-side database instance left to provision.
 # See docs/knowledge/gcp-automation-design.md.
 

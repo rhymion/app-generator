@@ -3,7 +3,7 @@ import { PrismaClient, type Prisma } from '@/app/generated/prisma/client'
 import { withAccelerate } from '@prisma/extension-accelerate';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaNeon } from '@prisma/adapter-neon';
-import { pinSslModeVerifyFull } from './db-url';
+import { buildAppConnection } from './db-url';
 import { assertSecureDatabaseUrl } from './transport-security';
 import { resolvePrismaPoolMax } from './prisma-pool';
 import { cacheOnGlobal } from './global-singleton';
@@ -96,34 +96,10 @@ const createBasePrismaClient = () => {
     const rawUrl = `${process.env.DATABASE_URL}`;
     assertSecureDatabaseUrl(rawUrl);
 
-    // Same URL handling as the PrismaPg branch below (schema extraction +
-    // statement_timeout) — Postgres connection-string semantics, not a
-    // pg-vs-neon-driver concern. Duplicated rather than extracted into a
-    // shared helper so the existing PrismaPg branch stays byte-for-byte
-    // unmodified (task instruction: leave existing branches' internal logic
-    // untouched).
-    let connectionString = rawUrl;
-    let schemaName: string | undefined;
-    try {
-      const u = new URL(rawUrl);
-      const s = u.searchParams.get('schema');
-      if (s) {
-        schemaName = s;
-        u.searchParams.delete('schema');
-      }
-      const rawTimeout = process.env.STATEMENT_TIMEOUT_MS;
-      const parsedTimeout = (rawTimeout == null || rawTimeout === '') ? NaN : parseInt(rawTimeout, 10);
-      const timeoutMs = Number.isNaN(parsedTimeout) ? 30000 : parsedTimeout;
-      u.searchParams.set('statement_timeout', String(timeoutMs));
-      connectionString = u.toString();
-    } catch { /* malformed URL — fall through with original values */ }
-    // @neondatabase/serverless (the driver behind PrismaNeon) bundles its own
-    // copy of pg-connection-string (see node_modules/@neondatabase/serverless
-    // package.json) with the same prefer/require/verify-ca sslmode handling
-    // as node-postgres, so it carries the same future-deprecation exposure
-    // the PrismaPg branch below guards against. Pin it here too; see
-    // lib/db-url.ts. No-op when sslmode is absent from the URL.
-    connectionString = pinSslModeVerifyFull(connectionString);
+    // Same URL handling as the PrismaPg branch below. @neondatabase/serverless
+    // (the driver behind PrismaNeon) bundles its own copy of
+    // pg-connection-string with the same sslmode handling as node-postgres.
+    const { connectionString, schemaName } = buildAppConnection(rawUrl, process.env.STATEMENT_TIMEOUT_MS);
 
     // PrismaNeon's config is a `neon.PoolConfig` (re-exported `pg.PoolConfig`
     // shape — https://neon.com/docs/guides/prisma), so `connectionString`/
@@ -154,33 +130,10 @@ const createBasePrismaClient = () => {
     const rawUrl = `${process.env.DATABASE_URL}`;
     assertSecureDatabaseUrl(rawUrl);
 
-    // PrismaPg passes the connection string to pg.Pool, which ignores Prisma's
-    // ?schema= extension. Strip it from the URL and pass it via the adapter's
-    // native schema option so PrismaPg sets the correct PostgreSQL search_path.
-    let connectionString = rawUrl;
-    let schemaName: string | undefined;
-    try {
-      const u = new URL(rawUrl);
-      const s = u.searchParams.get('schema');
-      if (s) {
-        schemaName = s;
-        u.searchParams.delete('schema');
-      }
-      // Bound how long a runaway query can hold a connection open. Set
-      // STATEMENT_TIMEOUT_MS=0 to disable (e.g. for long-running batch jobs).
-      // `|| 30000` previously treated 0 as falsy, silently coercing an
-      // explicit disable request back to the default — distinguish "not set"
-      // (NaN) from "explicitly 0" instead.
-      const rawTimeout = process.env.STATEMENT_TIMEOUT_MS;
-      const parsedTimeout = (rawTimeout == null || rawTimeout === '') ? NaN : parseInt(rawTimeout, 10);
-      const timeoutMs = Number.isNaN(parsedTimeout) ? 30000 : parsedTimeout;
-      u.searchParams.set('statement_timeout', String(timeoutMs));
-      connectionString = u.toString();
-    } catch { /* malformed URL — fall through with original values */ }
-    // Pin the SSL verification mode Neon's DSN embeds (sslmode=require) so a
-    // future pg-connection-string major version doesn't silently weaken it;
-    // see lib/db-url.ts. No-op for local/CI URLs, which have no sslmode param.
-    connectionString = pinSslModeVerifyFull(connectionString);
+    // Extracts ?schema=, bounds how long a statement may run
+    // (STATEMENT_TIMEOUT_MS, default 30000, 0 disables) and pins sslmode; see
+    // lib/db-url.ts.
+    const { connectionString, schemaName } = buildAppConnection(rawUrl, process.env.STATEMENT_TIMEOUT_MS);
 
     // Statically imported (see top of file) rather than dynamically: a
     // dynamic import here made this function async, which forced a

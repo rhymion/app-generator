@@ -9,10 +9,14 @@ regions, every query pays a cross-region network round trip — the same
 mechanism `docs/knowledge/vercel-region-alignment.md` documents for the
 Vercel deploy path, just on the GCP side.
 
-This project's GCP deploy already runs against Neon (see the header comment
-in `scripts/gcp-deploy.sh` — the retired direct Cloud SQL socket path no
-longer applies), so the region that matters to align against is **the
-Neon project's region**, not a GCP-side database resource.
+The GCP deploy runs against Neon or Prisma Postgres (`DATABASE_PROVIDER`, see
+[prisma-postgres.md](prisma-postgres.md)); the retired direct Cloud SQL socket
+path no longer applies. The region that matters to align against is **that
+database's region**, not a GCP-side database resource.
+
+The default `REGION`, `asia-northeast1` (Tokyo), matches Prisma Postgres in
+`ap-northeast-1`. **Neon has no Tokyo region** (checked 2026-12-21): with Neon in
+Singapore, set `REGION=asia-southeast1`.
 
 ## What to check before deploying
 
@@ -23,8 +27,9 @@ Neon project's region**, not a GCP-side database resource.
    value into `generate.py`'s GCP artifact generation (see
    `docs/knowledge/gcp-automation-design.md` Step A). Keep this in sync with
    (1); nothing currently cross-checks the two against each other.
-3. The Neon project's region (visible in the Neon console, or in the host
-   segment of `DATABASE_URL`, e.g. `...-ap-northeast-1.aws.neon.tech`).
+3. The database's region. Neon: visible in the console, or in the host segment
+   of `DATABASE_URL`, e.g. `...-ap-southeast-1.aws.neon.tech`. Prisma Postgres:
+   visible in the Prisma Console only; the host name does not show it.
 
 **(1) and (2) should match (3).** No automated check enforces this today —
 this is a manual pre-deploy check, unlike the Vercel path, where
@@ -37,4 +42,4 @@ to the GCP path is a natural follow-up, not yet implemented.
 `UPSTASH_PRIMARY_REGION` (Redis) is a separate setting with its own default
 (`ap-northeast-1`) in `scripts/gcp-env.sh` — align it the same way against
 wherever the Upstash instance actually lives, independently of the
-Cloud Run/Neon pair above.
+Cloud Run/database pair above.

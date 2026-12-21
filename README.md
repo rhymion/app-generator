@@ -536,7 +536,7 @@ order — `x-cloud` enable → `generate-code` → `gcp-setup.sh` → `gcp-deplo
 for the full runbook, including why the order matters and how each step was
 verified.
 
-GCP connects to the database directly (`DATABASE_URL`, `PrismaPg`, no pooler, `STATEMENT_TIMEOUT_MS` applied). Accelerate (`PRISMA_DATABASE_URL`) is off by default in every environment, including production — see `docs/knowledge/architecture-overview.md`'s "Environment configuration" section and the comment in `lib/prisma.ts`.
+GCP connects to the pooled endpoint of Neon (default) or Prisma Postgres, which has a Tokyo region (`DATABASE_PROVIDER`; see `docs/knowledge/prisma-postgres.md`), over `DATABASE_URL` with `PrismaPg`; `STATEMENT_TIMEOUT_MS` applies. Migrations use `DIRECT_URL`. Vercel uses Neon. Accelerate (`PRISMA_DATABASE_URL`) is off by default in every environment, including production — see `docs/knowledge/architecture-overview.md`'s "Environment configuration" section and the comment in `lib/prisma.ts`.
 
 ---
 

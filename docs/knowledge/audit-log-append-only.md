@@ -242,6 +242,9 @@ copy was already applied successfully, leave that migration alone and add a new 
 
 ## Switching the application to the restricted role
 
+Not possible on Prisma Postgres, which refuses `CREATE ROLE`; what remains there is in
+[prisma-postgres.md](prisma-postgres.md).
+
 A consumer's own runbook is the place for its exact commands; a consumer generated from this repository that follows the
 steps below ends with a working restricted role. The reference runbook of the app-template consumer is
 `docs/knowledge/audit-log-operations.md` in that repository.

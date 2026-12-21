@@ -32,6 +32,10 @@ for runtime queries, and `scripts/gcp-deploy.sh`'s `app-migrate` Job runs
 Manager secret `app-direct-database-url`) also attached. Both values come from
 `scripts/gcp-env.sh`, which fails when `DIRECT_URL` is unset.
 
+On GCP the database can be Prisma Postgres instead (`DATABASE_PROVIDER=prisma-postgres`,
+[prisma-postgres.md](prisma-postgres.md)). The split is the same: `pooled.db.prisma.io` for `DATABASE_URL`,
+`db.prisma.io` for `DIRECT_URL`, and `gcp-env.sh` checks that they are not swapped.
+
 Only local dev and CI have no pooler: they connect to a bare local Postgres,
 so `DATABASE_URL` is already a direct connection there. **DIRECT_URL exists
 for every Neon-backed deployment (Vercel and GCP Cloud Run) to give migrations

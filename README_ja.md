@@ -513,7 +513,7 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 は [docs/knowledge/gcp-automation-design.md](docs/knowledge/gcp-automation-design.md)
 のランブックを参照してください。
 
-GCP はデータベースに直結します（`DATABASE_URL`、`PrismaPg`、pooler 無し、`STATEMENT_TIMEOUT_MS` 適用）。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
+GCP は Neon（デフォルト）または東京リージョンのある Prisma Postgres のプール接続エンドポイントに接続します（`DATABASE_PROVIDER` で選択。`docs/knowledge/prisma-postgres.md` を参照）。接続には `DATABASE_URL` と `PrismaPg` を使い、`STATEMENT_TIMEOUT_MS` が適用されます。マイグレーションは `DIRECT_URL` を使います。Vercel は Neon を使います。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
 
 ---
 

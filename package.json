@@ -28,6 +28,7 @@
     "db:push": "prisma db push",
     "db:create": "bash scripts/db-create.sh",
     "db:apply-audit-log-sql": "tsx scripts/apply-audit-log-sql.ts",
+    "db:check-connection": "tsx scripts/check-db-connection.ts",
     "audit-log:digest": "tsx scripts/audit-log-digest.ts",
     "secrets:reencrypt": "tsx scripts/reencrypt-secrets.ts",
     "db:purge-expired": "tsx scripts/purge-expired.ts",

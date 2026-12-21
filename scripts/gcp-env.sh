@@ -20,7 +20,7 @@ else
 fi
 
 # Defaults for optional config (override in .env.production.local if needed)
-# REGION should match the region of the Neon project DATABASE_URL/DIRECT_URL
+# REGION should match the region of the database DATABASE_URL/DIRECT_URL
 # point at (and code_generator/json_schema.yaml's x-cloud.region) — see
 # docs/knowledge/gcp-region-alignment.md. Not automatically cross-checked.
 REGION="${REGION:-asia-northeast1}"
@@ -44,22 +44,60 @@ gcloud config set project "${PROJECT_ID}" &>/dev/null || true
 
 # Required variables — abort with a clear message if missing
 : "${PROJECT_ID:?PROJECT_ID is required — set in .env.production.local or run: gcloud config set project YOUR_PROJECT_ID}"
-# DATABASE_URL / DIRECT_URL: Neon connection strings. Reuse the values this
-# repo's own scripts/vercel-setup.sh already wrote into this SAME
-# .env.production.local (DATABASE_URL_PROD / DATABASE_URL_UNPOOLED_PROD) if a
-# Vercel deployment for the same app was already set up — no manual Neon
-# console lookup needed in that case. This script still does not provision
-# Neon itself: if neither a manual value nor a prior Vercel setup exists,
-# obtain both from the Neon console (or run scripts/vercel-setup.sh first to
-# get-or-create the Neon project automatically). DATABASE_URL is the pooled
-# (PgBouncer) endpoint for app runtime queries; DIRECT_URL is the unpooled
+# DATABASE_PROVIDER: which managed Postgres this GCP deployment uses, `neon`
+# (default) or `prisma-postgres`. Neither is provisioned here. DATABASE_URL is
+# the pooled endpoint for app runtime queries; DIRECT_URL is the unpooled
 # endpoint required by the migrate Job's `prisma migrate deploy` — see
 # docs/knowledge/prisma-direct-vs-pooled-connection.md for why a pooled
 # connection must never run migrations.
-DATABASE_URL="${DATABASE_URL:-${DATABASE_URL_PROD:-}}"
-DIRECT_URL="${DIRECT_URL:-${DATABASE_URL_UNPOOLED_PROD:-}}"
-: "${DATABASE_URL:?DATABASE_URL is required — set in .env.production.local (Neon pooled connection string), or run scripts/vercel-setup.sh first to derive DATABASE_URL_PROD automatically}"
-: "${DIRECT_URL:?DIRECT_URL is required — set in .env.production.local (Neon direct/unpooled connection string, used by the app-migrate Job; see docs/knowledge/prisma-direct-vs-pooled-connection.md), or run scripts/vercel-setup.sh first to derive DATABASE_URL_UNPOOLED_PROD automatically}"
+#   neon            : a blank value reuses what scripts/vercel-setup.sh wrote
+#                     into this SAME .env.production.local (DATABASE_URL_PROD /
+#                     DATABASE_URL_UNPOOLED_PROD).
+#   prisma-postgres : both are required and nothing is reused. Vercel may stay
+#                     on Neon, and falling back to its URLs would silently point
+#                     the app or the migrations at that other database.
+#                     See docs/knowledge/prisma-postgres.md.
+DATABASE_PROVIDER="${DATABASE_PROVIDER:-neon}"
+
+# Host of a connection URL. Never print the URL itself: it holds the password.
+_db_host() {
+  local rest="${1#*://}"
+  rest="${rest%%[/?]*}"
+  rest="${rest##*@}"
+  printf '%s' "${rest%%:*}"
+}
+
+case "$DATABASE_PROVIDER" in
+  neon)
+    DATABASE_URL="${DATABASE_URL:-${DATABASE_URL_PROD:-}}"
+    DIRECT_URL="${DIRECT_URL:-${DATABASE_URL_UNPOOLED_PROD:-}}"
+    : "${DATABASE_URL:?DATABASE_URL is required — set in .env.production.local (Neon pooled connection string), or run scripts/vercel-setup.sh first to derive DATABASE_URL_PROD automatically}"
+    : "${DIRECT_URL:?DIRECT_URL is required — set in .env.production.local (Neon direct/unpooled connection string, used by the app-migrate Job; see docs/knowledge/prisma-direct-vs-pooled-connection.md), or run scripts/vercel-setup.sh first to derive DATABASE_URL_UNPOOLED_PROD automatically}"
+    for _var in DATABASE_URL DIRECT_URL; do
+      if [[ "$(_db_host "${!_var}")" == *.prisma.io ]]; then
+        echo "ERROR: ${_var} points at Prisma Postgres but DATABASE_PROVIDER is 'neon'." >&2
+        echo "  Set DATABASE_PROVIDER=prisma-postgres in .env.production.local (docs/knowledge/prisma-postgres.md)." >&2
+        exit 1
+      fi
+    done
+    ;;
+  prisma-postgres)
+    : "${DATABASE_URL:?DATABASE_URL is required — set in .env.production.local (Prisma Postgres pooled connection string, host pooled.db.prisma.io)}"
+    : "${DIRECT_URL:?DIRECT_URL is required — set in .env.production.local (Prisma Postgres direct connection string, host db.prisma.io)}"
+    for _pair in DATABASE_URL=pooled.db.prisma.io DIRECT_URL=db.prisma.io; do
+      _var="${_pair%%=*}"
+      if [[ ! "${!_var}" =~ ^postgres(ql)?:// || "$(_db_host "${!_var}")" != "${_pair#*=}" ]]; then
+        echo "ERROR: with DATABASE_PROVIDER=prisma-postgres, ${_var} must be a postgres:// URL on host ${_pair#*=}." >&2
+        echo "  A prisma+postgres:// (Accelerate) URL is not supported here; see docs/knowledge/prisma-postgres.md." >&2
+        exit 1
+      fi
+    done
+    ;;
+  *)
+    echo "ERROR: DATABASE_PROVIDER must be 'neon' or 'prisma-postgres', got '${DATABASE_PROVIDER}'." >&2
+    exit 1
+    ;;
+esac
 
 # AUTH_SECRET: generate-once-persist (if unset, generates and writes back to .env.production.local)
 if [[ -z "${AUTH_SECRET:-}" ]]; then
@@ -96,11 +134,15 @@ PRISMA_ACCELERATE_API_KEY="${PRISMA_ACCELERATE_API_KEY:-}"
 
 # Optional: PRISMA_POOL_MAX override, forwarded to the deployed Cloud Run
 # service by gcp-deploy.sh's Step 4 when set. Leave blank for this script's
-# default target (Neon's pooled endpoint) — lib/prisma-pool.ts's own default
+# default target (a pooled endpoint) — lib/prisma-pool.ts's own default
 # (5) is already sized for that. Set explicitly (to 2) only if DATABASE_URL
 # above points at a direct/unpooled connection (e.g. a self-managed Cloud
-# SQL instance) instead of Neon — see docs/knowledge/prisma-pool-max-tuning.md.
+# SQL instance) instead — see docs/knowledge/prisma-pool-max-tuning.md.
 PRISMA_POOL_MAX="${PRISMA_POOL_MAX:-}"
+
+# Optional: STATEMENT_TIMEOUT_MS override (default 30000, 0 disables), forwarded
+# to the Cloud Run service by gcp-deploy.sh when set.
+STATEMENT_TIMEOUT_MS="${STATEMENT_TIMEOUT_MS:-}"
 
 # Optional: CRON_SECRET, registered by gcp-setup.sh Step 5 as app-cron-secret
 # when set (the nightly Cloud Run Job path has its own env file; see
@@ -124,6 +166,6 @@ export PROJECT_ID REGION SERVICE_NAME
 export SA_NAME SA_EMAIL REPO_NAME GCS_BUCKET
 export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL REDIS_URL
 export AUTH_SECRET UPSTASH_EMAIL UPSTASH_API_KEY PRISMA_ACCELERATE_API_KEY
-export PRISMA_POOL_MAX CRON_SECRET
+export DATABASE_PROVIDER PRISMA_POOL_MAX STATEMENT_TIMEOUT_MS CRON_SECRET
 export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
 export UPSTASH_PRIMARY_REGION
