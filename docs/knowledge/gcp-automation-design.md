@@ -129,10 +129,11 @@ Step A.
 own dry-run `run()` helper, so under `DRY_RUN=true` the command is only
 echoed, never executed, regardless of whether the file exists (verified
 2026-08-12: a `DRY_RUN=true` run against a tree with no `Dockerfile` printed
-the would-be `docker build` line and ran through to completion of the
-script's own internal Steps 1-4, only failing at the very end on an
-unrelated `gcloud run services describe` lookup — because no real deploy
-had actually happened). Use a real (non-`DRY_RUN`) run to
+the would-be `docker build` line and went on). A dry run ends with "Dry run
+complete" and exit status 0, also for a service that does not exist yet: its
+URL is then shown as `<SERVICE_URL>` (Issue #1559). It still reads from GCP, so
+it needs a signed-in `gcloud`, and it sets the project of the local `gcloud`
+configuration. Use a real (non-`DRY_RUN`) run to
 confirm the `Dockerfile` is actually present before deploying — the build
 step alone is safe to test this way since it fails locally, before any
 push/`gcloud` mutation, if the file is missing.
@@ -149,7 +150,8 @@ Operations performed:
     GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
     PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
-    those vars are set in `.env.production.local` (blank by default)
+    those vars are set in `.env.production.local` (blank by default). On Prisma
+    Postgres STATEMENT_TIMEOUT_MS is always `0` (`prisma-postgres.md`)
   - `--max-instances=10` — this instance cap and the `lib/prisma.ts`
     PrismaPg/PrismaNeon pool cap (`lib/prisma-pool.ts`'s `resolvePrismaPoolMax`
     default, now `5`) were previously sized against the db-f1-micro Cloud SQL

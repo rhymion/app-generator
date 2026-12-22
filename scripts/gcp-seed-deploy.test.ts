@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issues #1551, #1552) against fake `gcloud` and `docker`
+// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issues #1551, #1552, #1558, #1559) against fake `gcloud` and `docker`
 // placed first on PATH. Nothing here contacts GCP or a database. The scripts are copied into a temp project root
 // so no real .env.production.local is read.
 
@@ -55,6 +55,7 @@ if [[ "$*" == "run services describe"*"--format=json" ]]; then
   [[ -n "\${FAKE_NO_SERVICE:-}" ]] && { echo "$FAKE_NO_SERVICE" >&2; exit 1; }
   echo "\${FAKE_SERVICE_JSON:-{\}}"
 elif [[ "$*" == "run services describe"* ]]; then
+  [[ -n "\${FAKE_NO_URL:-}" ]] && { echo 'Cannot find service [app]' >&2; exit 1; }
   echo https://app.example.run.app
 fi
 exit 0`);
@@ -178,6 +179,37 @@ describe('gcp-deploy.sh database step and role', () => {
   });
 });
 
+describe('gcp-deploy.sh DRY_RUN', () => {
+  // Every gcloud call a dry run may make; anything else would change something.
+  const READ_ONLY = /^(config set project|secrets describe|run services describe|run jobs describe) /;
+
+  it('finishes for a service that does not exist yet, with a placeholder URL', () => {
+    const r = run('gcp-deploy.sh', { DRY_RUN: 'true', FAKE_NO_SERVICE: 'Cannot find service [app]', FAKE_NO_URL: '1', FAKE_NO_JOB: '1' });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('[DRY-RUN] service app does not exist yet; its URL will be known after the real deploy');
+    expect(r.stdout).toContain('--update-env-vars=AUTH_URL=<SERVICE_URL>');
+    expect(r.stdout).toContain('Dry run complete');
+    expect(r.stdout).not.toContain('Deploy complete');
+    expect(r.calls.map((c) => c.join(' ')).filter((c) => !READ_ONLY.test(c))).toEqual([]);
+  });
+
+  it('reads the URL of an existing service and changes nothing', () => {
+    const r = run('gcp-deploy.sh', { DRY_RUN: 'true' });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('--update-env-vars=AUTH_URL=https://app.example.run.app');
+    expect(r.stdout).toContain('Dry run complete');
+    expect(r.calls.map((c) => c.join(' ')).filter((c) => !READ_ONLY.test(c))).toEqual([]);
+  });
+
+  it('a real deploy still fails when the URL cannot be read', () => {
+    const r = run('gcp-deploy.sh', { FAKE_NO_URL: '1' });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain('complete (');
+    expect(r.stdout).not.toContain('Deploy complete');
+  });
+});
+
 describe('gcp-env.sh DATABASE_PROVIDER', () => {
   const POOLED = 'postgres://u:hunter2@pooled.db.prisma.io:5432/postgres?sslmode=require';
   const DIRECT = 'postgres://u:hunter2@db.prisma.io:5432/postgres?sslmode=require';
@@ -278,5 +310,16 @@ describe('gcp-env.sh DATABASE_PROVIDER', () => {
   it('forwards STATEMENT_TIMEOUT_MS to the service only when it is set', () => {
     expect(deployed(runWith(NEON_FALLBACK))?.join(' ')).not.toContain('STATEMENT_TIMEOUT_MS');
     expect(deployed(runWith([...NEON_FALLBACK, 'STATEMENT_TIMEOUT_MS=0']))?.join(' ')).toContain('STATEMENT_TIMEOUT_MS=0');
+  });
+
+  it('always deploys STATEMENT_TIMEOUT_MS=0 on Prisma Postgres, whose pooler refuses the parameter', () => {
+    const lines = ['DATABASE_PROVIDER=prisma-postgres', `DATABASE_URL=${POOLED}`, `DIRECT_URL=${DIRECT}`];
+    for (const extra of [[], ['STATEMENT_TIMEOUT_MS='], ['STATEMENT_TIMEOUT_MS=0']]) {
+      expect(deployed(runWith([...lines, ...extra]))?.join(' ')).toContain('STATEMENT_TIMEOUT_MS=0');
+    }
+    const refused = runWith([...lines, 'STATEMENT_TIMEOUT_MS=30000']);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('STATEMENT_TIMEOUT_MS must be 0');
+    expect(deployed(refused)).toBeUndefined();
   });
 });

@@ -31,7 +31,7 @@ digest chain makes a privileged change visible.
   owner the `SELECT` and `INSERT` it had on the old table, and nothing more. On a table that is partitioned already, the
   template moves rows out of the default partition into monthly partitions (Issue #1550). `prisma db push` and `prisma migrate dev` leave a partitioned parent
   table alone (checked: no drift reported, nothing recreated). `audit_log_create_month_partition(timestamptz)` creates a
-  monthly partition (`SECURITY DEFINER` with a pinned `search_path`, `EXECUTE` revoked from `PUBLIC` and granted to the application
+  monthly partition (`SECURITY DEFINER` with a pinned `search_path`, `EXECUTE` revoked from `PUBLIC` (not on Prisma Postgres, which refuses it) and granted to the application
   role by `audit_log_app_role.sql`, so the restricted role can create next month's partition without owning the table); create next month's ahead of time (`npm run audit-log:digest -- ensure-partitions`, run as the owner),
   because it cannot be created once the default partition holds rows for that month (see "When the default partition holds
   a month's rows" below).
@@ -264,6 +264,11 @@ copied, so deploy it in a quiet period when the table is large. Run on an alread
 changed: the script runs as one transaction. To recover, replace the content of that `migration.sql` with the current file, mark
 the failed run with `npx prisma migrate resolve --rolled-back <migration name>` (as the owner), and deploy again. Where the old
 copy was already applied successfully, leave that migration alone and add a new one with the current file instead.
+
+**A copy of version 1 or 2 fails on Prisma Postgres** (Issue #1557) with `restricted superuser ...` at `REVOKE EXECUTE`. A new
+migration alone does not help there, because the old one runs first. Replace the content of each such `migration.sql` with the current
+file and recover with `migrate resolve --rolled-back` as above. If another database has already applied the old copy, its deploys only
+warn that the file was modified, but `prisma migrate dev` asks to reset a development database.
 
 ## The restricted application role
 

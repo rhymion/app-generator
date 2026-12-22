@@ -2,7 +2,8 @@
 
 The GCP deployment (Cloud Run) can run on Neon (default) or on Prisma Postgres. Vercel stays on Neon: nothing in
 `scripts/vercel-*.sh` knows Prisma Postgres. Provider facts below were read from Prisma's and Neon's documentation on
-2026-12-21; the ones marked **unverified** have not been tried against a real Prisma Postgres database.
+2026-12-21. Those marked **observed** were seen on a real Prisma Postgres database in December 2026 (Issues #1557, #1558): they are
+not documented by Prisma and may change.
 
 ## When to choose it
 
@@ -30,6 +31,7 @@ Check before choosing:
    DATABASE_URL=   # postgres://...@pooled.db.prisma.io:5432/postgres?sslmode=require
    DIRECT_URL=     # postgres://...@db.prisma.io:5432/postgres?sslmode=require
    REGION=asia-northeast1
+   STATEMENT_TIMEOUT_MS=0   # required, see "Statement timeout" below
    ```
 
    `gcp-env.sh` requires both URLs and checks their hosts. It never falls back to `DATABASE_URL_PROD` /
@@ -44,16 +46,41 @@ Check before choosing:
 
    | Result | Action |
    |---|---|
-   | `OK statement_timeout: 30000 ms` | None |
-   | `FAIL connect: ... startup parameter` | The pooler refuses the parameter. Set `STATEMENT_TIMEOUT_MS=0`: it is then not sent at all |
-   | `FAIL statement_timeout: ... dropped` | The 30-second limit is not in force; only the pooler's own 10-minute limit is |
+   | `FAIL connect: Failed to connect to upstream database...` | `STATEMENT_TIMEOUT_MS=0` is missing |
+   | `WARN statement_timeout: no limit (source: ...)` | Set the limit on the database role (step 4) |
+   | `OK statement_timeout: 30000 ms (source: user)` | None |
 
-   How the pooler treats this parameter is **unverified**: the documentation does not say.
-4. Continue with [gcp-automation-design.md](gcp-automation-design.md). For the nightly task runner, put the direct URL
-   (`db.prisma.io`) in `.env.task-runner.production.local`.
+4. Set the statement limit on the database role, see "Statement timeout" below. Then repeat step 3.
+5. Continue with [gcp-automation-design.md](gcp-automation-design.md). For the nightly task runner, put the direct URL
+   (`db.prisma.io`) and `STATEMENT_TIMEOUT_MS=0` in `.env.task-runner.production.local`. Whether the direct host accepts the
+   parameter has not been tried.
 
 Do not use a `prisma+postgres://` URL, and leave `PRISMA_DATABASE_URL` empty. That is the Accelerate path of `lib/prisma.ts`,
 where the pool cap, `statement_timeout` and the slow-query log do not apply.
+
+## Statement timeout
+
+The app normally sends `statement_timeout=30000` when it connects (`lib/db-url.ts`). The pooler (`pooled.db.prisma.io`) refuses such
+a connection (**observed**): every database access fails with `Failed to connect to upstream database. Please contact Prisma support
+if the problem persists.`, while `psql`, the migrations and the seed work, because they do not send it. With
+`STATEMENT_TIMEOUT_MS=0` it is not sent. `gcp-env.sh` treats a blank value as `0` on Prisma Postgres and stops at any other value;
+`db:check-connection` and local runs read `.env.production.local` directly, so write the `0` there.
+
+Without it no 30-second limit is in force, only the pooler's own 10-minute limit. Set the limit on the database role instead, once,
+over the **direct** URL:
+
+```bash
+psql "$DIRECT_URL" -c "SELECT current_user"   # prisma_migration
+psql "$DIRECT_URL" -c "ALTER ROLE prisma_migration SET statement_timeout = '30s'"
+psql "$DATABASE_URL" -c "SHOW statement_timeout"   # over the pooled URL: 30s
+```
+
+- Both URLs connect as the PostgreSQL role `prisma_migration`; the user in the URL is not the role name (**observed**). If
+  `current_user` shows another name, use that one.
+- New pooled sessions then have the limit (`source = user` in `pg_settings`). Direct sessions stay at 0, because Prisma's proxy sets
+  the value itself when it connects (`source = client`), so migrations, the seed and the task runner are not limited (**observed**).
+- No script runs the `ALTER ROLE`: it depends on this undocumented behavior. Check with `db:check-connection` after creating a
+  database, and again when Prisma changes its pooler.
 
 ## No custom roles: `audit_log` loses its privilege layer
 
@@ -62,11 +89,16 @@ where the pool cap, `statement_timeout` and the slow-query log do not apply.
 ([audit-log-append-only.md](audit-log-append-only.md)) cannot be used, and the app connects as the owner of its tables. `gcp-setup.sh`, `gcp-deploy.sh` and `db:post-migrate` skip
 the role there, and `SWITCH_TO_APP_ROLE=true` is refused.
 
-- **Lost:** nothing in the database stops the app's own credential from running `TRUNCATE audit_log` or disabling the trigger.
+- **Lost:**
+  - Nothing in the database stops the app's own credential from running `TRUNCATE audit_log` or disabling the trigger.
+  - `EXECUTE` on `audit_log_revoke_partition_writes()` and `audit_log_create_month_partition()` stays granted to `PUBLIC`: `REVOKE` on
+    them is refused with `restricted superuser ...` (**observed**). The SQL reports `WARNING: EXECUTE left with PUBLIC` and goes on.
+    This adds little to the point above, as every credential already has full access.
 - **Kept:** the application guard, the trigger that rejects `UPDATE` and `DELETE`, and the digest chain that makes a change
   visible. Keep the digest copies in write-once storage: here they are the main defence against a privileged change.
-- **Unverified:** that `audit_log_append_only.sql` (partitions, `SECURITY DEFINER` functions, triggers) runs there.
-  Every deploy applies it and stops when it fails. `AUDIT_LOG_AUTO_APPLY=false` lets the deploy go on with the table unprotected.
+- `audit_log_append_only.sql` (partitions, `SECURITY DEFINER` functions, triggers) runs there from version 3 on (**observed**).
+  Versions 1 and 2 stop at the `REVOKE EXECUTE`. If a migration of yours holds such a copy, see "Putting the SQL into a migration"
+  in [audit-log-append-only.md](audit-log-append-only.md).
 
 app-generator accepts this trade-off; whether an application may accept it is its owner's decision. Where the privilege
 layer is required, use Neon or another PostgreSQL that allows `CREATE ROLE`.
