@@ -1,4 +1,4 @@
--- audit_log_append_only.sql version: 2
+-- audit_log_append_only.sql version: 3
 --
 -- audit_log append-only template (idempotent; safe to run repeatedly).
 --

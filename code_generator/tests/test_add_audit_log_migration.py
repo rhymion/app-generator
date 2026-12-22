@@ -17,7 +17,7 @@ OLD_COPY = 'CREATE OR REPLACE FUNCTION audit_log_reject_change() RETURNS trigger
 
 # Statements of the SQL file without comments, per version. A changed statement needs a new version, or a consumer whose
 # migrations hold the previous text never gets the new one.
-CURRENT = (2, '40ada6d63d6e7849a89bce8ed8b2a2f7969689af451e7f24423bad2202d2e643')
+CURRENT = (3, '1f717596cee6482cb7c758531104169e3c59abee23e3c39ed6d91d7f074efa2b')
 
 
 def _migrations(tmp_path: Path, **files: str) -> Path:
