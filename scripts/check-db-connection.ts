@@ -1,14 +1,16 @@
 // Read-only check of the database in DATABASE_URL, over the connection the app itself would open
 // (npm run db:check-connection). Run it once against a new managed database, before the first deploy.
 // It answers what a provider's documentation may leave open: whether the pooler accepts the
-// statement_timeout startup parameter, whether pg_trgm is available, whether a restricted role can be
-// created, and how long a round trip takes from here. Exit status: 0 usable, 1 not usable.
+// statement_timeout startup parameter, which limit the session ends up with, whether pg_trgm is
+// available, whether a restricted role can be created, and how long a round trip takes from here.
+// Exit status: 0 usable, 1 not usable.
 // See docs/knowledge/prisma-postgres.md. No connection string is printed.
 import path from 'node:path';
 import { loadEnvConfig } from '@next/env';
 loadEnvConfig(path.resolve(process.cwd()), process.env.NODE_ENV !== 'production');
 import { Client } from 'pg';
 import { buildAppConnection, resolveStatementTimeoutMs } from '../lib/db-url';
+import { connectErrorHint, reportStatementTimeout } from './db-connection-report';
 
 const ROUND_TRIPS = 20;
 
@@ -16,34 +18,31 @@ async function main(): Promise<number> {
   const rawUrl = process.env.DATABASE_URL;
   if (!rawUrl) throw new Error('DATABASE_URL is required.');
   const { connectionString } = buildAppConnection(rawUrl, process.env.STATEMENT_TIMEOUT_MS);
+  const wanted = resolveStatementTimeoutMs(process.env.STATEMENT_TIMEOUT_MS);
   const client = new Client({ connectionString, connectionTimeoutMillis: 15_000 });
   try {
     await client.connect();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`FAIL connect: ${message}`);
-    if (message.includes('startup parameter')) {
-      console.error('  The pooler refuses statement_timeout. Set STATEMENT_TIMEOUT_MS=0 (no limit is sent) and run this again.');
-    }
+    const hint = connectErrorHint(message, wanted);
+    if (hint) console.error(`  ${hint}`);
     return 1;
   }
   let ok = true;
   try {
-    const { rows } = await client.query<{ version: string; timeout_ms: number; trgm: boolean; can_create_role: boolean }>(`
+    const { rows } = await client.query<{ version: string; timeout_ms: number; timeout_source: string; trgm: boolean; can_create_role: boolean }>(`
       SELECT current_setting('server_version') AS version,
              (SELECT setting::int FROM pg_settings WHERE name = 'statement_timeout') AS timeout_ms,
+             (SELECT source FROM pg_settings WHERE name = 'statement_timeout') AS timeout_source,
              EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm') AS trgm,
              (SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user) AS can_create_role`);
     const [db] = rows;
     console.log(`OK   connected: PostgreSQL ${db.version}`);
 
-    const wanted = resolveStatementTimeoutMs(process.env.STATEMENT_TIMEOUT_MS);
-    if (wanted > 0 && db.timeout_ms !== wanted) {
-      ok = false;
-      console.error(`FAIL statement_timeout: asked for ${wanted} ms, the session has ${db.timeout_ms} ms. The parameter was dropped.`);
-    } else {
-      console.log(`OK   statement_timeout: ${db.timeout_ms === 0 ? 'no limit' : `${db.timeout_ms} ms`}`);
-    }
+    const timeout = reportStatementTimeout(wanted, db.timeout_ms, db.timeout_source);
+    if (!timeout.ok) ok = false;
+    (timeout.ok ? console.log : console.error)(timeout.line);
 
     if (db.trgm) console.log('OK   pg_trgm is available');
     else {

@@ -159,8 +159,19 @@ PRISMA_ACCELERATE_API_KEY="${PRISMA_ACCELERATE_API_KEY:-}"
 PRISMA_POOL_MAX="${PRISMA_POOL_MAX:-}"
 
 # Optional: STATEMENT_TIMEOUT_MS override (default 30000, 0 disables), forwarded
-# to the Cloud Run service by gcp-deploy.sh when set.
+# to the Cloud Run service by gcp-deploy.sh when set. The Prisma Postgres pooler
+# refuses connections that send statement_timeout, so there it is always 0 (not
+# sent) and any other value is an error; set the limit on the database role
+# instead (docs/knowledge/prisma-postgres.md).
 STATEMENT_TIMEOUT_MS="${STATEMENT_TIMEOUT_MS:-}"
+if [[ "$DATABASE_PROVIDER" == "prisma-postgres" ]]; then
+  STATEMENT_TIMEOUT_MS="${STATEMENT_TIMEOUT_MS:-0}"
+  if [[ "$STATEMENT_TIMEOUT_MS" != "0" ]]; then
+    echo "ERROR: with DATABASE_PROVIDER=prisma-postgres, STATEMENT_TIMEOUT_MS must be 0 (or blank), got '${STATEMENT_TIMEOUT_MS}'." >&2
+    echo "  Its pooler refuses the parameter, and the app could not connect. Set the limit on the database role: docs/knowledge/prisma-postgres.md." >&2
+    exit 1
+  fi
+fi
 
 # Optional: CRON_SECRET, registered by gcp-setup.sh Step 5 as app-cron-secret
 # when set (the nightly Cloud Run Job path has its own env file; see

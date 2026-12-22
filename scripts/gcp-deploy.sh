@@ -145,7 +145,7 @@ MIGRATE_IMAGE_TAG="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE
 echo "  SERVICE_IMAGE_TAG: ${SERVICE_IMAGE_TAG}"
 echo "  MIGRATE_IMAGE_TAG: ${MIGRATE_IMAGE_TAG}"
 
-gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+run gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
@@ -276,13 +276,23 @@ echo "  OK: Cloud Run service deployed."
 # ─── Step 5: Show SERVICE_URL ─────────────────────────────────────────────────
 echo ""
 echo "[Step 5] Retrieving service URL..."
-SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
-  --region="${REGION}" \
-  --format='value(status.url)')
+if [[ "$DRY_RUN" == "true" && "$_SERVICE_STATE" == "new" ]]; then
+  # Step 4 only printed the deploy command, so there is nothing to describe.
+  echo "[DRY-RUN] service ${SERVICE_NAME} does not exist yet; its URL will be known after the real deploy."
+  SERVICE_URL="<SERVICE_URL>"
+else
+  SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
+    --region="${REGION}" \
+    --format='value(status.url)')
+fi
 
 echo ""
 echo "================================================================="
-echo "  Deploy complete"
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "  Dry run complete (nothing was built, migrated or deployed)"
+else
+  echo "  Deploy complete"
+fi
 echo "  SERVICE_URL:  ${SERVICE_URL}"
 # The bare origin above 404s: i18n middleware requires a locale-prefixed
 # path (see proxy.ts) and there is no content at "/". Print a URL that

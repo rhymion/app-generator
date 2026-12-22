@@ -30,6 +30,16 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   Update any log filter that matches the old text.
 
 ### Fixed
+- **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
+  (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
+  the content of the migrations that hold an older copy instead, because they run first. See
+  `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
+- **The app connects to Prisma Postgres** (Issue #1558). Its pooler refuses `statement_timeout`, and every database access failed with
+  `Failed to connect to upstream database`. The GCP scripts now deploy `STATEMENT_TIMEOUT_MS=0` there and stop at any other value;
+  `npm run db:check-connection` explains the error and shows the limit in force. **Action:** set the limit on the database role. See
+  `docs/knowledge/prisma-postgres.md` ("Statement timeout").
+- **`DRY_RUN=true scripts/gcp-deploy.sh` finishes for a service that does not exist yet** (Issue #1559) and no longer runs
+  `gcloud auth configure-docker`.
 - **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants
   of other roles** (Issue #1550). It used to fail with `updated partition constraint for default partition ...` when the current
   month had no partition, and to leave the application role without access. See `docs/knowledge/audit-log-append-only.md`
