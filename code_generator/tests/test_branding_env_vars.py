@@ -35,13 +35,15 @@ def test_site_config_reads_the_known_variables():
     ('.env.example', rf'^({_NAME})=""$'),
     ('.env.vercel.production.local.example', rf'^({_NAME})=$'),
     ('.env.gcp.production.local.example', rf'^({_NAME})=$'),
+    ('.env.aws.production.local.example', rf'^({_NAME})=$'),
 ])
 def test_file_carries_every_variable(path, pattern):
     assert set(re.findall(pattern, _read(path), re.M)) == VARIABLES
 
 
-def test_gcp_deploy_passes_every_variable():
-    loop = re.search(r'for _var in ((?:NEXT_PUBLIC_|\s|\\|[A-Z_])+); do\n\s+_BRANDING_BUILD_ARGS', _read('scripts/gcp-deploy.sh'))
+@pytest.mark.parametrize('script', ['scripts/gcp-deploy.sh', 'scripts/aws-deploy.sh'])
+def test_deploy_passes_every_variable(script):
+    loop = re.search(r'for _var in ((?:NEXT_PUBLIC_|\s|\\|[A-Z_])+); do\n\s+_BRANDING_BUILD_ARGS', _read(script))
     assert loop, 'the loop that fills _BRANDING_BUILD_ARGS was not found'
     assert set(re.findall(_NAME, loop.group(1))) == VARIABLES
 

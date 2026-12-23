@@ -1,0 +1,102 @@
+# Deploying to AWS (ECS Express Mode, CloudFormation)
+
+One command, `scripts/aws-deploy.sh`, creates and updates everything except the database and Redis. The design follows the GCP
+scripts ([gcp-automation-design.md](gcp-automation-design.md)); the differences are below.
+
+**Not yet run on a real AWS account.** Checked so far (2026-12-23): the templates with cfn-lint against AWS's resource schemas, the
+scripts against a fake `aws` CLI (`scripts/aws-deploy.test.ts`), and both images in local containers: health check by IP address,
+redirects behind a load balancer, preparation of the database role, seeding, refusal of a database without TLS.
+
+## First deployment
+
+1. Set `x-cloud` in `code_generator/json_schema.yaml` (`enabled: true`, `provider: aws`) and run `npm run generate-code`, which writes the
+   `Dockerfile`. Commit your migrations (`prisma/migrations/`).
+2. Copy `.env.aws.production.local.example` to `.env.production.local`. Required: `AWS_ACCOUNT_ID`, `DATABASE_URL`, `DIRECT_URL` (both with
+   `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Set `REDIS_URL` too: without it every container counts rate limits on its
+   own. Choose the `AWS_REGION` nearest to the database. Neon has no Tokyo region; Prisma Postgres has one.
+3. Sign in with the AWS CLI. Docker and Python 3 are needed too.
+4. `DRY_RUN=true ./scripts/aws-deploy.sh` prints the plan without calling AWS. `./scripts/aws-deploy.sh` deploys.
+5. `./scripts/aws-seed.sh` once, for the first administrator. It prints the administrator's API key, so the key is also in the CloudWatch
+   log until the retention ends; replace it if others can read the log.
+6. `./scripts/aws-verify.sh` checks the result, read-only ([deployed-config-verification.md](deployed-config-verification.md)).
+
+For Google sign-in, register `<address>/api/auth/callback/google` with Google after the first deployment.
+
+## What is created
+
+| Stack | Contents |
+|---|---|
+| `<service>-foundation` | ECR repository, attachment bucket, two secrets, ECS cluster, log group, IAM roles, a security group for the jobs |
+| `<service>-migrate` | The task that runs `npm run db:deploy`; `aws-seed.sh` uses it too |
+| `<service>-service` | The app as an `AWS::ECS::ExpressGatewayService`; with `AWS_TASK_SCHEDULE`, the scheduled-task runner and its schedule |
+
+Express Mode adds the load balancer, HTTPS certificate, address, scaling and the service's security groups. At least one container
+always runs, and the load balancer has a fixed cost; unlike Cloud Run it does not scale to zero.
+
+## Order of a deployment
+
+Foundation, build and push, migration, service. When the migration task does not exit with 0, the script stops and the running version
+stays as it is. Write expand-then-contract migrations, because the old version serves on the new schema until the update is through.
+Express Mode shifts traffic gradually and rolls back when errors rise.
+
+The address is known only after the first deployment, and Auth.js needs it (`AUTH_URL`), so the first run updates the service twice.
+
+## Secrets and variables
+
+Values go from `.env.production.local` to Secrets Manager; none is in a template, a parameter, a command line or the output.
+
+- `AppSecret`: what the app reads. The service's role can read only this one. On Neon its `DATABASE_URL` is the restricted role
+  ([audit-log-append-only.md](audit-log-append-only.md)); `AWS_USE_APP_ROLE=false` uses the owner. Prisma Postgres always uses the owner.
+- `JobSecret`: the owner's connection strings and the seed login, for the migration and the scheduled tasks.
+
+The script passes the common optional variables (Google, SMTP, Stripe, `CRON_SECRET`, ...) when they are set. For any other variable your code
+reads, add its name to `AWS_APP_VARIABLES`. A changed value needs a new deployment.
+
+The variable lists in the templates are written by `scripts/aws_config.py` at the `# @secrets` lines, because CloudFormation cannot build
+them from a parameter. Deploy with the script, not by uploading a template by hand.
+
+## Scheduled tasks
+
+`AWS_TASK_SCHEDULE="cron(0 2 * * ? *)"` runs `npm run task:run-all` with EventBridge Scheduler, in `AWS_TASK_TIME_ZONE` (default `Asia/Tokyo`,
+daylight saving included). Note AWS's own cron format with six fields. Run `aws-seed.sh` first: the runner needs the system user it creates.
+
+## Audit-log copies
+
+Object Lock is chosen when a bucket is created, so create the bucket yourself, then set `AUDIT_LOG_S3_BUCKET` and
+`AUDIT_LOG_S3_RETENTION_DAYS` and deploy again. Objects cannot be deleted before the retention ends, by anyone; try a short one first.
+
+```bash
+aws s3api create-bucket --bucket <name> --region <region> --object-lock-enabled-for-bucket \
+  --create-bucket-configuration LocationConstraint=<region>   # leave this line out in us-east-1
+```
+
+## Network and limits
+
+- Default: the public subnets of the default VPC, with public addresses for outbound traffic. `AWS_SUBNET_IDS` selects others. Express
+  Mode makes the load balancer **internal** for private subnets; they need a NAT gateway and `AWS_ASSIGN_PUBLIC_IP=DISABLED`.
+- The load balancer appends the client address once, so the default `TRUSTED_PROXY_HOPS=1` is right. With CloudFront in front, set it to 2.
+- The load balancer drops a connection that is idle for 60 seconds by default.
+- Images are built for x86-64, also on Apple silicon.
+- Custom domain: add it to the load balancer's listener rule and certificate as in AWS's guide "Updating Resources Outside of Express
+  Mode", then set `AWS_APP_URL=https://<domain>` and deploy again.
+
+## When something fails
+
+| Symptom | Cause and action |
+|---|---|
+| `ROLLBACK_COMPLETE` stops the next run | The stack's first creation failed. Read `aws cloudformation describe-stack-events --stack-name <stack>`, then delete the stack and deploy again |
+| "Unable to assume" a role on the first run | New IAM roles take about a minute to spread; delete the failed stack and run again |
+| The migration fails | The script prints the `aws logs tail` command for its log |
+| "is still running after 60 minutes" | A long migration goes on by itself; wait for it. `AWS_JOB_TIMEOUT_MINUTES` sets the limit |
+
+`scripts/aws-teardown.sh` deletes the three stacks. The attachment bucket, the audit-log bucket, the database and Redis stay.
+
+## Changing the templates
+
+`code_generator/tests/test_aws_templates.py` checks what is specific to this app. For AWS's own rules run cfn-lint, which is not a
+dependency of this repository:
+
+```bash
+pipx install cfn-lint
+python3 scripts/aws_config.py render scripts/aws/service.yaml DATABASE_URL > /tmp/service.yaml && cfn-lint -t /tmp/service.yaml
+```

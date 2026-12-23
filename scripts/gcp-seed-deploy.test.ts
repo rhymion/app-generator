@@ -36,7 +36,7 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'gcp-seed-deploy-'));
   mkdirSync(path.join(root, 'scripts'));
   mkdirSync(path.join(root, 'bin'));
-  for (const f of ['gcp-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh']) {
+  for (const f of ['gcp-env.sh', 'db-provider-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh']) {
     copyFileSync(path.resolve(__dirname, f), path.join(root, 'scripts', f));
   }
   writeFileSync(

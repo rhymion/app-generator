@@ -53,6 +53,7 @@ These run on the operator's machine or in a CI job, not in the application:
 | `scripts/vercel-setup.sh` | `api.vercel.com`, `api.upstash.com`, and whatever the Vercel CLI contacts |
 | `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | `api.upstash.com`, Google Cloud APIs through `gcloud` |
 | `scripts/gcp-task-runner-config.sh` | `run.googleapis.com` (Cloud Run Jobs) |
+| `scripts/aws-*.sh` | AWS APIs through the `aws` CLI, and the ECR registry through `docker` |
 
 ## Egress restriction
 
@@ -64,6 +65,7 @@ is a platform setting the operator applies to the destinations in the table abov
   and Redis hosts are whatever the operator put in the two URLs.
 - On Google Cloud, outbound traffic from Cloud Run is controlled through the service's VPC egress configuration and the
   VPC firewall or Cloud NAT behind it; this repository configures none of them.
+- On AWS, the security groups allow all outbound traffic; restrict them in EC2. This repository configures nothing narrower.
 - On Vercel, the project's outbound network settings are managed in the Vercel dashboard; this repository configures
   none of them.
 - Whichever platform is used, include the token-exchange hosts when `AUDIT_LOG_GCS_AUTH=vercel-oidc` is on, and the

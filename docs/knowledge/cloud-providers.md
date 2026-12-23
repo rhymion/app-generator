@@ -6,10 +6,10 @@ An app is deployed to Vercel (default) or, as a container, to GCP, AWS or Azure 
 |---|---|---|---|
 | none (Vercel) | - | Vercel Blob | `scripts/vercel-*.sh` |
 | `gcp` | `cloud_run` | Cloud Storage | `scripts/gcp-*.sh` ([gcp-automation-design.md](gcp-automation-design.md)) |
-| `aws` | `ecs_express` | S3 | **not provided yet** |
+| `aws` | `ecs_express` | S3 | `scripts/aws-*.sh` with CloudFormation ([aws-deployment.md](aws-deployment.md)) |
 | `azure` | `container_apps` | Azure Blob Storage | **not provided yet** |
 
-For AWS and Azure the generator output and the application code are ready, but neither has been run on a real account.
+Neither AWS nor Azure has been run on a real account yet.
 
 ## The schema block
 
@@ -51,7 +51,7 @@ the app. A Cloud Run **Job** does not set `K_SERVICE` and is not recognized with
 | `ATTACHMENT_AZURE_CONTAINER` | Selects Azure Blob Storage |
 | `ATTACHMENT_AZURE_ACCOUNT_URL` | Required with it: the `https://` Blob endpoint of the storage account |
 
-What the operator must set up:
+What the storage must allow (`aws-deploy.sh` sets the S3 part up):
 
 - **S3**: Block Public Access on. The task role needs `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the objects, and
   `s3:ListBucket` on the bucket. Without `s3:ListBucket`, S3 answers 403 instead of 404 for a missing object, and the app reports an

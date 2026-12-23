@@ -5,8 +5,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Deployment to AWS** (Issue #1563): `scripts/aws-deploy.sh` deploys to ECS Express Mode with CloudFormation; `aws-seed.sh`, `aws-verify.sh`
+  and `aws-teardown.sh` go with it. Not yet run on a real AWS account. See `docs/knowledge/aws-deployment.md`.
 - **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
-  stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`). Deployment scripts are not included yet.
+  stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`). Azure has no deployment scripts yet.
   See `docs/knowledge/cloud-providers.md`.
 - **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
   title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same

@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The job that migrates the database (npm run db:deploy), also used for seeding. A stack of its own, because it must run on
+  the new image before the service is updated. Deployed by scripts/aws-deploy.sh.
+
+Parameters:
+  ServiceName:
+    Type: String
+  FoundationStack:
+    Type: String
+  Image:
+    Type: String
+  AppRoleInUse:
+    Type: String
+    AllowedValues: ['true', 'false']
+
+Resources:
+  MigrateTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${ServiceName}-migrate'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '1024'
+      Memory: '2048'
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-JobExecutionRoleArn'
+      ContainerDefinitions:
+        - Name: migrate
+          Image: !Ref Image
+          Essential: true
+          Command: [npm, run, 'db:deploy']
+          Environment:
+            - Name: APP_ROLE_IN_USE
+              Value: !Ref AppRoleInUse
+          Secrets:
+            # @secrets JobSecretArn
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub '${FoundationStack}-LogGroup'
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: migrate
+
+Outputs:
+  MigrateTaskArn:
+    Value: !Ref MigrateTask

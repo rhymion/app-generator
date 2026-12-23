@@ -567,8 +567,9 @@ reverting whatever the generator had just written. `prj_sync.py` now skips
 `vercel.json` outright (prints a warning if a stray one exists) — remove
 any old `prj/vercel.json` you already have; it is no longer read.
 
-Any `x-cloud.provider` skips this entirely. For `gcp` see the GCP section below; for `aws` and `azure` no scheduler is
-provisioned yet ([cloud-providers.md](cloud-providers.md)), so start `npm run task:run-all` or the HTTP route from the cloud's own scheduler.
+Any `x-cloud.provider` skips this entirely. For `gcp` see the GCP section below; for `aws` set
+`AWS_TASK_SCHEDULE` ([aws-deployment.md](aws-deployment.md)). For `azure` no scheduler is provisioned yet: start `npm run task:run-all` or the
+HTTP route from the cloud's own scheduler.
 
 ### HTTP method: GET, not POST
 

@@ -511,7 +511,9 @@ They are fixed at build time, so a changed value needs a rebuild. The same docum
 
 **GCP Cloud Run** is opt-in via the `x-cloud` annotation in `code_generator/json_schema.yaml` (commented out by default). It only activates when both `enabled: true` and `provider: gcp` are set explicitly; without it, generated output is unaffected.
 
-**AWS and Azure** are partly supported: `provider: aws` or `azure` generates the same container output, and attachments can be stored in S3 or Azure Blob Storage. There are no deployment scripts for them yet. See [docs/knowledge/cloud-providers.md](docs/knowledge/cloud-providers.md).
+**AWS** (ECS Express Mode) is opt-in with `provider: aws`. `scripts/aws-deploy.sh` creates and updates everything with CloudFormation, except the database and Redis; `aws-seed.sh`, `aws-verify.sh` and `aws-teardown.sh` go with it. It has not been run on a real AWS account yet. See [docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md).
+
+**Azure** is partly supported: `provider: azure` generates the same container output, and attachments can be stored in Azure Blob Storage. There are no deployment scripts for it yet. See [docs/knowledge/cloud-providers.md](docs/knowledge/cloud-providers.md).
 
 When GCP is enabled, `generate-code` additionally emits:
 - A multi-stage, non-root `Dockerfile` with a `HEALTHCHECK`, plus `.dockerignore`
@@ -630,6 +632,7 @@ All architectural documentation lives in `docs/knowledge/`:
 | [cleanup.md](docs/knowledge/cleanup.md) | Removing generated files: default cleanup, manifest vs schema-driven, `--prune-orphans`, orphan handling |
 | [gcp-automation-design.md](docs/knowledge/gcp-automation-design.md) | GCP Cloud Run deployment: `x-cloud` opt-in, Dockerfile, GCS uploads, environment automation scripts |
 | [cloud-providers.md](docs/knowledge/cloud-providers.md) | GCP, AWS and Azure: `x-cloud`, platform detection, attachment storage, why the database is Neon or Prisma Postgres |
+| [aws-deployment.md](docs/knowledge/aws-deployment.md) | AWS deployment: ECS Express Mode with CloudFormation, secrets, schedule, troubleshooting |
 | [claude-code-settings-consumer-side.md](docs/knowledge/claude-code-settings-consumer-side.md) | `.claude/settings.json` discovery rules, OS-independent permission syntax, the compound-command matching trap, and how to verify a settings file actually loaded — read this before editing `.claude/settings.json` here or in `app-template` |
 | [legal-documents.md](docs/knowledge/legal-documents.md) | Terms of Service / Privacy Policy pages: why document locale is decoupled from the site UI locale, Markdown-over-JSON/MDX rationale, and how to add a document language |
 | [generated-documentation-and-openapi-spec.md](docs/knowledge/generated-documentation-and-openapi-spec.md) | Generated per-entity docs' "Constraints" section (approval flow, write-locked fields) and the `docs/generated/openapi.json` OpenAPI 3.1 build artifact — list query parameters, `readOnly`, bulk requestBody, per-operation 4xx responses, and import/export paths; also `GET /api/openapi.json` (authenticated document route, every environment) and the `SWAGGER_UI_ENABLED`-gated `/swagger` explorer (development/staging only) |
@@ -685,7 +688,8 @@ All architectural documentation lives in `docs/knowledge/`:
 | Mobile header / sidebar account section | ✅ Implemented |
 | Schema-driven textarea rows (x-ui.rows) | ✅ Implemented |
 | GCP Cloud Run deployment (x-cloud) | ✅ Implemented |
-| AWS / Azure deployment (x-cloud) | 🚧 Container output and attachment storage only |
+| AWS deployment (x-cloud) | 🚧 Implemented, not yet run on a real account |
+| Azure deployment (x-cloud) | 🚧 Container output and attachment storage only |
 | Audit log viewer | ✅ Implemented |
 | GDPR / data protection (x-pii, anonymizeUser) | ✅ Implemented |
 | `x-gdpr-mode`, `x-retention` annotations | Schema-validated labels only; no generated effect |

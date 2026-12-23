@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers for the read-only post-deployment checks (Issue #1244):
-# scripts/gcp-verify.sh and scripts/vercel-verify.sh. Source it; do not run it.
+# scripts/gcp-verify.sh, scripts/aws-verify.sh and scripts/vercel-verify.sh. Source it; do not run it.
 #
 # Every result is one line `PASS <setting>` or `FAIL <setting>: <reason>`. A line names the setting it examined and
 # never a value: secrets are checked for presence by name only, and nothing read from .env.production.local or from

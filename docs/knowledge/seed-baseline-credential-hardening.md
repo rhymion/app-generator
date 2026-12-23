@@ -81,6 +81,8 @@ cost factor), so identical passwords still produce different hash strings.
 
 ### Wiring per provisioning target
 
+- **AWS** (`scripts/aws-deploy.sh` / `aws-seed.sh`): both are required in `.env.production.local`, stored in the job secret and read only by the
+  migrate task. See [aws-deployment.md](aws-deployment.md).
 - **GCP** (`scripts/gcp-setup.sh` / `gcp-deploy.sh` / `gcp-seed.sh`):
   `scripts/gcp-env.sh` now requires `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`
   in `.env.production.local` (same `:?`-required pattern as

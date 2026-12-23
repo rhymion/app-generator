@@ -9,7 +9,7 @@ import path from 'node:path';
 // project root; it may fail afterwards for lack of real credentials, which is
 // irrelevant here — the mode is set before anything else runs.
 
-const SCRIPTS = ['gcp-env.sh', 'vercel-env.sh', 'gcp-task-runner-config.sh', 'vercel-setup.sh'];
+const SCRIPTS = ['gcp-env.sh', 'aws-env.sh', 'vercel-env.sh', 'gcp-task-runner-config.sh', 'vercel-setup.sh'];
 
 let root: string;
 

@@ -34,11 +34,11 @@ ENV NODE_ENV=production
 # Stage 3: builder
 # =====================
 # Adds the Next.js production build on top of the task-runner stage. This stage is
-# also the image `scripts/gcp-deploy.sh` runs `prisma migrate deploy` from.
+# also the image `scripts/gcp-deploy.sh` and `scripts/aws-deploy.sh` run the migrations from.
 FROM task-runner AS builder
 # Branding (lib/site-config.ts). Next.js inlines NEXT_PUBLIC_ values during `next build`, and .dockerignore
-# keeps every .env file out of the image, so scripts/gcp-deploy.sh passes them as build arguments. Setting
-# them on the Cloud Run service has no effect. Empty = the default of lib/site-config.ts.
+# keeps every .env file out of the image, so scripts/gcp-deploy.sh and scripts/aws-deploy.sh pass them as
+# build arguments. Setting them on the running service has no effect. Empty = the default of lib/site-config.ts.
 ARG NEXT_PUBLIC_APP_TITLE=""
 ARG NEXT_PUBLIC_APP_HEADER_TITLE=""
 ARG NEXT_PUBLIC_APP_COPYRIGHT=""
@@ -65,9 +65,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 # Generated Prisma client lives under app/generated/prisma (custom `output` in
-# schema.prisma), not node_modules/.prisma. On GCP the client talks to the DB
-# via a direct Cloud SQL socket connection (PrismaPg adapter, DATABASE_URL) —
-# Accelerate is off by default (see docs/knowledge/architecture-overview.md).
+# schema.prisma), not node_modules/.prisma. The client connects through
+# DATABASE_URL (see docs/knowledge/architecture-overview.md).
 COPY --from=builder --chown=nextjs:nodejs /app/app/generated/prisma ./app/generated/prisma
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

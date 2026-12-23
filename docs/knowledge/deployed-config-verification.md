@@ -1,10 +1,11 @@
 # Verifying a deployed app's security configuration
 
-Two read-only scripts check, after each deployment, that the platform is configured the way the deploy scripts
+Three read-only scripts check, after each deployment, that the platform is configured the way the deploy scripts
 intend (Issue #1244). They complement the setup scripts, which configure a deployment but never look at it again.
 
 ```bash
 ./scripts/gcp-verify.sh      # GCP: attachment (and audit-log) bucket, Secret Manager
+./scripts/aws-verify.sh      # AWS: stacks, attachment (and audit-log) bucket, Secrets Manager
 ./scripts/vercel-verify.sh   # Vercel: environment variables per target, from the linked project directory
 ```
 
@@ -21,6 +22,10 @@ set). The output names settings, never values, so it can be pasted into an Issue
 | | Its IAM policy has no `allUsers` / `allAuthenticatedUsers` binding | `gcloud storage buckets get-iam-policy` |
 | | The same three for the audit-log bucket, when `AUDIT_LOG_GCS_BUCKET` is set | as above |
 | | Secrets the service needs exist: `app-database-url`, `app-direct-database-url`, `app-auth-secret`, `app-nextauth-secret`, `app-gcs-bucket-name` (`app-runtime-database-url`, `app-cron-secret`, `app-redis-url` reported when present) | `gcloud secrets list` (names only) |
+| `aws-verify.sh` | The three stacks are in a completed state | `aws cloudformation describe-stacks` |
+| | The attachment bucket has all four Block Public Access settings on; the same for the audit-log bucket, when `AUDIT_LOG_S3_BUCKET` is set | `aws s3api get-public-access-block` |
+| | The audit-log bucket has Object Lock | `aws s3api get-object-lock-configuration` |
+| | Both secrets hold a value | `aws secretsmanager describe-secret` (never the value) |
 | `vercel-verify.sh` | Production has `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `REDIS_URL` | `vercel env ls` |
 | | When Preview has any variable, it has its own `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET` | `vercel env ls` |
 | | No secret (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `REDIS_URL`, `BLOB_READ_WRITE_TOKEN`, `GOOGLE_CLIENT_SECRET`) is one entry shared by Production and Preview | `vercel env ls` |

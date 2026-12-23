@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The app on ECS Express Mode (load balancer, HTTPS address and scaling included) and, optionally, the schedule that runs
+  its scheduled tasks. Deployed by scripts/aws-deploy.sh after the migration succeeded.
+
+Parameters:
+  ServiceName:
+    Type: String
+  FoundationStack:
+    Type: String
+  ServiceImage:
+    Type: String
+  JobImage:
+    Type: String
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+  AppUrl:
+    Type: String
+    Default: ''
+    Description: The app's public address. Empty only until the first deployment has created it.
+  Cpu:
+    Type: String
+    Default: '1024'
+  Memory:
+    Type: String
+    Default: '2048'
+  MinTasks:
+    Type: Number
+    Default: 1
+    MinValue: 1
+  MaxTasks:
+    Type: Number
+    Default: 10
+  TaskSchedule:
+    Type: String
+    Default: ''
+    Description: Schedule of task:run-all, for example cron(0 2 * * ? *). Empty means no schedule.
+  TaskTimeZone:
+    Type: String
+    Default: Asia/Tokyo
+  JobAssignPublicIp:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+
+Conditions:
+  HasAppUrl: !Not [!Equals [!Ref AppUrl, '']]
+  HasSchedule: !Not [!Equals [!Ref TaskSchedule, '']]
+
+Resources:
+  Service:
+    Type: AWS::ECS::ExpressGatewayService
+    Properties:
+      ServiceName: !Ref ServiceName
+      Cluster:
+        Fn::ImportValue: !Sub '${FoundationStack}-ClusterName'
+      InfrastructureRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-InfrastructureRoleArn'
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-ServiceExecutionRoleArn'
+      TaskRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-TaskRoleArn'
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      # `/` redirects to a locale, so it is no health check.
+      HealthCheckPath: /api/auth/csrf
+      NetworkConfiguration:
+        Subnets: !Ref SubnetIds
+      ScalingTarget:
+        MinTaskCount: !Ref MinTasks
+        MaxTaskCount: !Ref MaxTasks
+      PrimaryContainer:
+        Image: !Ref ServiceImage
+        ContainerPort: 3000
+        AwsLogsConfiguration:
+          LogGroup:
+            Fn::ImportValue: !Sub '${FoundationStack}-LogGroup'
+          LogStreamPrefix: service
+        Environment:
+          # server.js listens on HOSTNAME; ECS may set it to the task's own host name.
+          - Name: HOSTNAME
+            Value: 0.0.0.0
+          - Name: DEPLOY_PLATFORM
+            Value: aws
+          - Name: AUTH_TRUST_HOST
+            Value: 'true'
+          - !If
+            - HasAppUrl
+            - Name: AUTH_URL
+              Value: !Ref AppUrl
+            - !Ref AWS::NoValue
+          - Name: ATTACHMENT_S3_BUCKET
+            Value:
+              Fn::ImportValue: !Sub '${FoundationStack}-AttachmentBucket'
+          - Name: ATTACHMENT_S3_REGION
+            Value: !Ref AWS::Region
+          - Name: ATTACHMENT_S3_EXPECTED_BUCKET_OWNER
+            Value: !Ref AWS::AccountId
+        Secrets:
+          # @secrets AppSecretArn
+
+  TaskRunner:
+    Type: AWS::ECS::TaskDefinition
+    Condition: HasSchedule
+    Properties:
+      Family: !Sub '${ServiceName}-task-runner'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '1024'
+      Memory: '2048'
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-JobExecutionRoleArn'
+      TaskRoleArn:
+        Fn::ImportValue: !Sub '${FoundationStack}-TaskRoleArn'
+      ContainerDefinitions:
+        - Name: task-runner
+          Image: !Ref JobImage
+          Essential: true
+          Command: [npm, run, 'task:run-all']
+          Environment:
+            - Name: DEPLOY_PLATFORM
+              Value: aws
+            - !If
+              - HasAppUrl
+              - Name: AUTH_URL
+                Value: !Ref AppUrl
+              - !Ref AWS::NoValue
+            - Name: ATTACHMENT_S3_BUCKET
+              Value:
+                Fn::ImportValue: !Sub '${FoundationStack}-AttachmentBucket'
+            - Name: ATTACHMENT_S3_REGION
+              Value: !Ref AWS::Region
+            - Name: ATTACHMENT_S3_EXPECTED_BUCKET_OWNER
+              Value: !Ref AWS::AccountId
+          Secrets:
+            # The owner's direct connection, as for the Cloud Run task runner.
+            - Name: DATABASE_URL
+              ValueFrom:
+                Fn::Sub:
+                  - '${Arn}:DIRECT_URL::'
+                  - Arn:
+                      Fn::ImportValue: !Sub '${FoundationStack}-JobSecretArn'
+            # @secrets AppSecretArn except DATABASE_URL
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue: !Sub '${FoundationStack}-LogGroup'
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: task-runner
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Condition: HasSchedule
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: run-task-runner
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ServiceName}-task-runner:*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - Fn::ImportValue: !Sub '${FoundationStack}-JobExecutionRoleArn'
+                  - Fn::ImportValue: !Sub '${FoundationStack}-TaskRoleArn'
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+  Schedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: HasSchedule
+    Properties:
+      ScheduleExpression: !Ref TaskSchedule
+      ScheduleExpressionTimezone: !Ref TaskTimeZone
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      Target:
+        Arn:
+          Fn::ImportValue: !Sub '${FoundationStack}-ClusterArn'
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy:
+          MaximumRetryAttempts: 3
+          MaximumEventAgeInSeconds: 3600
+        EcsParameters:
+          LaunchType: FARGATE
+          TaskDefinitionArn: !Ref TaskRunner
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              Subnets: !Ref SubnetIds
+              SecurityGroups:
+                - Fn::ImportValue: !Sub '${FoundationStack}-JobSecurityGroup'
+              AssignPublicIp: !Ref JobAssignPublicIp
+
+Outputs:
+  Endpoint:
+    Value: !GetAtt Service.Endpoint
+  ServiceArn:
+    Value: !GetAtt Service.ServiceArn
