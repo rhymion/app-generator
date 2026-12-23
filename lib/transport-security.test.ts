@@ -5,6 +5,16 @@ const vercelProd = { NODE_ENV: 'production', VERCEL: '1' };
 const cloudRunProd = { NODE_ENV: 'production', K_SERVICE: 'app' };
 
 describe('isHostedProduction', () => {
+  it.each(['ECS_CONTAINER_METADATA_URI_V4', 'CONTAINER_APP_NAME', 'CONTAINER_APP_JOB_NAME'])(
+    'requires TLS on AWS and Azure too (%s)',
+    (variable) => {
+      const env = { NODE_ENV: 'production', [variable]: 'x' };
+      expect(isHostedProduction(env)).toBe(true);
+      expect(() => assertSecureDatabaseUrl('postgresql://u:p@db.example.com/app', env)).toThrow(/must use TLS/);
+      expect(() => assertSecureRedisUrl('redis://host:6379', env)).toThrow(/must use TLS/);
+    },
+  );
+
   it('is true only for a production build on Vercel or Cloud Run', () => {
     expect(isHostedProduction(vercelProd)).toBe(true);
     expect(isHostedProduction(cloudRunProd)).toBe(true);

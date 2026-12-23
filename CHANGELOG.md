@@ -5,6 +5,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
+  stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`). Deployment scripts are not included yet.
+  See `docs/knowledge/cloud-providers.md`.
 - **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
   title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same
   icon). With none set, the app looks as before. See `docs/knowledge/noindex-default-and-branding-env-vars.md`.
@@ -29,6 +32,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563): an unknown provider, service or key used to produce the Vercel output
+  without a message. **Action:** correct the block, or remove it for Vercel.
+- **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run: it refuses
+  a database or Redis URL without TLS and attachments on the container's own disk. **Action:** see `docs/knowledge/cloud-providers.md`.
 - **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
   `prj/app/favicon.ico` to `prj/public/favicon.ico`.
 - **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
@@ -37,6 +44,7 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   Update any log filter that matches the old text.
 
 ### Fixed
+- **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563) when the content is the same.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
   (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
   the content of the migrations that hold an older copy instead, because they run first. See

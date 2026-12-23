@@ -262,6 +262,11 @@ x-home:
 
 What the generator writes and how the page reads it: [home-page.md](home-page.md).
 
+## 1.4 Top-level `x-cloud`
+
+Selects a container deployment (`provider: gcp`, `aws` or `azure`); without the block the app is deployed to Vercel. `generate-code`
+stops at an unknown provider, service or key. See `cloud-providers.md`.
+
 ## 2. Single-File Entity Format
 
 Declare an entity as a single top-level key under `definitions:`. Generation flags, relationship

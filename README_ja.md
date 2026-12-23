@@ -291,7 +291,7 @@ npm run docker:down:dev  # 作業終了時にデータベースを停止
 
 ### 添付ファイル管理
 
-デフォルトでは Vercel Blob をバックエンドとした、ポリモーフィックブリッジ経由のファイル・画像アップロードです（`x-cloud` による GCP デプロイ有効時は GCS バックエンド — [デプロイメント](#デプロイメント)を参照）。オプトインしたエンティティの詳細ページにはファイル添付パネルが表示されます。画像・ファイルのプレビューはエンティティごとに個別に非表示にできます（`AttachmentSection` の `showImages`/`showFiles` props、両方デフォルト `true`）。
+デフォルトでは Vercel Blob をバックエンドとした、ポリモーフィックブリッジ経由のファイル・画像アップロードです（他のクラウドでは GCS、S3、Azure Blob Storage — [デプロイメント](#デプロイメント)を参照）。オプトインしたエンティティの詳細ページにはファイル添付パネルが表示されます。画像・ファイルのプレビューはエンティティごとに個別に非表示にできます（`AttachmentSection` の `showImages`/`showFiles` props、両方デフォルト `true`）。
 
 `format: uri` の列（`x-uri-kind: image`・`link`・`file`）は URL を貼り付ける項目です。利用者が URL を入力または貼り付け、その列にファイルはアップロードされません。アップロードが必要なファイルは、添付レコードを参照する直接添付フィールド（`x-relationship: { target: attachment, type: direct }`）で保存します。
 
@@ -489,7 +489,9 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 
 **GCP Cloud Run** は `code_generator/json_schema.yaml` の `x-cloud` アノテーションによるオプトインです（デフォルトでコメントアウト）。`enabled: true` と `provider: gcp` の両方を明示指定した場合のみ有効化され、未指定であれば生成物に影響はありません。
 
-有効化すると、`generate-code` は追加で以下を生成します:
+**AWS と Azure** は一部のみ対応しています。`provider: aws` または `azure` で同じコンテナ用の生成物が得られ、添付ファイルを S3 または Azure Blob Storage に保存できます。デプロイ用スクリプトはまだありません。[docs/knowledge/cloud-providers.md](docs/knowledge/cloud-providers.md) を参照してください。
+
+GCP を有効化すると、`generate-code` は追加で以下を生成します:
 - `HEALTHCHECK` 付きのマルチステージ・non-root `Dockerfile` および `.dockerignore`
 - `output: 'standalone'` を設定した `next.config.ts`
 - プライベートな GCS バケットに保存する添付ファイル。認可付きの添付ルートがストリーム配信します（アップロードルートはどのストレージでも共通です）
@@ -604,6 +606,7 @@ app-generator/
 | [appendix/inventory-reservation-split.md](docs/knowledge/appendix/inventory-reservation-split.md) | インベントリ予約（`x-reservation`）、分割（`x-splittable`）、入荷（`x-ledger-source`）の汎用プリミティブ — 現在の挙動 |
 | [cleanup.md](docs/knowledge/cleanup.md) | 生成ファイルの削除: デフォルトクリーンアップ、マニフェスト vs スキーマ駆動、`--prune-orphans`、孤児ファイル処理 |
 | [gcp-automation-design.md](docs/knowledge/gcp-automation-design.md) | GCP Cloud Run デプロイ: `x-cloud` オプトイン、Dockerfile、GCS アップロード、環境自動化スクリプト |
+| [cloud-providers.md](docs/knowledge/cloud-providers.md) | GCP・AWS・Azure: `x-cloud`、プラットフォーム判定、添付ファイルの保存先、DB に Neon か Prisma Postgres を使う理由 |
 | [claude-code-settings-consumer-side.md](docs/knowledge/claude-code-settings-consumer-side.md) | `.claude/settings.json` の読み込みルール、OS非依存な権限記法、複合コマンドのマッチングの罠、設定ファイルが実際に読み込まれたかの確認方法 — 本リポジトリまたは `app-template` の `.claude/settings.json` を編集する前に読むこと |
 | [legal-documents.md](docs/knowledge/legal-documents.md) | 利用規約・プライバシーポリシー画面: 文書の言語がサイトUIの言語一覧から独立している理由、Markdown採用（JSON/MDX不採用）の理由、文書の言語追加手順 |
 | [generated-documentation-and-openapi-spec.md](docs/knowledge/generated-documentation-and-openapi-spec.md) | 生成される各エンティティのドキュメントの「Constraints」節（承認フロー・書き込みロック）と `docs/generated/openapi.json`（OpenAPI 3.1 ビルド成果物）— 一覧クエリパラメータ、`readOnly`、bulkのrequestBody、操作別4xx応答、import/exportパス。加えて `GET /api/openapi.json`（認証付き配信route、全環境）と `SWAGGER_UI_ENABLED` で有効化する `/swagger` 画面（開発・ステージング限定） |
@@ -659,6 +662,7 @@ app-generator/
 | モバイルヘッダー / サイドバーアカウントセクション | ✅ 実装済み |
 | スキーマ駆動テキストエリア行数（x-ui.rows） | ✅ 実装済み |
 | GCP Cloud Run デプロイ（x-cloud） | ✅ 実装済み |
+| AWS / Azure デプロイ（x-cloud） | 🚧 コンテナ用の生成物と添付ファイルの保存のみ |
 | 監査ログビューア | ✅ 実装済み |
 | GDPR / データ保護（x-pii, anonymizeUser） | ✅ 実装済み |
 | `x-gdpr-mode`・`x-retention` 注釈 | スキーマ検証のみのラベル。生成物への効果なし |

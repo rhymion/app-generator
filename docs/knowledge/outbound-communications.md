@@ -23,7 +23,9 @@ upload components load their URLs in the browser and never reach the optimizer.
 | PostgreSQL | always | `DATABASE_URL` | the host in the URL |
 | Redis (rate limiting) | when `REDIS_URL` is set; otherwise an in-memory limiter is used | `REDIS_URL` | the host in the URL |
 | Google Cloud Storage (attachments) | when `GCS_BUCKET_NAME` is set | `GCS_BUCKET_NAME` | the `@google-cloud/storage` SDK default (`storage.googleapis.com`) |
-| Vercel Blob (attachments) | when `ATTACHMENT_BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` is set and `GCS_BUCKET_NAME` is not | those variables | the `@vercel/blob` SDK default |
+| Amazon S3 (attachments) | when `ATTACHMENT_S3_BUCKET` is set and `GCS_BUCKET_NAME` is not | `ATTACHMENT_S3_*` | the `@aws-sdk/client-s3` default for the region; the container's credential endpoint |
+| Azure Blob Storage (attachments) | when `ATTACHMENT_AZURE_CONTAINER` is set and neither bucket above is | `ATTACHMENT_AZURE_*` | the host in `ATTACHMENT_AZURE_ACCOUNT_URL`; the managed identity endpoint, through `@azure/identity` |
+| Vercel Blob (attachments) | when `ATTACHMENT_BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` is set and none of the three above is | those variables | the `@vercel/blob` SDK default |
 | Local disk (attachments) | otherwise | `ATTACHMENT_LOCAL_DIR` | none (no network) |
 | Google Cloud Storage (audit-log copies) | when `AUDIT_LOG_GCS_BUCKET` is set | `AUDIT_LOG_GCS_*` | SDK default, or `AUDIT_LOG_GCS_ENDPOINT` (a local emulator) |
 | Google token exchange | with `AUDIT_LOG_GCS_AUTH=vercel-oidc` | `GCP_*` workload-identity variables | `sts.googleapis.com`, `iamcredentials.googleapis.com` |

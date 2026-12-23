@@ -128,6 +128,13 @@ declared without storage fails with that message and is recorded as a failed run
 - **The local emulator** (`AUDIT_LOG_GCS_ENDPOINT`) tracks retention settings but does not enforce them, so a green emulator run is
   not evidence that overwrite and delete are blocked; check that once against a real bucket.
 
+### S3: concurrent writes and permissions
+
+- **Create-if-absent.** A new object is written with `If-None-Match: *`. If another writer creates it first (HTTP 412), the stored body is
+  read back and compared, as for GCS.
+- **Permissions.** Besides `s3:GetObject`, `s3:PutObject` and `s3:PutObjectRetention`, the principal needs `s3:ListBucket` on the bucket.
+  Without it S3 answers 403 instead of 404 for a missing key, and the first write of every digest fails with an access error.
+
 ## What digest verification detects
 
 `verify` (`npm run audit-log:digest -- verify`, or a scheduled task wrapping `verifyAuditLogDigests`) reads **every** row of

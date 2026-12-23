@@ -32,6 +32,8 @@ MOBILE_PACKAGE_TEMPLATE = REPO / 'code_generator' / 'templates' / 'mobile' / 'pa
 # Dependency -> the service name in the first column of the outbound table.
 OUTBOUND = {
     '@aws-sdk/client-s3': 'Amazon S3 (audit-log copies)',
+    '@azure/identity': 'Azure Blob Storage (attachments)',
+    '@azure/storage-blob': 'Azure Blob Storage (attachments)',
     '@google-cloud/storage': 'Google Cloud Storage (attachments)',
     '@vercel/blob': 'Vercel Blob (attachments)',
     'google-auth-library': 'Google token exchange',

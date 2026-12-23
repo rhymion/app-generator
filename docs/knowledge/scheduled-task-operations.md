@@ -567,7 +567,8 @@ reverting whatever the generator had just written. `prj_sync.py` now skips
 `vercel.json` outright (prints a warning if a stray one exists) — remove
 any old `prj/vercel.json` you already have; it is no longer read.
 
-`x-cloud.provider: gcp` skips this entirely — see the GCP section below.
+Any `x-cloud.provider` skips this entirely. For `gcp` see the GCP section below; for `aws` and `azure` no scheduler is
+provisioned yet ([cloud-providers.md](cloud-providers.md)), so start `npm run task:run-all` or the HTTP route from the cloud's own scheduler.
 
 ### HTTP method: GET, not POST
 
@@ -681,8 +682,8 @@ ever referenced by id for `creator_id`/`updater_id` attribution.
 ## GCP path (`x-cloud.provider: gcp`)
 
 `vercel.json` is not read at all under GCP Cloud Run — `generate.py` skips
-writing the `crons` key entirely when `x-cloud.provider: gcp` (mirroring how
-the same flag selects the container artifacts).
+writing the `crons` key entirely for every `x-cloud.provider` (mirroring how
+the same setting selects the container artifacts).
 Per-task Cloud Scheduler jobs that call the HTTP route are not provisioned
 by `gcp-setup.sh` or `gcp-deploy.sh`. To create one by hand:
 

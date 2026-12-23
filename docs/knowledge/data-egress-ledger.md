@@ -35,7 +35,7 @@ Written by hand. A row names what leaves, not every field.
 | Operational record | Application log | Error classes, security events, swallowed failures ([logging-inventory.md](logging-inventory.md)) | JSON lines, redacted |
 | Operational record | Audit-log write-once copies (GCS or S3) | Period digests and archived `audit_log` partitions | Write-once storage with retention ([audit-log-append-only.md](audit-log-append-only.md)) |
 | Personal data | Audit-log write-once copies | Actor user ids in archived rows | Same; emails and free text are kept out of `audit_log` metadata |
-| Business data | Attachment storage (GCS, Vercel Blob or local disk) | Uploaded file content | Private bucket or store, opaque keys ([attachment-storage.md](attachment-storage.md)) |
+| Business data | Attachment storage (GCS, S3, Azure Blob Storage, Vercel Blob or local disk) | Uploaded file content | Private bucket or store, opaque keys ([attachment-storage.md](attachment-storage.md)) |
 | Personal data | Attachment storage | File content that may hold personal data; original file names are encrypted before storage | AES-256-GCM file names ([data-classification.md](data-classification.md)) |
 | Secret | Database (PostgreSQL) | Password hashes, API key hashes, encrypted MFA secrets, session rows | Hashing and encryption at rest ([data-classification.md](data-classification.md)); TLS per `DATABASE_URL` |
 | Personal data | Database | User columns marked `x-pii` | TLS per `DATABASE_URL` |

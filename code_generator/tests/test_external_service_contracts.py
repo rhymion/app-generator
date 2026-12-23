@@ -19,6 +19,8 @@ CONTRACT_ROW = {
     'PostgreSQL': 'Database and connection pooler',
     'Redis (rate limiting)': 'Redis / Upstash',
     'Google Cloud Storage (attachments)': 'Google Cloud Storage (attachments',
+    'Amazon S3 (attachments)': 'Amazon S3 (attachments',
+    'Azure Blob Storage (attachments)': 'Azure Blob Storage (attachments',
     'Vercel Blob (attachments)': 'Vercel Blob (attachments)',
     'Local disk (attachments)': 'Local disk (attachments',
     'Google Cloud Storage (audit-log copies)': 'Workload identity federation',

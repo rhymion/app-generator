@@ -1,4 +1,4 @@
-// Object storage for attachments: one module for the three backends.
+// Object storage for attachments: one module for every backend.
 //
 // Every object is stored under an opaque random key (a UUID: no extension, no
 // original file name, no timestamp). The original file name lives only in
@@ -9,16 +9,22 @@
 //
 // Backend, chosen from the environment:
 //   GCS_BUCKET_NAME set            -> Google Cloud Storage (private bucket, V4 signed URL)
+//   ATTACHMENT_S3_BUCKET set       -> Amazon S3 (private bucket). ATTACHMENT_S3_REGION is optional: without it
+//                                     the SDK takes the region from its own environment
+//   ATTACHMENT_AZURE_CONTAINER set -> Azure Blob Storage, container in the account ATTACHMENT_AZURE_ACCOUNT_URL
 //   ATTACHMENT_BLOB_READ_WRITE_TOKEN,
 //   BLOB_STORE_ID or
 //   BLOB_READ_WRITE_TOKEN set      -> Vercel Blob with `access: 'private'`. The store is addressed
 //                                     explicitly on every call (see blobTarget()): the attachment-specific
 //                                     token wins, then BLOB_STORE_ID (short-lived Vercel OIDC token), then
 //                                     BLOB_READ_WRITE_TOKEN
-//   neither                        -> local disk under ATTACHMENT_LOCAL_DIR (default `.uploads/`
+//   none of them                   -> local disk under ATTACHMENT_LOCAL_DIR (default `.uploads/`
 //                                     at the project root, never under `public/`)
 //
-// Local disk is not durable on Cloud Run or Vercel (instances are ephemeral and do not share a disk), so
+// S3 and Azure authenticate with the identity attached to the container (ECS task role, managed identity)
+// through the SDK's default credential chain; the application stores no key.
+//
+// Local disk is not durable on a hosted platform (instances are ephemeral and do not share a disk), so
 // on those platforms an unresolved backend is a configuration error and throws instead of falling back.
 
 import { randomUUID } from 'node:crypto';
@@ -26,8 +32,9 @@ import { createReadStream } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { hostedPlatform } from '@/lib/hosted-platform';
 
-export type StorageBackend = 'gcs' | 'vercel' | 'local';
+export type StorageBackend = 'gcs' | 's3' | 'azure' | 'vercel' | 'local';
 
 const KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -43,12 +50,15 @@ export function isStorageKey(key: string): boolean {
 
 export function storageBackend(env: Record<string, string | undefined> = process.env): StorageBackend {
   if (env.GCS_BUCKET_NAME) return 'gcs';
+  if (env.ATTACHMENT_S3_BUCKET) return 's3';
+  if (env.ATTACHMENT_AZURE_CONTAINER) return 'azure';
   if (env.ATTACHMENT_BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID || env.BLOB_READ_WRITE_TOKEN) return 'vercel';
-  // K_SERVICE is set by Cloud Run, VERCEL by Vercel. A non-development deployment there with no
-  // backend configured would otherwise write to an ephemeral disk and lose the files.
-  if ((env.K_SERVICE || env.VERCEL) && env.NODE_ENV !== 'development' && !env.ATTACHMENT_LOCAL_DIR) {
+  // A non-development deployment on a hosted platform with no backend configured would otherwise write
+  // to an ephemeral disk and lose the files.
+  if (env.NODE_ENV !== 'development' && !env.ATTACHMENT_LOCAL_DIR && hostedPlatform(env)) {
     throw new Error(
       'No attachment storage backend is configured. Set GCS_BUCKET_NAME (Google Cloud Storage), ' +
+        'ATTACHMENT_S3_BUCKET (Amazon S3), ATTACHMENT_AZURE_CONTAINER and ATTACHMENT_AZURE_ACCOUNT_URL (Azure Blob Storage), ' +
         'ATTACHMENT_BLOB_READ_WRITE_TOKEN, BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN (Vercel Blob), or ATTACHMENT_LOCAL_DIR (a persistent local path).',
     );
   }
@@ -95,6 +105,47 @@ async function gcsBucket() {
   return new Storage().bucket(process.env.GCS_BUCKET_NAME!);
 }
 
+// S3 and Azure clients are kept for the life of the process: they hold the connection pool and the cached
+// short-lived credentials, which would otherwise be fetched again for every request.
+let s3Client: Promise<import('@aws-sdk/client-s3').S3Client> | undefined;
+let azureContainer: Promise<import('@azure/storage-blob').ContainerClient> | undefined;
+
+async function s3() {
+  const sdk = await import('@aws-sdk/client-s3');
+  const region = process.env.ATTACHMENT_S3_REGION;
+  s3Client ??= Promise.resolve(new sdk.S3Client(region ? { region } : {}));
+  return { sdk, client: await s3Client };
+}
+
+/** Bucket, key and, when ATTACHMENT_S3_EXPECTED_BUCKET_OWNER is set, the AWS account that must own the bucket. */
+function s3Object(key: string) {
+  const owner = process.env.ATTACHMENT_S3_EXPECTED_BUCKET_OWNER;
+  return { Bucket: process.env.ATTACHMENT_S3_BUCKET!, Key: key, ...(owner ? { ExpectedBucketOwner: owner } : {}) };
+}
+
+async function openAzureContainer(): Promise<import('@azure/storage-blob').ContainerClient> {
+  const accountUrl = process.env.ATTACHMENT_AZURE_ACCOUNT_URL;
+  // The bearer token of the managed identity is sent to this URL.
+  if (!accountUrl || !accountUrl.startsWith('https://')) {
+    throw new Error('ATTACHMENT_AZURE_ACCOUNT_URL must be the https:// Blob endpoint of the storage account.');
+  }
+  const { BlobServiceClient } = await import('@azure/storage-blob');
+  const { DefaultAzureCredential } = await import('@azure/identity');
+  return new BlobServiceClient(accountUrl, new DefaultAzureCredential()).getContainerClient(
+    process.env.ATTACHMENT_AZURE_CONTAINER!,
+  );
+}
+
+async function azureBlob(key: string) {
+  azureContainer ??= openAzureContainer();
+  try {
+    return (await azureContainer).getBlockBlobClient(key);
+  } catch (err) {
+    azureContainer = undefined; // do not keep a failed set-up
+    throw err;
+  }
+}
+
 export async function putStoredObject(key: string, body: Buffer, contentType: string): Promise<void> {
   assertKey(key);
   switch (storageBackend()) {
@@ -102,6 +153,17 @@ export async function putStoredObject(key: string, body: Buffer, contentType: st
       // UBLA bucket: saved without an ACL, the object stays private.
       const bucket = await gcsBucket();
       await bucket.file(key).save(body, { metadata: { contentType } });
+      return;
+    }
+    case 's3': {
+      // No ACL: the object is as private as the bucket.
+      const { sdk, client } = await s3();
+      await client.send(new sdk.PutObjectCommand({ ...s3Object(key), Body: body, ContentType: contentType }));
+      return;
+    }
+    case 'azure': {
+      const blob = await azureBlob(key);
+      await blob.uploadData(body, { blobHTTPHeaders: { blobContentType: contentType } });
       return;
     }
     case 'vercel': {
@@ -125,6 +187,16 @@ export async function deleteStoredObject(key: string): Promise<void> {
       await bucket.file(key).delete({ ignoreNotFound: true });
       return;
     }
+    case 's3': {
+      const { sdk, client } = await s3();
+      await client.send(new sdk.DeleteObjectCommand(s3Object(key))); // succeeds for a missing key
+      return;
+    }
+    case 'azure': {
+      const blob = await azureBlob(key);
+      await blob.deleteIfExists();
+      return;
+    }
     case 'vercel': {
       const { del } = await import('@vercel/blob');
       await del(key, blobTarget());
@@ -144,8 +216,8 @@ export type ServeOptions = {
 /**
  * The response that delivers one stored object, or null when the object does not exist.
  *
- * All three backends stream the bytes through the route, so the decrypted file name travels only in the
- * response header. A signed URL (GCS) or presigned URL (Blob) would carry it in a query string that
+ * Every backend streams the bytes through the route, so the decrypted file name travels only in the
+ * response header. A signed URL (GCS, S3, Azure SAS) or presigned URL (Vercel Blob) would carry it in a query string that
  * can reach browser history and URL-logging proxies.
  */
 export async function serveStoredObject(key: string, options: ServeOptions): Promise<Response | null> {
@@ -164,6 +236,31 @@ export async function serveStoredObject(key: string, options: ServeOptions): Pro
       if (!exists) return null;
       const body = Readable.toWeb(file.createReadStream()) as unknown as ReadableStream;
       return new Response(body, { status: 200, headers });
+    }
+    case 's3': {
+      const { sdk, client } = await s3();
+      try {
+        const object = await client.send(new sdk.GetObjectCommand(s3Object(key)));
+        if (!object.Body) return null;
+        return new Response(object.Body.transformToWebStream(), { status: 200, headers });
+      } catch (err) {
+        // Without s3:ListBucket S3 answers 403 for a missing key; that is rethrown like any denied access.
+        if ((err as { name?: string }).name === 'NoSuchKey') return null;
+        throw err;
+      }
+    }
+    case 'azure': {
+      const blob = await azureBlob(key);
+      try {
+        const object = await blob.download();
+        if (!object.readableStreamBody) return null;
+        const body = Readable.toWeb(Readable.from(object.readableStreamBody)) as unknown as ReadableStream;
+        return new Response(body, { status: 200, headers });
+      } catch (err) {
+        // Only a missing blob: a missing container is a configuration error and is rethrown.
+        if ((err as { code?: string }).code === 'BlobNotFound') return null;
+        throw err;
+      }
     }
     case 'vercel': {
       const { get } = await import('@vercel/blob');

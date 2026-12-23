@@ -1,7 +1,9 @@
 $schema: "http://json-schema.org/draft-07/schema#"
 format-version: 6.0
 
-# x-cloud: GCP Cloud Run opt-in (uncomment to use)
+# x-cloud: container deployment opt-in (uncomment to use); without it the app is deployed to Vercel.
+# provider / service: gcp / cloud_run, aws / ecs_express, azure / container_apps.
+# See docs/knowledge/cloud-providers.md.
 # region should match the database's region (and scripts/gcp-env.sh's
 # REGION) — see docs/knowledge/gcp-region-alignment.md. Not auto-checked.
 # x-cloud:
