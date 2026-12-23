@@ -131,14 +131,17 @@ fi
 VERCEL_ORG_ID="${VERCEL_ORG_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}"
-# NEXT_PUBLIC_APP_TITLE / NEXT_PUBLIC_APP_COPYRIGHT (cmd_782/783): optional
+# NEXT_PUBLIC_APP_* (cmd_782/783, Issue #1561): optional
 # branding overrides, not secrets — see lib/site-config.ts and
-# docs/knowledge/noindex-default-and-branding-env-vars.md. Both are
+# docs/knowledge/noindex-default-and-branding-env-vars.md. All are
 # NEXT_PUBLIC_-prefixed, so Next.js inlines them into the client bundle at
 # *build* time: injecting them here only takes effect on Vercel's next
 # build, not on the current running deployment.
 NEXT_PUBLIC_APP_TITLE="${NEXT_PUBLIC_APP_TITLE:-}"
+NEXT_PUBLIC_APP_HEADER_TITLE="${NEXT_PUBLIC_APP_HEADER_TITLE:-}"
 NEXT_PUBLIC_APP_COPYRIGHT="${NEXT_PUBLIC_APP_COPYRIGHT:-}"
+NEXT_PUBLIC_APP_ICON="${NEXT_PUBLIC_APP_ICON:-}"
+NEXT_PUBLIC_APP_HEADER_ICON="${NEXT_PUBLIC_APP_HEADER_ICON:-}"
 
 REDIS_URL_STAGING="${REDIS_URL_STAGING:-}"
 GOOGLE_CLIENT_ID_STAGING="${GOOGLE_CLIENT_ID_STAGING:-}"
@@ -154,6 +157,7 @@ done
 unset _blob_var
 
 export REDIS_URL VERCEL_PROJECT_NAME VERCEL_ORG_ID GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET NEXT_PUBLIC_APP_TITLE NEXT_PUBLIC_APP_COPYRIGHT
+export NEXT_PUBLIC_APP_HEADER_TITLE NEXT_PUBLIC_APP_ICON NEXT_PUBLIC_APP_HEADER_ICON
 export REDIS_URL_STAGING GOOGLE_CLIENT_ID_STAGING GOOGLE_CLIENT_SECRET_STAGING
 
 # _blob_var_name NAME TARGET: the .env.production.local name that holds NAME for TARGET.
@@ -409,7 +413,7 @@ vercel_env_inject() {
   # unconditionally (cmd_692/cmd_711/cmd_712). See .env.example for the
   # branch this flips in lib/prisma.ts.
   inject_var USE_NEON_ADAPTER "true" "$target"
-  # NEXT_PUBLIC_APP_TITLE / NEXT_PUBLIC_APP_COPYRIGHT: optional branding
+  # NEXT_PUBLIC_APP_*: optional branding
   # overrides (cmd_782/783). Unlike every other var injected above, these are
   # NOT read at request time — Next.js inlines NEXT_PUBLIC_ vars into the
   # client bundle at build time, so a value change here has no effect until
@@ -417,7 +421,10 @@ vercel_env_inject() {
   # commit or trigger a rebuild). See
   # docs/knowledge/noindex-default-and-branding-env-vars.md.
   inject_var NEXT_PUBLIC_APP_TITLE "$NEXT_PUBLIC_APP_TITLE" "$target"
+  inject_var NEXT_PUBLIC_APP_HEADER_TITLE "$NEXT_PUBLIC_APP_HEADER_TITLE" "$target"
   inject_var NEXT_PUBLIC_APP_COPYRIGHT "$NEXT_PUBLIC_APP_COPYRIGHT" "$target"
+  inject_var NEXT_PUBLIC_APP_ICON "$NEXT_PUBLIC_APP_ICON" "$target"
+  inject_var NEXT_PUBLIC_APP_HEADER_ICON "$NEXT_PUBLIC_APP_HEADER_ICON" "$target"
   # inject_var NODE_ENV "production" "$target"
   echo "=== Injection complete for ${target}. Trigger a redeploy for changes to take effect. ==="
 }

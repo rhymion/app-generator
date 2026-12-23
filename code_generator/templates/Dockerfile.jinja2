@@ -36,6 +36,19 @@ ENV NODE_ENV=production
 # Adds the Next.js production build on top of the task-runner stage. This stage is
 # also the image `scripts/gcp-deploy.sh` runs `prisma migrate deploy` from.
 FROM task-runner AS builder
+# Branding (lib/site-config.ts). Next.js inlines NEXT_PUBLIC_ values during `next build`, and .dockerignore
+# keeps every .env file out of the image, so scripts/gcp-deploy.sh passes them as build arguments. Setting
+# them on the Cloud Run service has no effect. Empty = the default of lib/site-config.ts.
+ARG NEXT_PUBLIC_APP_TITLE=""
+ARG NEXT_PUBLIC_APP_HEADER_TITLE=""
+ARG NEXT_PUBLIC_APP_COPYRIGHT=""
+ARG NEXT_PUBLIC_APP_ICON=""
+ARG NEXT_PUBLIC_APP_HEADER_ICON=""
+ENV NEXT_PUBLIC_APP_TITLE="${NEXT_PUBLIC_APP_TITLE}" \
+    NEXT_PUBLIC_APP_HEADER_TITLE="${NEXT_PUBLIC_APP_HEADER_TITLE}" \
+    NEXT_PUBLIC_APP_COPYRIGHT="${NEXT_PUBLIC_APP_COPYRIGHT}" \
+    NEXT_PUBLIC_APP_ICON="${NEXT_PUBLIC_APP_ICON}" \
+    NEXT_PUBLIC_APP_HEADER_ICON="${NEXT_PUBLIC_APP_HEADER_ICON}"
 RUN npm run build
 
 # =====================
