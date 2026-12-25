@@ -88,8 +88,8 @@ cost factor), so identical passwords still produce different hash strings.
   generated secret). `gcp-setup.sh` Step 5 registers them as the
   `app-seed-admin-email`/`app-seed-admin-password` Secret Manager secrets;
   `gcp-deploy.sh`'s `app-migrate` Job (Step 2) attaches both alongside
-  `DATABASE_URL` so they're present in the container `scripts/gcp-seed.sh`
-  later repoints at `npm run db:seed-baseline`. `NODE_ENV=production` is
+  `DATABASE_URL` so they're present in the execution in which
+  `scripts/gcp-seed.sh` later runs `npm run db:seed-baseline`. `NODE_ENV=production` is
   already baked into that image via `ENV NODE_ENV=production` in the
   Dockerfile (both `builder` and `runner` stages), so no separate env-var
   wiring was needed for the `NODE_ENV` gate itself — only for the two new
@@ -278,34 +278,12 @@ or a member of the row's `assignees`, Issue #1521), evaluated per item by
 ## `user.creator_id` self-reference exception
 
 Every generated `add<Entity>()` service function sets `creator_id: actorId`
-(the acting user) unconditionally — this is correct for every entity except
-`user` itself. `setting` is a proxy view of a user's own row (`allOf: user`), and
-its `x-self-only` access check filters by `creator_id === the logged-in
-user's id`. If a newly created user's `creator_id` were left as the actor
-who created them (e.g. an Administrator provisioning a new account), that
-user could never reach their own `/setting` page — their row's `creator_id`
-would point at the admin, not at themselves.
+(the acting user), except for the `user` model. `setting` is a proxy view of a user's own row,
+and its `x-self-only` access check filters by `creator_id === the logged-in user's id`. If a new
+user's `creator_id` were the Administrator who provisioned the account, that user could never reach
+their own `/setting` page. The generated `addUser()` therefore generates the id first and writes it
+as both `id` and `creator_id`; `updater_id` stays the actor.
 
-`user.x-generate.new` is `false` by default, so this code path is not
-normally reachable — no default create form/route exists for `user`, and
-this is not expected to change in the default schema.
-
-**The write-once `afterCreate` hook this fix used to rely on was retired,
-then later reinstated** as a general-purpose, no-op-by-default post-create
-hook unrelated to approval-request creation (which still lives entirely in
-`service.ts.jinja2`'s inline edge-trigger code — see
-`docs/knowledge/appendix/approval-flow.md` §16.4; see
-`docs/knowledge/post-create-side-effect-hook.md` for the current contract).
-If a consumer project ever sets `user.x-generate.new` to `true`, the
-straightforward landing spot for this self-reference stamp is again
-`lib/user/service_after_create.ts`'s `afterCreate(tx, entityId)` — set
-`await tx.user.update({ where: { id: entityId }, data: { creator_id:
-entityId } })` inside it, in the same transaction as the create. Verified
-previously against a live database (with the id stamped, a user created by
-an Administrator can read/update their own `/setting` row via
-`getModelPermissions('setting', ...)`'s `x-self-only` `creator_id` filter;
-without it, access is correctly denied — reproducing the failure this fix
-exists to prevent) — that verification predates both the retirement and
-the reinstatement, and has not been re-run against this hook. Not a
-current follow-up task, since the trigger condition (`user.new: true`) has
-never been set on any known consumer schema.
+`user.x-generate.new` is `false` by default, so `addUser()` is not generated for the default schema.
+A consumer that sets it to `true` needs no `afterCreate` code for this. Covered by
+`code_generator/tests/test_user_self_creator.py`; see `self-only-entity.md` for the invariant.

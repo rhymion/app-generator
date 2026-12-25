@@ -218,7 +218,7 @@ and Prisma Accelerate are enabled.
 | `POSTGRES_PORT` | 5433 | 5432 | managed |
 | `POSTGRES_DB` | `my_next_dev` | `my_next_test` | managed |
 | `DATABASE_URL` | `postgresql://…@localhost:5433/my_next_dev` | `postgresql://…@localhost:5432/my_next_test` | Vercel env var |
-| `PRISMA_DATABASE_URL` | _(empty — direct connection)_ | _(empty — direct connection)_ | Prisma Accelerate URL |
+| `PRISMA_DATABASE_URL` | _(empty — `DATABASE_URL` is used)_ | _(empty — `DATABASE_URL` is used)_ | Prisma Accelerate URL |
 | `NEXTAUTH_URL` | `http://localhost:3001` | `http://localhost:3000` | production URL |
 | `AUTH_SECRET` | must be set per-env | 64-char hex generated | must be set in Vercel |
 | `REDIS_URL` | not used | `redis://localhost:6379` | managed |
@@ -234,19 +234,25 @@ for test) — export the env var before starting the containers to use a differe
 host port.
 
 Accelerate is off by default in every environment, including production —
-`PRISMA_DATABASE_URL` is unset and `lib/prisma.ts` falls back to a direct
-connection. It has never successfully reached this environment's Cloud SQL
+`PRISMA_DATABASE_URL` is unset and `lib/prisma.ts` connects to `DATABASE_URL`
+with a driver adapter. It has never successfully reached this environment's Cloud SQL
 instance (TLS verification failure against `GOOGLE_MANAGED_INTERNAL_CA`); see
 the comment in `lib/prisma.ts` for the current status.
 
 `lib/prisma.ts`'s connection selection is actually a three-way branch, not a
-plain Accelerate/direct binary: (1) `PRISMA_DATABASE_URL` set → Accelerate
+plain on/off switch for Accelerate: (1) `PRISMA_DATABASE_URL` set → Accelerate
 (above); (2) unset but `USE_NEON_ADAPTER=true` → a `PrismaNeon` adapter
 (Vercel Production/Preview against Neon only — deliberately not a
 `NODE_ENV` branch, since that gets baked into the Turbopack build); (3)
-neither set → the default `PrismaPg` direct-connection adapter, which is
-what every row in the table above (dev/test) and GCP Cloud Run/local/CI
-production actually take.
+neither set → the default `PrismaPg` adapter (node-postgres over TCP), which
+is what every row in the table above (dev/test), CI and GCP Cloud Run
+actually take.
+
+The adapter does not decide whether a connection pooler is used; the host in
+`DATABASE_URL` does. GCP Cloud Run uses `PrismaPg` with a pooled endpoint
+(Neon's `-pooler` host or `pooled.db.prisma.io`), while local dev and CI use
+`PrismaPg` with a Postgres that has no pooler. See
+[prisma-direct-vs-pooled-connection.md](prisma-direct-vs-pooled-connection.md).
 
 Docker Compose files per environment:
 

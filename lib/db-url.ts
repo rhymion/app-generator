@@ -22,3 +22,40 @@ export function pinSslModeVerifyFull(rawUrl: string): string {
   }
   return url.toString();
 }
+
+const DEFAULT_STATEMENT_TIMEOUT_MS = 30000;
+
+/** STATEMENT_TIMEOUT_MS as a number: 30000 when unset or malformed, 0 when explicitly disabled. */
+export function resolveStatementTimeoutMs(rawValue: string | undefined): number {
+  const parsed = parseInt(rawValue ?? '', 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_STATEMENT_TIMEOUT_MS;
+}
+
+export interface AppConnection {
+  connectionString: string;
+  /** Prisma's `?schema=`, which node-postgres ignores: pass it to the driver adapter instead. */
+  schemaName: string | undefined;
+}
+
+/**
+ * Turns DATABASE_URL into what lib/prisma.ts hands to its driver adapter.
+ *
+ * node-postgres sends `statement_timeout` as a startup parameter, and a connection pooler may
+ * refuse a startup parameter it does not know. With STATEMENT_TIMEOUT_MS=0 the parameter is
+ * therefore left out rather than sent as "0", so that setting also gets past such a pooler. The
+ * server's own default then applies (PostgreSQL's is no limit). See docs/knowledge/prisma-postgres.md.
+ */
+export function buildAppConnection(rawUrl: string, statementTimeoutMs: string | undefined): AppConnection {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { connectionString: rawUrl, schemaName: undefined };
+  }
+  const schemaName = url.searchParams.get('schema') || undefined;
+  if (schemaName) url.searchParams.delete('schema');
+  const timeoutMs = resolveStatementTimeoutMs(statementTimeoutMs);
+  if (timeoutMs > 0) url.searchParams.set('statement_timeout', String(timeoutMs));
+  else url.searchParams.delete('statement_timeout');
+  return { connectionString: pinSslModeVerifyFull(url.toString()), schemaName };
+}

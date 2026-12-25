@@ -11,7 +11,7 @@ describe('parseQueryLines', () => {
       '▲ Next.js 16',
       '[prisma slow-query 12ms] SELECT 1 -- params=[0 redacted]',
       json,
-      '{"level":"info","message":"Using direct database connection"}',
+      '{"level":"info","message":"Using PrismaPg adapter for Prisma Client"}',
       '{not json',
     ].join('\n');
     expect(parseQueryLines(text)).toEqual([

@@ -49,10 +49,12 @@ esac
 if [[ "$_TARGET" == "prod" ]]; then
   : "${DATABASE_URL_UNPOOLED_PROD:?DATABASE_URL_UNPOOLED_PROD is required}"
   _DB_URL="$DATABASE_URL_UNPOOLED_PROD"
+  _APP_DB_URL="${DATABASE_URL_APP_PROD:-${DATABASE_URL_APP_PROD_PREPARED:-}}"
   _ENV_LABEL="production"
 else
   : "${DATABASE_URL_UNPOOLED_STAGING:?DATABASE_URL_UNPOOLED_STAGING is required}"
   _DB_URL="$DATABASE_URL_UNPOOLED_STAGING"
+  _APP_DB_URL="${DATABASE_URL_APP_STAGING:-${DATABASE_URL_APP_STAGING_PREPARED:-}}"
   _ENV_LABEL="staging"
 fi
 
@@ -115,7 +117,9 @@ echo "[Seed] Running ${SEED_COMMAND} against ${_ENV_LABEL} DB..."
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[DRY-RUN] DATABASE_URL=<redacted> npm --prefix app-generator run ${SEED_COMMAND}"
 else
-  DATABASE_URL="${_DB_URL}" \
+  # DIRECT_URL and DATABASE_URL_APP are set for the chosen target as well: the ones
+  # .env.production.local may hold for GCP belong to another database.
+  DATABASE_URL="${_DB_URL}" DIRECT_URL="${_DB_URL}" DATABASE_URL_APP="${_APP_DB_URL}" \
     npm --prefix "${ROOT}/app-generator" run "${SEED_COMMAND}"
 fi
 echo "  OK: ${_ENV_LABEL} seed complete."

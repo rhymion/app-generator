@@ -551,7 +551,7 @@ Check after any change of deploy path: Vercel dashboard → project → Cron
 Jobs (or Schedules) must list one entry per task. An empty list means
 nothing runs the tasks — and on an app with `audit_log`, that
 `audit_log_ensure_partitions` never runs, so next month's rows pile up in the
-default partition (see "Recovering when the default partition already holds
+default partition until the next deploy moves them (see "When the default partition holds
 a month's rows" in `audit-log-append-only.md`).
 
 Vercel now also offers **Schedules**, which replace Cron Jobs for new
@@ -620,10 +620,9 @@ narrower than "any Administrator passes": the role is purpose-built for
 this one mechanism and is not implied by any other role, including
 Administrator.
 
-`CRON_SECRET` is one of three env vars canonically injected via
-`scripts/vercel-env.sh`'s `vercel_env_inject` (alongside
-`NEXT_PUBLIC_APP_TITLE`/`NEXT_PUBLIC_APP_COPYRIGHT`, unrelated branding
-vars — see `docs/knowledge/noindex-default-and-branding-env-vars.md`). The
+`CRON_SECRET` is injected via `scripts/vercel-env.sh`'s
+`vercel_env_inject` (as are the `NEXT_PUBLIC_APP_*` variables, unrelated
+branding — see `docs/knowledge/noindex-default-and-branding-env-vars.md`). The
 full injected-var list lives in `.env.vercel.production.local.example`;
 local-dev defaults live in `.env.example`. Both are kept in sync with
 `scripts/vercel-env.sh` by hand — this doc does not duplicate that list.
@@ -1125,14 +1124,11 @@ defined there (for example `AUDIT_LOG_STORAGE_DIR`) is not overridden by an
 empty value in a later file, so set it explicitly on the command line when a
 run depends on it being present or absent.
 
-### Where the three canonical env vars go under GCP
+### Where `CRON_SECRET` and the branding variables go under GCP
 
-The Vercel path canonically injects three env vars via `scripts/vercel-env.sh`:
-`CRON_SECRET`, `NEXT_PUBLIC_APP_TITLE`, `NEXT_PUBLIC_APP_COPYRIGHT` (the
-latter two are branding, not scheduled-task-specific — see
-`docs/knowledge/noindex-default-and-branding-env-vars.md`). The GCP path has
-no equivalent automation for any of the three yet, but they don't all belong
-in the same place:
+The Vercel path injects `CRON_SECRET` and the `NEXT_PUBLIC_APP_*` branding
+variables the same way, via `scripts/vercel-env.sh`. Under GCP they go to
+different places:
 
 - **`CRON_SECRET`** is a secret and follows the same pattern as `AUTH_SECRET`
   in `scripts/gcp-setup.sh` Step 5 (`upsert_secret` into GCP Secret Manager)
@@ -1141,29 +1137,10 @@ in the same place:
   arrives, so injecting it at deploy time is sufficient. `gcp-setup.sh` now
   stores it as `app-cron-secret` (when set); `gcp-deploy.sh` does not yet
   mount it into the service.
-- **`NEXT_PUBLIC_APP_TITLE`/`NEXT_PUBLIC_APP_COPYRIGHT` are a different kind
-  of variable and can't follow the same path.** Next.js inlines
-  `NEXT_PUBLIC_` vars into the client bundle at **build** time. On Vercel,
-  the platform's own build step already has the project's env vars
-  available, so injecting them once via `vercel env add` is enough. On GCP,
-  the build is a local `docker build` (`scripts/gcp-deploy.sh` Step 1) with
-  no `ARG`/`--build-arg` wiring for these two vars in either
-  `code_generator/templates/Dockerfile.jinja2` or `gcp-deploy.sh` today —
-  confirmed by reading both. Setting them via `gcloud run deploy
-  --set-env-vars` would have no effect: that only sets the *running
-  container's* environment, which is too late — the client bundle is already
-  built by then, with both vars inlined as unset (empty), same as if they'd
-  never been configured at all. Making this work on GCP needs
-  `ARG NEXT_PUBLIC_APP_TITLE` / `ARG NEXT_PUBLIC_APP_COPYRIGHT` plus matching
-  `ENV` lines added to the Dockerfile template ahead of the `npm run build`
-  step, and `--build-arg` passed from `gcp-deploy.sh`'s `docker build` calls.
-  **Not yet implemented.**
-
-Both paths still agree on what each var *means* and on the fact that
-`NEXT_PUBLIC_APP_TITLE`/`NEXT_PUBLIC_APP_COPYRIGHT` are build-time-only on
-either platform — only the mechanics of getting them into that build differ
-(Vercel: platform env var, picked up automatically; GCP: would need a Docker
-build arg, not yet wired).
+- **`NEXT_PUBLIC_APP_*`** is inlined into the client bundle at **build** time,
+  so setting it on the Cloud Run service would be too late. `gcp-deploy.sh`
+  passes the values to `docker build` as build arguments. See
+  `docs/knowledge/noindex-default-and-branding-env-vars.md`.
 
 ## Sources
 

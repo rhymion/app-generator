@@ -131,14 +131,17 @@ fi
 VERCEL_ORG_ID="${VERCEL_ORG_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}"
-# NEXT_PUBLIC_APP_TITLE / NEXT_PUBLIC_APP_COPYRIGHT (cmd_782/783): optional
+# NEXT_PUBLIC_APP_* (cmd_782/783, Issue #1561): optional
 # branding overrides, not secrets — see lib/site-config.ts and
-# docs/knowledge/noindex-default-and-branding-env-vars.md. Both are
+# docs/knowledge/noindex-default-and-branding-env-vars.md. All are
 # NEXT_PUBLIC_-prefixed, so Next.js inlines them into the client bundle at
 # *build* time: injecting them here only takes effect on Vercel's next
 # build, not on the current running deployment.
 NEXT_PUBLIC_APP_TITLE="${NEXT_PUBLIC_APP_TITLE:-}"
+NEXT_PUBLIC_APP_HEADER_TITLE="${NEXT_PUBLIC_APP_HEADER_TITLE:-}"
 NEXT_PUBLIC_APP_COPYRIGHT="${NEXT_PUBLIC_APP_COPYRIGHT:-}"
+NEXT_PUBLIC_APP_ICON="${NEXT_PUBLIC_APP_ICON:-}"
+NEXT_PUBLIC_APP_HEADER_ICON="${NEXT_PUBLIC_APP_HEADER_ICON:-}"
 
 REDIS_URL_STAGING="${REDIS_URL_STAGING:-}"
 GOOGLE_CLIENT_ID_STAGING="${GOOGLE_CLIENT_ID_STAGING:-}"
@@ -154,6 +157,7 @@ done
 unset _blob_var
 
 export REDIS_URL VERCEL_PROJECT_NAME VERCEL_ORG_ID GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET NEXT_PUBLIC_APP_TITLE NEXT_PUBLIC_APP_COPYRIGHT
+export NEXT_PUBLIC_APP_HEADER_TITLE NEXT_PUBLIC_APP_ICON NEXT_PUBLIC_APP_HEADER_ICON
 export REDIS_URL_STAGING GOOGLE_CLIENT_ID_STAGING GOOGLE_CLIENT_SECRET_STAGING
 
 # _blob_var_name NAME TARGET: the .env.production.local name that holds NAME for TARGET.
@@ -355,17 +359,26 @@ vercel_env_inject() {
   # string as DATABASE_URL_APP_PROD / DATABASE_URL_APP_STAGING in
   # .env.production.local (Issue #1174). When it is set, it is what gets injected as
   # DATABASE_URL, so re-running this script keeps the restricted role. DIRECT_URL stays
-  # the owner's unpooled URL: migrations need the owner. The role's password is only
-  # ever read from .env.production.local, never created or logged here.
+  # the owner's unpooled URL: migrations need the owner. vercel-setup.sh generates the
+  # string (Issue #1552); one it prepared for an environment that still runs as the owner
+  # is kept as DATABASE_URL_APP_*_PREPARED. Either is also injected as DATABASE_URL_APP,
+  # which the build (npm run db:post-migrate) reads to create and check the role.
   local app_url_name="DATABASE_URL_APP_PROD"
   [[ "$target" == "preview" ]] && app_url_name="DATABASE_URL_APP_STAGING"
+  local prepared_name="${app_url_name}_PREPARED"
   if [[ -n "${!app_url_name:-}" ]]; then
     db_url="${!app_url_name}"
     echo "  DATABASE_URL (${target}): using the restricted-role URL from ${app_url_name}." >&2
+  elif [[ -n "${!prepared_name:-}" ]]; then
+    echo "WARNING: ${app_url_name} is not set, so DATABASE_URL (${target}) is set to the OWNER's pooled URL. The restricted role is prepared; switch to it with SWITCH_TO_APP_ROLE=${target} bash scripts/vercel-setup.sh (docs/knowledge/audit-log-append-only.md)." >&2
   else
     echo "WARNING: ${app_url_name} is not set, so DATABASE_URL (${target}) is set to the OWNER's pooled URL. If this app runs as the restricted audit_log role, this overwrites it. Record the role's connection string as ${app_url_name} in .env.production.local and re-run (docs/knowledge/audit-log-append-only.md)." >&2
   fi
   inject_var DATABASE_URL "$db_url" "$target"
+  inject_var DATABASE_URL_APP "${!app_url_name:-${!prepared_name:-}}" "$target"
+  # Settings of the step after the migrations.
+  inject_var AUDIT_LOG_APP_ROLE "${AUDIT_LOG_APP_ROLE:-}" "$target"
+  inject_var AUDIT_LOG_AUTO_APPLY "${AUDIT_LOG_AUTO_APPLY:-true}" "$target"
   # DIRECT_URL: the unpooled Neon endpoint, consumed by prisma.config.ts for
   # `migrate:deploy` (both the one-time run in vercel-setup.sh Steps 3/5 and
   # the migrate:deploy embedded in `vercel-build`, which runs on every Vercel
@@ -400,7 +413,7 @@ vercel_env_inject() {
   # unconditionally (cmd_692/cmd_711/cmd_712). See .env.example for the
   # branch this flips in lib/prisma.ts.
   inject_var USE_NEON_ADAPTER "true" "$target"
-  # NEXT_PUBLIC_APP_TITLE / NEXT_PUBLIC_APP_COPYRIGHT: optional branding
+  # NEXT_PUBLIC_APP_*: optional branding
   # overrides (cmd_782/783). Unlike every other var injected above, these are
   # NOT read at request time — Next.js inlines NEXT_PUBLIC_ vars into the
   # client bundle at build time, so a value change here has no effect until
@@ -408,7 +421,10 @@ vercel_env_inject() {
   # commit or trigger a rebuild). See
   # docs/knowledge/noindex-default-and-branding-env-vars.md.
   inject_var NEXT_PUBLIC_APP_TITLE "$NEXT_PUBLIC_APP_TITLE" "$target"
+  inject_var NEXT_PUBLIC_APP_HEADER_TITLE "$NEXT_PUBLIC_APP_HEADER_TITLE" "$target"
   inject_var NEXT_PUBLIC_APP_COPYRIGHT "$NEXT_PUBLIC_APP_COPYRIGHT" "$target"
+  inject_var NEXT_PUBLIC_APP_ICON "$NEXT_PUBLIC_APP_ICON" "$target"
+  inject_var NEXT_PUBLIC_APP_HEADER_ICON "$NEXT_PUBLIC_APP_HEADER_ICON" "$target"
   # inject_var NODE_ENV "production" "$target"
   echo "=== Injection complete for ${target}. Trigger a redeploy for changes to take effect. ==="
 }

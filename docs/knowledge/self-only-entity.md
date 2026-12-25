@@ -172,9 +172,13 @@ write them. A consumer schema that still declares `roles` on `setting` keeps the
 
 Since `setting` is a proxied view of `user` and uses `creator_id` as its self-only filter (see
 above), that filter only means "is this my own account" if `creator_id` equals `id` on every real
-user row. All three user-creation call sites (`lib/auth/create-user.ts`,
-`app/api/auth/register/route.ts`, `scripts/seed-baseline.ts`) generate the id up
-front and pass it as both `id` and `creator_id`.
+user row. The `Creator` role, which grants `setting` by default, compares the same two columns.
+Every user-creation call site (`lib/auth/create-user.ts`, `app/api/auth/register/route.ts`,
+`app/api/auth/register/complete/route.ts`, `scripts/seed-baseline.ts`) generates the id up
+front and passes it as both `id` and `creator_id`. So does the generated `addUser()`, which exists
+only when a schema sets `user.x-generate.new: true`: `service.ts.jinja2` special-cases the `user`
+model, and `updater_id` still records who created the account. No update writes `creator_id`.
+`AuditInfo` on the `user` and `setting` screens therefore always shows the user as the creator.
 
 A database `CHECK (creator_id = id)` constraint was considered and rejected: two existing test
 fixtures (`cypress.config.ts`'s `db:createUserWithName` task and
@@ -184,7 +188,8 @@ on the `user` entity — a blanket constraint would break both. Neither fixture 
 password, so neither can ever be the authenticated actor behind a real self-only access check.
 
 Instead, `lib/auth/creator-id-self-reference-guard.test.ts` is a static structural gate: it scans
-`app/`, `lib/`, and `scripts/` for every `prisma.user.create`/`.upsert()` call site and asserts
+`app/`, `lib/`, and `scripts/` for every `user.create`/`.upsert()` call site, on `prisma` or a
+transaction client, and asserts
 `creator_id` is assigned the same identifier as `id`, with the two test-fixture files above as a
 named, reasoned allowlist. Any new production code path that creates a `user` row without
 self-referencing `creator_id` fails this test — the guarantee is enforced at build/test time

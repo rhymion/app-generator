@@ -57,9 +57,23 @@ export default function HeaderPage() {
         </button>
       )}
 
+      {/* App icon – decorative: the title beside it names the app */}
+      {siteConfig.headerIcon && (
+        // A small static file that may be an SVG: nothing for next/image to optimize.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={siteConfig.headerIcon}
+          alt=""
+          width={32}
+          height={32}
+          data-testid="header-icon"
+          className="h-7 w-7 md:h-8 md:w-8 shrink-0 object-contain"
+        />
+      )}
+
       {/* Title */}
       <h1 className={`flex-1 min-w-0 truncate text-xl sm:text-2xl md:text-3xl ${themeConfig.header.title}`}>
-        {siteConfig.title}
+        {siteConfig.headerTitle}
       </h1>
 
       {/* Locale switcher */}

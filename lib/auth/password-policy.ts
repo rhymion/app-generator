@@ -61,6 +61,7 @@ export function contextWords(context: PasswordContext = {}, env: Env = process.e
   const domain = at > 0 ? email.slice(at + 1) : '';
   const out = new Set<string>([
     ...words(siteConfig.title),
+    ...words(siteConfig.headerTitle),
     ...words(context.name),
     ...(local && [...local].length >= MIN_CONTEXT_WORD_LENGTH ? [local] : []),
     ...words(local),

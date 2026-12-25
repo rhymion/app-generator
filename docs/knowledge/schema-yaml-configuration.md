@@ -576,7 +576,9 @@ These stubs are created once on first generation and then left alone.
 ### 3.1 Field whitelist (`x-generate.fields`)
 
 When `x-generate.fields` is provided only those properties appear in the form and view pages.
-`id`, `created_at`, `updated_at`, and `creator_id` are always included regardless. This is
+`id`, `created_at`, `updated_at`, and `creator_id` are always fetched regardless (the timestamps feed
+`AuditInfo` on the view and edit screens and the REST detail response; one that `x-display.table`
+declares as a virtual column is not). This is
 distinct from the entity's `properties:` map described in §2 — `x-generate.fields` is a UI
 whitelist (which exposed fields render), `properties:` is the exposure/override map (which Prisma
 columns are exposed at all, and with what overrides).
@@ -2869,7 +2871,7 @@ under `properties:` at all (they're Prisma-only, injected by the generator — �
 | `id` | Excluded from form inputs; always included in queries |
 | `created_at` | Excluded from form inputs; always included in queries |
 | `updated_at` | Excluded from form inputs; always included in queries |
-| `creator_id` | Excluded from form inputs; written automatically on create |
+| `creator_id` | Excluded from form inputs; written automatically on create: the acting user, or the new row's own id for the `user` model (`self-only-entity.md`) |
 | `updater_id` | Excluded from form inputs; written automatically on update; excluded from many-to-one relationship detection |
 | `assignee_id` | If present, added to the permission-check `select` clause; its user gets the `Assignee` role's permissions on the record |
 | `assignees` | A to-many relation to `user` on the **Prisma model** (implicit many-to-many, or one-to-many with the foreign key on `user`): every member gets the `Assignee` role's permissions on the record, on every view of the model (Issue #1521). Read from Prisma, so it applies whether or not the JSON schema declares it; declare it (§6) to edit the members on the forms. Any other shape under this name fails generation. See `multi-tenancy-and-permissions.md` "Who is assigned to a record" |

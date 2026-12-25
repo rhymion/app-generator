@@ -3,6 +3,62 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+### Added
+- **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
+  title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same
+  icon). With none set, the app looks as before. See `docs/knowledge/noindex-default-and-branding-env-vars.md`.
+- **`gcp-deploy.sh` applies the `NEXT_PUBLIC_APP_*` branding variables** (Issue #1561), including the existing title and copyright,
+  which had no effect on GCP. **Action:** run `generate-code` so the Dockerfile accepts them.
+- **A GCP deployment can use Prisma Postgres** (Tokyo region) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`. The URLs of a
+  Neon-backed Vercel deployment are then never reused, and `npm run db:check-connection` checks a new database. Prisma Postgres
+  allows no custom roles, so the deploy skips the restricted role and `audit_log` has no privilege layer there. See
+  `docs/knowledge/prisma-postgres.md`.
+- **`gcp-deploy.sh` forwards `STATEMENT_TIMEOUT_MS`** to the Cloud Run service when it is set.
+- **The GCP scripts warn when a Neon URL is the wrong endpoint**: `DATABASE_URL` without `-pooler`, or `DIRECT_URL` with it.
+- **Every deploy makes `audit_log` partitioned and append-only** (Issues #1539, #1551), on GCP and Vercel, and stops when that fails.
+  **Action:** before the next deploy, remove personal data from `audit_log.metadata`, and for a large table read "Large tables"
+  (`AUDIT_LOG_AUTO_APPLY=false`). `npm run db:add-audit-log-migration` adds the SQL to your migrations. See
+  `docs/knowledge/audit-log-append-only.md` ("What every deploy does").
+- **Every deploy prepares the restricted database role `app_runtime`** (Issue #1552) and creates missing search indexes. New
+  environments run as the role; existing ones keep the owner until `SWITCH_TO_APP_ROLE` is given. **Action:** the owner must be
+  allowed to create roles, or create the role yourself; then re-run `gcp-setup.sh` / `vercel-setup.sh`. See
+  `docs/knowledge/audit-log-append-only.md` ("The restricted application role").
+- **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
+  seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
+  `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
+
+### Changed
+- **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
+  `prj/app/favicon.ico` to `prj/public/favicon.ico`.
+- **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
+  that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
+- **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".
+  Update any log filter that matches the old text.
+
+### Fixed
+- **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
+  (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
+  the content of the migrations that hold an older copy instead, because they run first. See
+  `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
+- **The app connects to Prisma Postgres** (Issue #1558). Its pooler refuses `statement_timeout`, and every database access failed with
+  `Failed to connect to upstream database`. The GCP scripts now deploy `STATEMENT_TIMEOUT_MS=0` there and stop at any other value;
+  `npm run db:check-connection` explains the error and shows the limit in force. **Action:** set the limit on the database role. See
+  `docs/knowledge/prisma-postgres.md` ("Statement timeout").
+- **`DRY_RUN=true scripts/gcp-deploy.sh` finishes for a service that does not exist yet** (Issue #1559) and no longer runs
+  `gcloud auth configure-docker`.
+- **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants
+  of other roles** (Issue #1550). It used to fail with `updated partition constraint for default partition ...` when the current
+  month had no partition, and to leave the application role without access. See `docs/knowledge/audit-log-append-only.md`
+  ("When the default partition holds a month's rows").
+- **`audit_log_append_only.sql` converts a table that already has rows of the current month** (Issue #1538) instead of failing
+  with `updated partition constraint for default partition ...`. It and `audit_log_app_role.sql` also revoke direct write grants
+  on the partitions, which default privileges add. **Action:** replace the copy in a migration that has not been applied yet;
+  run `npm run db:apply-audit-log-sql` as the owner, or add a new migration with the file, elsewhere. See
+  `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
+- **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
+- **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
+
 ## [9.0.0] - 2026-12-18
 ### Breaking
 Regenerate after upgrading. Copy the new columns below into your own `prj/prisma/schema.prisma` (`prj:sync` refuses a

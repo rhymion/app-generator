@@ -93,6 +93,20 @@ describe('vercel-env.sh per-target secrets (Issue #1182)', () => {
   });
 });
 
+describe('vercel-env.sh branding (Issue #1561)', () => {
+  const BRANDING = ['TITLE', 'HEADER_TITLE', 'COPYRIGHT', 'ICON', 'HEADER_ICON'].map((n) => `NEXT_PUBLIC_APP_${n}`);
+
+  it('injects every branding variable that is set, into both targets', () => {
+    const env = BASE + BRANDING.map((n) => `${n}="a b"\n`).join('');
+    expect(inject('production', env).injected).toEqual(expect.arrayContaining(BRANDING));
+    expect(inject('preview', env).injected).toEqual(expect.arrayContaining(BRANDING));
+  });
+
+  it('injects none when they are unset', () => {
+    expect(inject('production', BASE).injected.filter((n) => n.startsWith('NEXT_PUBLIC_APP_'))).toEqual([]);
+  });
+});
+
 describe('vercel-env.sh restricted database role (Issue #1174)', () => {
   const OWNER = 'DATABASE_URL_PROD=postgres://owner\nDATABASE_URL_UNPOOLED_PROD=postgres://owner-direct\n';
 

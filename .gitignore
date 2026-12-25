@@ -376,6 +376,7 @@ cypress/e2e/*.cy.ts
 !cypress/e2e/csp_report_only.cy.ts
 !cypress/e2e/search_page.cy.ts
 !cypress/e2e/home_page.cy.ts
+!cypress/e2e/user_audit_info.cy.ts
 !cypress/e2e/audit_log.cy.ts
 !cypress/e2e/import_modal.cy.ts
 !cypress/e2e/legal_pages.cy.ts
@@ -400,6 +401,8 @@ cypress/e2e/api/*.cy.ts
 !cypress/e2e/api/user_invalidate.cy.ts
 !cypress/e2e/api/user_invalidate_dp6.cy.ts
 !cypress/e2e/api/audit_log.cy.ts
+!cypress/e2e/api/audit_log_conversion.cy.ts
+!cypress/e2e/api/db_post_migrate.cy.ts
 !cypress/e2e/api/dashboard_widget_filter_migration.cy.ts
 !cypress/e2e/api/user_import.cy.ts
 !cypress/e2e/api/import_batch2.cy.ts

@@ -80,7 +80,7 @@ YAML スキーマ定義から本番対応の Web アプリケーションを生�
 - 高速 TTFB のためのストリーミング Suspense
 - ローディング中のスケルトン画面
 - データと権限の並列フェッチ
-- 直結接続パスにおけるクエリタイムアウトの設定（`STATEMENT_TIMEOUT_MS`、デフォルト30秒、`0` で無効化）
+- Accelerate 以外の接続におけるクエリタイムアウトの設定（`STATEMENT_TIMEOUT_MS`、デフォルト30秒、`0` で無効化）
 - FK インデックスの自動網羅と、検索用の pg_trgm GIN インデックス自動生成
 - 検索の `COUNT(*)` オプトアウト（`SearchOpts.count: false`）で大量結果時に2本のCOUNTクエリをスキップ
 
@@ -235,9 +235,9 @@ npm run dev:full
 npm run build:full
 ```
 
-`build:full` の実行順序: `docker:up:prod` → `generate-code` → `migrate:deploy` → `db:generate` → `db:seed-baseline` → `build`
+`build:full` の実行順序: `docker:up:prod` → `generate-code` → `db:deploy` → `db:generate` → `db:seed-baseline` → `build`
 
-> **重要**: `build:full` を初めて実行する前に、`dev:full` を少なくとも一度実行してください。`dev:full` は `migrate:dev` を使用して Prisma マイグレーションファイルを作成します。`build:full` が使用する `migrate:deploy` は既存のマイグレーションファイルを適用するだけです。
+> **重要**: `build:full` を初めて実行する前に、`dev:full` を少なくとも一度実行してください。`dev:full` は `migrate:dev` を使用して Prisma マイグレーションファイルを作成します。`build:full` が使用する `db:deploy` は、既存のマイグレーションファイルだけを適用し（`migrate:deploy`）、続けて `db:post-migrate` を実行します。後者は `audit_log` を追記専用にし、不足している検索インデックスを作成し、制限付きデータベースロールを準備します。
 
 または、以下の手順に従って段階的に実行することもできます。
 
@@ -325,7 +325,7 @@ npm run docker:down:dev  # 作業終了時にデータベースを停止
 
 ## 監査・コンプライアンス
 
-**監査ログ** — `audit_log` モデル上に構築された、スキーマ非依存の read-only ビューア（`app/[locale]/audit_log/page.tsx`）で、スキーマで `x-audit: true` を宣言したエンティティについて記録された作成・更新・削除操作を表示します（宣言のないエンティティは記録されません）。`lib/audit_log/getters.ts` が FK JOIN でアクター（実行ユーザー）を解決し、`CardListPagination` でページネーションします。生JSONの `metadata` は admin 専用の詳細ページでのみ表示されます。`audit_log` モデルのカラム自体は2.0.0以前から存在しますが、JOIN先である `actor_user` リレーション（`onDelete: Restrict` の外部キー制約含む）は3.0の新規追加です — 詳細は [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md) を参照。 テーブルは追記専用（クライアントガード・行トリガー・権限を絞ったアプリ用ロール）で、改ざん検知用にダイジェストを連鎖させます — [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md) を参照（アプリケーションを制限付きデータベースロールへ切り替える手順を含む）。利用側の配備手順書は `docs/knowledge/audit-log-operations.md` に置く。
+**監査ログ** — `audit_log` モデル上に構築された、スキーマ非依存の read-only ビューア（`app/[locale]/audit_log/page.tsx`）で、スキーマで `x-audit: true` を宣言したエンティティについて記録された作成・更新・削除操作を表示します（宣言のないエンティティは記録されません）。`lib/audit_log/getters.ts` が FK JOIN でアクター（実行ユーザー）を解決し、`CardListPagination` でページネーションします。生JSONの `metadata` は admin 専用の詳細ページでのみ表示されます。`audit_log` モデルのカラム自体は2.0.0以前から存在しますが、JOIN先である `actor_user` リレーション（`onDelete: Restrict` の外部キー制約含む）は3.0の新規追加です — 詳細は [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md) を参照。 テーブルは追記専用（クライアントガード・行トリガー・権限を絞ったアプリ用ロール）で、改ざん検知用にダイジェストを連鎖させます — [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md) を参照（制限付きデータベースロールを含め、デプロイのたびに設定・確認される）。利用側の配備手順書は `docs/knowledge/audit-log-operations.md` に置く。
 
 **GDPR / データ保護**:
 - `x-pii` フィールド分類（`direct`/`sensitive`/`indirect`）が、消去（GDPR第17条・忘れられる権利）時に `anonymizeUser()` がスクラブするフィールドを決定します（対象は `user` エンティティのフィールドのみ）。このスクラブはトランザクション内で不可逆的に実行され、参照整合性を保つためユーザー行自体は削除せず、`user` モデルに `anonymized_at` を記録します。実行契機は可逆な無効化ではなく `user` の `invalidate` アクションです。詳細は [docs/knowledge/x-pii.md](docs/knowledge/x-pii.md) を参照。
@@ -373,7 +373,7 @@ client に差し替えます。本番相当の環境では決して有効にな�
 - **ストリーミング Suspense**: ページが即座にブラウザへ HTML をストリームし、TTFB を削減します。データは Suspense 境界内で非同期に読み込まれます。
 - **スケルトン画面**: 生成されたすべてのリスト・詳細ページは、データ読み込み中にスケルトンを表示してレイアウトシフトを防ぎます。
 - **並列フェッチ**: データと権限チェックを `Promise.all` で並列フェッチし、サーバーへのラウンドトリップを最小化します。
-- **クエリタイムアウト**（`lib/prisma.ts`）: 直結接続（PrismaPg）パスにはデフォルト30秒の `statement_timeout` が適用されます。`STATEMENT_TIMEOUT_MS` で設定変更可能（`0` で無効化）。この直結パスが全環境のデフォルトです — Accelerate（`PRISMA_DATABASE_URL`）はオプトインでデフォルト無効、有効化した場合は `statement_timeout` を転送しないため対象外です。
+- **クエリタイムアウト**（`lib/prisma.ts`）: `DATABASE_URL` への接続にはデフォルト30秒の `statement_timeout` が適用されます。`STATEMENT_TIMEOUT_MS` で設定変更可能（`0` で無効化）。この接続方法が全環境のデフォルトです — Accelerate（`PRISMA_DATABASE_URL`）はオプトインでデフォルト無効、有効化した場合は `statement_timeout` を転送しないため対象外です。
 - **FK インデックス網羅**: `scripts/add_required_indexes.py` が `@relation` の FK カラムを自動検出し `@@index` を追加します（ジェネレーターのデモスキーマは18本から36本へ増加）。
 - **検索用 pg_trgm + tsvector GIN インデックス**: `generate-code` が `instrumentation.ts` を生成し、サーバーのcold start毎（Vercel・GCP/Cloud Run いずれも）に `lib/db-init.ts` の `ensureSearchIndexes()` を呼んで自動作成します。`scripts/create-gin-indexes.sql` は手動/migration時のfallbackであり、アプリが制限ロール（テーブル非所有者）で接続する場合の作成手段でもあります（切替後と、検索可能な項目を追加するdeployの後に、テーブル所有者として実行します。`ensureSearchIndexes()` は不足しているindexだけを作成し、ロールに作成権限がないindexについては警告を1回出します）— `gin_trgm_ops` による `prisma migrate dev` のドリフトループを避けるため `prisma/schema.prisma` の外に置いています。
 - **一覧の検索ボックス**: 横断検索の対象エンティティは、一覧にtrigram検索列を対象とする検索ボックスを持ち、検索と同じGINインデックスを共有します。列単位の `x-trigram-filter: true` / `false`（列の `properties:` エントリ上）で列を追加・除外できます — [`docs/knowledge/list-panel-trigram-filter.md`](docs/knowledge/list-panel-trigram-filter.md) を参照。
@@ -484,6 +484,9 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 [docs/knowledge/noindex-default-and-branding-env-vars.md](docs/knowledge/noindex-default-and-branding-env-vars.md)
 を参照。
 
+**アプリ名、ヘッダーとフッターの文言、アイコン**は、任意の環境変数 `NEXT_PUBLIC_APP_*` で設定します（Vercel と GCP の両方で有効）。
+値はビルド時に確定するため、変更には再ビルドが必要です。変数の一覧は同じドキュメントにあります。
+
 **GCP Cloud Run** は `code_generator/json_schema.yaml` の `x-cloud` アノテーションによるオプトインです（デフォルトでコメントアウト）。`enabled: true` と `provider: gcp` の両方を明示指定した場合のみ有効化され、未指定であれば生成物に影響はありません。
 
 有効化すると、`generate-code` は追加で以下を生成します:
@@ -513,7 +516,7 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 は [docs/knowledge/gcp-automation-design.md](docs/knowledge/gcp-automation-design.md)
 のランブックを参照してください。
 
-GCP はデータベースに直結します（`DATABASE_URL`、`PrismaPg`、pooler 無し、`STATEMENT_TIMEOUT_MS` 適用）。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
+GCP は Neon（デフォルト）または東京リージョンのある Prisma Postgres のプール接続エンドポイントに接続します（`DATABASE_PROVIDER` で選択。`docs/knowledge/prisma-postgres.md` を参照）。接続には `DATABASE_URL` と `PrismaPg` を使い、`STATEMENT_TIMEOUT_MS` は Neon で適用されます。Prisma Postgres ではプーラーがこのパラメータを拒否するため、`0` にする必要があります。マイグレーションは `DIRECT_URL` を使います。Vercel は Neon を使います。Accelerate（`PRISMA_DATABASE_URL`）は全環境（本番含む）でデフォルト無効です — 詳細は `docs/knowledge/architecture-overview.md` の「Environment configuration」節と `lib/prisma.ts` のコメントを参照してください。
 
 ---
 

@@ -652,6 +652,13 @@ and no `SMTP_URL`, the first step answers `500` and logs
 instead of answering `202` for mail that is never sent. The mail text is the
 `RegistrationMail` messages of the locale the page sent.
 
+The outbox path is built at runtime, so `lib/mail.ts` marks its path calls with
+`/*turbopackIgnore: true*/`. Without it `next build` warns "Dynamic filesystem
+access causes tracing of the whole project" and lists the entire project
+(including `.mail-outbox/` messages) in the server output of every route that
+imports the module. Keep the comment on any new path call there; the attachment
+storage code does the same (`docs/knowledge/attachment-storage.md`).
+
 What verification does not change: email case is kept as typed, as in sign-in;
 one person with several addresses can still register one account per address
 (Issue #1092 leaves this as expected behavior); the existing-account case skips
@@ -807,7 +814,7 @@ composition rules (V6.2.5) and applies one policy on every path that sets a pass
 | at least 8 characters | V6.2.1 | counted as Unicode characters, not UTF-16 units |
 | at most 72 bytes of UTF-8 | V6.2.9 | bcrypt reads only the first 72 bytes, so a longer password is refused instead of cut silently. 72 ASCII characters are allowed (V6.2.9 asks for at least 64); a password in a three-byte script such as Japanese is limited to 24 characters. Pre-hashing would lift that limit but changes the stored hash format, so it is not done |
 | not a common password | V6.2.4 | `lib/auth/common-passwords.ts`, a built-in floor of frequent passwords of 8+ characters, compared case-insensitively, plus `PASSWORD_DENYLIST_FILE` (one password per line, `#` comments; an unreadable configured file throws instead of silently checking nothing). The built-in list is shorter than the top 3000 that V6.2.4 names; a deployment that needs the full list supplies it as the file or turns on the breach check |
-| no context word | V6.2.11 | the password must not contain (case-insensitive) the app title's words, the user's name words, the email local part and its pieces, the domain name labels (webmail names and the last label skipped), or `PASSWORD_CONTEXT_WORDS` (comma-separated); only words of 4+ characters. The address is checked where it is known: registration, the settings change and the reset (after the link names the account); the second registration step checks the name and the title |
+| no context word | V6.2.11 | the password must not contain (case-insensitive) the words of the app title and of the header text, the user's name words, the email local part and its pieces, the domain name labels (webmail names and the last label skipped), or `PASSWORD_CONTEXT_WORDS` (comma-separated); only words of 4+ characters. The address is checked where it is known: registration, the settings change and the reset (after the link names the account); the second registration step checks the name and the title |
 | not breached (opt-in) | V6.2.12 | `PASSWORD_BREACH_CHECK=hibp`: a k-anonymity range query to `api.pwnedpasswords.com` (or `PASSWORD_BREACH_CHECK_URL`) with `Add-Padding`; only the first 5 hex characters of the SHA-1 leave the server. When the service fails or takes over 3 seconds the check is skipped and a warning logged (fail open), so a third-party outage does not stop password changes. Off by default (no outbound call) |
 
 `passwordPolicyError()` is the synchronous part; `checkPassword()` adds the breach check

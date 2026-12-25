@@ -76,7 +76,7 @@ Built with [Next.js](https://nextjs.org/), [Prisma](https://www.prisma.io/), and
 - Streaming Suspense for fast TTFB
 - Skeleton screens during loading
 - Parallel data and permissions fetching
-- Configurable query timeout on the direct-connection path (`STATEMENT_TIMEOUT_MS`, default 30s, `0` disables)
+- Configurable query timeout on every path except Accelerate (`STATEMENT_TIMEOUT_MS`, default 30s, `0` disables)
 - Automatic FK index coverage (`@relation` columns) and a generated pg_trgm GIN index script for search
 - Search `COUNT(*)` opt-out (`SearchOpts.count: false`) to skip both count queries on large result sets
 
@@ -258,9 +258,9 @@ For a production build:
 npm run build:full
 ```
 
-`build:full` runs: `docker:up:prod` → `generate-code` → `migrate:deploy` → `db:generate` → `db:seed-baseline` → `build`
+`build:full` runs: `docker:up:prod` → `generate-code` → `db:deploy` → `db:generate` → `db:seed-baseline` → `build`
 
-> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `migrate:deploy` which only applies existing ones.
+> **Important**: Before running `build:full` for the first time, run `dev:full` at least once. `dev:full` uses `migrate:dev` to create Prisma migration files; `build:full` uses `db:deploy`, which applies only existing ones (`migrate:deploy`) and then runs `db:post-migrate`: it makes `audit_log` append-only, creates missing search indexes and prepares the restricted database role.
 
 Or follow the step-by-step instructions below.
 
@@ -348,7 +348,7 @@ See [docs/knowledge/multi-tenancy-and-permissions.md](docs/knowledge/multi-tenan
 
 ## Audit & Compliance
 
-**Audit log** — a schema-agnostic, read-only viewer (`app/[locale]/audit_log/page.tsx`) over the `audit_log` model, showing the create/update/delete actions recorded for entities the schema marks with `x-audit: true` (entities without it are not recorded). `lib/audit_log/getters.ts` resolves the actor user via FK join and paginates via `CardListPagination`; the raw `metadata` JSON is shown only on the admin-only detail page. The `audit_log` model's columns predate 2.0.0, but the `actor_user` relation it joins through (and its `onDelete: Restrict` foreign key) is new in 3.0 — see [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md). The table is append-only (client guard, row trigger, restricted application role) with a chained digest for tamper detection — see [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md), including the steps for switching the application to the restricted database role. A consumer keeps its own deployment runbook at `docs/knowledge/audit-log-operations.md`.
+**Audit log** — a schema-agnostic, read-only viewer (`app/[locale]/audit_log/page.tsx`) over the `audit_log` model, showing the create/update/delete actions recorded for entities the schema marks with `x-audit: true` (entities without it are not recorded). `lib/audit_log/getters.ts` resolves the actor user via FK join and paginates via `CardListPagination`; the raw `metadata` JSON is shown only on the admin-only detail page. The `audit_log` model's columns predate 2.0.0, but the `actor_user` relation it joins through (and its `onDelete: Restrict` foreign key) is new in 3.0 — see [docs/UPGRADE-3.0.md](docs/UPGRADE-3.0.md). The table is append-only (client guard, row trigger, restricted application role) with a chained digest for tamper detection — see [docs/knowledge/audit-log-append-only.md](docs/knowledge/audit-log-append-only.md), which every deploy sets up and checks, including the restricted database role. A consumer keeps its own deployment runbook at `docs/knowledge/audit-log-operations.md`.
 
 **GDPR / data protection**:
 - `x-pii` field classification (`direct` / `sensitive` / `indirect`) drives which `user` fields `anonymizeUser()` scrubs on erasure (GDPR Art. 17 right to erasure). The scrub is transactional and irreversible; it does not delete the user row, to preserve referential integrity, and records `anonymized_at` on the `user` model. It runs from the user's `invalidate` action, not from a reversible deactivation. See [docs/knowledge/x-pii.md](docs/knowledge/x-pii.md).
@@ -397,7 +397,7 @@ left for a consumer to add. See
 - **Streaming Suspense**: pages stream HTML to the browser immediately, reducing TTFB. Data is loaded asynchronously in Suspense boundaries.
 - **Skeleton screens**: every generated list and view page renders a skeleton while data loads, preventing layout shift.
 - **Parallel fetching**: data and permission checks are fetched in parallel using `Promise.all`, minimizing server round-trips.
-- **Query timeout** (`lib/prisma.ts`): the direct-connection (PrismaPg) path applies a default 30-second `statement_timeout`, configurable via `STATEMENT_TIMEOUT_MS` (`0` disables it). This is the default path in every environment — Accelerate (`PRISMA_DATABASE_URL`) is opt-in and off by default; if enabled, `statement_timeout` is not forwarded and has no effect.
+- **Query timeout** (`lib/prisma.ts`): connections to `DATABASE_URL` get a default 30-second `statement_timeout`, configurable via `STATEMENT_TIMEOUT_MS` (`0` disables it). This is the default path in every environment — Accelerate (`PRISMA_DATABASE_URL`) is opt-in and off by default; if enabled, `statement_timeout` is not forwarded and has no effect.
 - **FK index coverage**: `scripts/add_required_indexes.py` auto-detects `@relation` FK columns and adds `@@index` for them (the generator's demo schema grew from 18 to 36 indexes).
 - **pg_trgm + tsvector GIN indexes for search**: `generate-code` emits `instrumentation.ts`, which calls `lib/db-init.ts`'s `ensureSearchIndexes()` on every server cold start (Vercel and GCP/Cloud Run alike) to create them automatically; `scripts/create-gin-indexes.sql` is a manual/migration-time fallback — and the way to create them when the app connects as a restricted (non-owner) role: run it as the table owner after the switch and after any deploy that adds a searchable field; `ensureSearchIndexes()` only creates missing indexes and warns, once, about any the role may not create — kept outside `prisma/schema.prisma` to avoid a `prisma migrate dev` drift loop on `gin_trgm_ops`.
 - **List search box**: an entity that is a cross-entity search target has a search box on its list over its trigram search columns, sharing their GIN indexes; the column-level `x-trigram-filter: true` / `false` (on the column's entry under `properties:`) adds or removes a column — see [`docs/knowledge/list-panel-trigram-filter.md`](docs/knowledge/list-panel-trigram-filter.md).
@@ -506,6 +506,9 @@ automatic crawler protection (unlike a preview deployment). `lib/site-config.ts`
 `seo.noindex` defaults to `true`; set it to `false` to allow indexing. See
 [docs/knowledge/noindex-default-and-branding-env-vars.md](docs/knowledge/noindex-default-and-branding-env-vars.md).
 
+**App name, header text, footer text and icons** come from the optional `NEXT_PUBLIC_APP_*` variables, on Vercel and on GCP.
+They are fixed at build time, so a changed value needs a rebuild. The same document lists them.
+
 **GCP Cloud Run** is opt-in via the `x-cloud` annotation in `code_generator/json_schema.yaml` (commented out by default). It only activates when both `enabled: true` and `provider: gcp` are set explicitly; without it, generated output is unaffected.
 
 When enabled, `generate-code` additionally emits:
@@ -536,7 +539,7 @@ order — `x-cloud` enable → `generate-code` → `gcp-setup.sh` → `gcp-deplo
 for the full runbook, including why the order matters and how each step was
 verified.
 
-GCP connects to the database directly (`DATABASE_URL`, `PrismaPg`, no pooler, `STATEMENT_TIMEOUT_MS` applied). Accelerate (`PRISMA_DATABASE_URL`) is off by default in every environment, including production — see `docs/knowledge/architecture-overview.md`'s "Environment configuration" section and the comment in `lib/prisma.ts`.
+GCP connects to the pooled endpoint of Neon (default) or Prisma Postgres, which has a Tokyo region (`DATABASE_PROVIDER`; see `docs/knowledge/prisma-postgres.md`), over `DATABASE_URL` with `PrismaPg`; `STATEMENT_TIMEOUT_MS` applies on Neon and must be `0` on Prisma Postgres, whose pooler refuses it. Migrations use `DIRECT_URL`. Vercel uses Neon. Accelerate (`PRISMA_DATABASE_URL`) is off by default in every environment, including production — see `docs/knowledge/architecture-overview.md`'s "Environment configuration" section and the comment in `lib/prisma.ts`.
 
 ---
 

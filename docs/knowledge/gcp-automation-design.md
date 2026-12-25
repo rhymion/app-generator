@@ -53,6 +53,9 @@ exist in the tree beforehand. This step is a hard requirement of Step 3
 cp .env.gcp.production.local.example .env.production.local
 # Fill in required values: PROJECT_ID / DATABASE_URL / DIRECT_URL / AUTH_SECRET /
 #   UPSTASH_EMAIL / UPSTASH_API_KEY / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+# DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
+#   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
+#   comment is about neon.
 # DATABASE_URL / DIRECT_URL are Neon connection strings. If a Vercel deployment
 #   for the same app was already set up (scripts/vercel-setup.sh), leave both
 #   blank instead: gcp-env.sh automatically reuses DATABASE_URL_PROD /
@@ -89,9 +92,10 @@ Operations performed (idempotent — safe to re-run):
 - Create service account + IAM bindings
 - Automatically create Redis DB via Upstash Management API → obtain REDIS_URL
 - Register the following in Secret Manager:
-  - app-database-url (Neon `DATABASE_URL`, pooled)
-  - app-direct-database-url (Neon `DIRECT_URL`, unpooled — used only by the
+  - app-database-url (`DATABASE_URL`, pooled)
+  - app-direct-database-url (`DIRECT_URL`, unpooled — used only by the
     `app-migrate` Job, see Step 3 below)
+  - app-runtime-database-url (`DATABASE_URL_APP`: the restricted database role, generated here on the first run)
   - app-nextauth-secret (AUTH_SECRET)
   - app-gcs-bucket-name (read by the app as `GCS_BUCKET_NAME`)
   - app-redis-url (REDIS_URL)
@@ -99,7 +103,7 @@ Operations performed (idempotent — safe to re-run):
 
 There is no longer a Cloud SQL instance/DB/user to create, no public IP to
 obtain, and no "register in Prisma Console" prompt at the end — the DB is
-already provisioned (as a Neon project) before this script runs; it only
+already provisioned (at Neon or Prisma Postgres) before this script runs; it only
 reads the connection strings from `.env.production.local` and registers them
 as secrets. Accelerate (`PRISMA_DATABASE_URL` / `app-prisma-database-url`)
 stays off by default, same as before this change — see
@@ -125,25 +129,29 @@ Step A.
 own dry-run `run()` helper, so under `DRY_RUN=true` the command is only
 echoed, never executed, regardless of whether the file exists (verified
 2026-08-12: a `DRY_RUN=true` run against a tree with no `Dockerfile` printed
-the would-be `docker build` line and ran through to completion of the
-script's own internal Steps 1-4, only failing at the very end on an
-unrelated `gcloud run services describe` lookup — because no real deploy
-had actually happened). Use a real (non-`DRY_RUN`) run to
+the would-be `docker build` line and went on). A dry run ends with "Dry run
+complete" and exit status 0, also for a service that does not exist yet: its
+URL is then shown as `<SERVICE_URL>` (Issue #1559). It still reads from GCP, so
+it needs a signed-in `gcloud`, and it sets the project of the local `gcloud`
+configuration. Use a real (non-`DRY_RUN`) run to
 confirm the `Dockerfile` is actually present before deploying — the build
 step alone is safe to test this way since it fails locally, before any
 push/`gcloud` mutation, if the file is missing.
 
-Operations performed (default = Neon pooled/direct connection):
+Operations performed:
 - Docker image build + push to Artifact Registry (service + migrate images)
-- Migration Job: `prisma migrate deploy` via Neon `DIRECT_URL` (unpooled) —
+- Migration Job: `npm run db:deploy` (`prisma migrate deploy`, then `db:post-migrate`) via `DIRECT_URL` (unpooled) —
   see `docs/knowledge/prisma-direct-vs-pooled-connection.md` for why
   migrations must not run through the pooled endpoint
-- Run seed
+- `db:post-migrate` makes `audit_log` append-only, creates missing search indexes and prepares the restricted database role. If it
+  fails, the script stops and nothing is rolled out. See Step 5 below.
 - Cloud Run Service deploy:
-  - `--set-secrets`: DATABASE_URL / AUTH_SECRET / GCS_BUCKET_NAME / REDIS_URL
+  - `--set-secrets`: DATABASE_URL (from `app-database-url` or `app-runtime-database-url`, see Step 5) / AUTH_SECRET /
+    GCS_BUCKET_NAME / REDIS_URL
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
-    PRISMA_POOL_MAX=<value> when that var is set in `.env.production.local`
-    (blank by default — see below)
+    PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
+    those vars are set in `.env.production.local` (blank by default). On Prisma
+    Postgres STATEMENT_TIMEOUT_MS is always `0` (`prisma-postgres.md`)
   - `--max-instances=10` — this instance cap and the `lib/prisma.ts`
     PrismaPg/PrismaNeon pool cap (`lib/prisma-pool.ts`'s `resolvePrismaPoolMax`
     default, now `5`) were previously sized against the db-f1-micro Cloud SQL
@@ -174,6 +182,48 @@ deleted. To revive it: uncomment those three blocks, complete the Accelerate
 revival procedure in `docs/knowledge/manual-ops.md §1`, and set
 `PRISMA_DATABASE_URL` in `.env.production.local` — no other code changes
 needed (`lib/prisma.ts` already branches on that variable).
+
+### Step 4: Run gcp-seed.sh (first deploy only)
+
+```bash
+bash scripts/gcp-seed.sh
+```
+
+Runs `db:seed-baseline` in one execution of the `app-migrate` Job (`gcloud run jobs execute --args`); the Job itself keeps its
+`npm run db:deploy` command. The admin's login is `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+
+The same script runs any other npm script in the deployed image:
+
+| Variable | Meaning |
+|---|---|
+| `SEED_COMMAND` | The npm script (default `db:seed-baseline`), as in `vercel-seed.sh`. Its arguments follow `--`; the value is split at spaces and quotes are not interpreted. |
+| `SEED_ENV` | Variables for that script, `KEY=VALUE[,KEY=VALUE...]`, for this execution only. Not for secrets: they are printed and stored in the execution. |
+| `DRY_RUN` | `true` prints the gcloud command and runs nothing. It is not passed on: use `SEED_ENV=DRY_RUN=true` for a script that has its own `DRY_RUN`. |
+
+```bash
+SEED_COMMAND=db:seed-demo SEED_ENV=SEED_DEMO_DATA=true bash scripts/gcp-seed.sh
+# the image sets NODE_ENV=production, where this script needs --force
+SEED_COMMAND="db:grant-all-permissions -- --force" bash scripts/gcp-seed.sh
+```
+
+### Step 5: `audit_log` and the restricted database role
+
+`gcp-deploy.sh` does this itself on every run ("What every deploy does" and "The restricted application role" in
+`docs/knowledge/audit-log-append-only.md`). What is left for you:
+
+1. **Before the first deploy with this version**, remove personal data from existing `audit_log.metadata`: afterwards no row can be
+   changed. When the table is large, read "Large tables" there: the conversion locks it once.
+2. **An app that was deployed before** keeps connecting as the owner. Run `bash scripts/gcp-setup.sh` (it registers
+   `app-runtime-database-url`) and, when you are ready, `SWITCH_TO_APP_ROLE=true bash scripts/gcp-deploy.sh`. Later deploys keep the
+   choice; `false` goes back. A new app uses the restricted role from its first deploy.
+3. **Make sure something runs `audit_log_ensure_partitions`.** A deploy creates the partitions of the current and next month only,
+   and `gcp-deploy.sh` schedules nothing. Use the nightly Job below or another caller (`scheduled-task-operations.md`). Without one,
+   rows pile up in the default partition until the next deploy moves them.
+
+`gcp-seed.sh` and the Job's `DATABASE_URL` keep the secret `app-database-url`, normally the owner.
+
+On Prisma Postgres there is no restricted role: the scripts skip it and the service stays on `app-database-url`, so 2 does not
+apply (`prisma-postgres.md`).
 
 ### On Redeploy (no infrastructure changes)
 

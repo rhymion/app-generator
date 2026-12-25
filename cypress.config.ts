@@ -60,6 +60,30 @@ export default defineConfig({
           const { runDashboardFilterMigration } = require('./cypress/support/dashboard-filter-migration');
           return await runDashboardFilterMigration(rows);
         },
+        async 'db:runAuditLogConversion'() {
+          const { runAuditLogConversion } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogConversion();
+        },
+        async 'db:runAuditLogDefaultRepair'() {
+          const { runAuditLogDefaultRepair } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogDefaultRepair();
+        },
+        async 'db:runAuditLogGrantCarryOver'(params: { defaultPrivileges: boolean }) {
+          const { runAuditLogGrantCarryOver } = require('./cypress/support/audit-log-conversion');
+          return await runAuditLogGrantCarryOver(params);
+        },
+        async 'db:runDbCreateOnEmptyDatabase'() {
+          const { runDbCreateOnEmptyDatabase } = require('./cypress/support/db-post-migrate');
+          return await runDbCreateOnEmptyDatabase();
+        },
+        async 'db:runDbPostMigrateFailures'() {
+          const { runDbPostMigrateFailures } = require('./cypress/support/db-post-migrate');
+          return await runDbPostMigrateFailures();
+        },
+        async 'db:runAppRole'() {
+          const { runAppRole } = require('./cypress/support/db-post-migrate');
+          return await runAppRole();
+        },
         async 'db:grantAllPermissions'() {
           const { grantAllEntityPermissions } = require('./cypress/support/db-helpers');
           await grantAllEntityPermissions();
