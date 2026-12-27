@@ -25,7 +25,7 @@ function fake(name: string, body: string) {
 function run(script: string, env: Record<string, string> = {}, input = '') {
   const state = path.join(root, 'state');
   const r = spawnSync('bash', [path.join(root, 'scripts', script)], {
-    env: { PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, HOME: root, STATE: state, AWS_POLL_SECONDS: '0', ...env } as unknown as NodeJS.ProcessEnv,
+    env: { PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, HOME: root, STATE: state, AWS_POLL_SECONDS: '0', AWS_IAM_WAIT_SECONDS: '0', ...env } as unknown as NodeJS.ProcessEnv,
     encoding: 'utf8',
     input,
   });
@@ -42,12 +42,18 @@ beforeEach(() => {
   cpSync(path.join(__dirname, 'aws'), path.join(root, 'scripts', 'aws'), { recursive: true });
   writeFileSync(path.join(root, 'Dockerfile'), 'FROM scratch\n');
   writeEnv([...BASE, ...NEON]);
-  fake('docker', '[[ "$1" == login ]] && cat >/dev/null; exit 0');
+  // Notes the configuration each command used: its directory and content, and the directory's mode.
+  fake('docker', `printf '%s\\t%s\\t%s\\n' "$1" "\${DOCKER_CONFIG:-}" "$(cat "\${DOCKER_CONFIG:-/none}/config.json" 2>/dev/null)" >> "$STATE/docker"
+[[ -z "\${DOCKER_CONFIG:-}" ]] || stat -c %a "$DOCKER_CONFIG" >> "$STATE/docker-mode" 2>/dev/null || true
+[[ "$1" == login ]] && cat >/dev/null; exit 0`);
   // Keeps the templates and secrets it is given, so that the tests can read them. A stack exists once it was deployed.
   fake('aws', `case "$1 $2" in
   "sts get-caller-identity") echo "\${FAKE_ACCOUNT:-123456789012}" ;;
   "ec2 describe-vpcs") echo "\${FAKE_VPC:-vpc-1}" ;;
   "ec2 describe-subnets") [[ "$*" == *VpcId* ]] && printf 'vpc-1\\tvpc-1\\n' || printf 'subnet-b\\tsubnet-a\\n' ;;
+  "iam get-role")
+    [[ -z "\${FAKE_ROLE_ERROR:-}" ]] || { echo "An error occurred (\$FAKE_ROLE_ERROR) when calling the GetRole operation" >&2; exit 254; }
+    echo arn ;;
   "ecr get-login-password") echo token ;;
   "secretsmanager put-secret-value") cp "\${6#file://}" "$STATE/$4.json" ;;
   "cloudformation deploy") cp "$6" "$STATE/$4.yaml"; [[ "$4" == "\${FAKE_FAIL_STACK:-}" ]] && exit 1; exit 0 ;;
@@ -111,6 +117,40 @@ describe('aws-deploy.sh', () => {
     expect(r.status).not.toBe(0);
     expect(r.out).toContain(message);
     expect(deploys(r.calls, 'app-service')).toEqual([]);
+  });
+
+  it.each([
+    ['exists', '', false],
+    ['is missing', 'NoSuchEntity', true],
+    ['cannot be checked', 'AccessDenied', false],
+  ])('creates the ECS service-linked role before the first stack only when it is missing: %s', (_name, error, created) => {
+    const r = run('aws-deploy.sh', { FAKE_ROLE_ERROR: error });
+    expect(r.status).toBe(0);
+    const at = index(r.calls, 'aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com');
+    expect(at >= 0).toBe(created);
+    if (created) expect(at).toBeLessThan(index(r.calls, 'aws cloudformation deploy'));
+    expect(r.out.includes('could not check the role')).toBe(error === 'AccessDenied');
+  });
+
+  it('logs in and pushes with its own Docker configuration, and leaves the user\'s alone', () => {
+    const own = JSON.stringify({ credsStore: 'desktop.exe', credHelpers: { 'x.pkg.dev': 'gcloud' }, currentContext: 'remote' });
+    mkdirSync(path.join(root, '.docker', 'contexts'), { recursive: true });
+    writeFileSync(path.join(root, '.docker', 'config.json'), own);
+    const r = run('aws-deploy.sh');
+    expect(r.status).toBe(0);
+    const uses = r.read('docker').split('\n').filter(Boolean).map((l) => l.split('\t'));
+    expect(uses.map((u) => u[0])).toEqual(['login', 'build', 'build', 'push', 'push']);
+    for (const [command, dir, config] of uses) {
+      if (command === 'build') {
+        expect(dir).toBe('');
+        continue;
+      }
+      expect(JSON.parse(config)).toEqual({ auths: { '123456789012.dkr.ecr.ap-northeast-1.amazonaws.com': {} }, currentContext: 'remote' });
+      expect(existsSync(dir)).toBe(false);
+    }
+    expect(new Set(r.read('docker-mode').split('\n').filter(Boolean))).toEqual(new Set(['700']));
+    expect(readFileSync(path.join(root, '.docker', 'config.json'), 'utf8')).toBe(own);
+    expect(existsSync(path.join(root, '.docker', 'contexts'))).toBe(true);
   });
 
   it('gives the app the restricted role and never the owner, and prints no secret', () => {
@@ -178,6 +218,7 @@ describe('aws-deploy.sh', () => {
     expect(r.status).toBe(0);
     expect(r.calls).toEqual([]);
     expect(r.out).toContain('Dry run complete');
+    expect(r.out).toContain('[DRY-RUN] aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com');
     expect(r.out).not.toContain('hunter2');
     expect(readFileSync(path.join(root, '.env.production.local'), 'utf8')).toBe(before);
   });

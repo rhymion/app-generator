@@ -85,7 +85,9 @@ aws s3api create-bucket --bucket <name> --region <region> --object-lock-enabled-
 | Symptom | Cause and action |
 |---|---|
 | `ROLLBACK_COMPLETE` stops the next run | The stack's first creation failed. Read `aws cloudformation describe-stack-events --stack-name <stack>`, then delete the stack and deploy again |
-| "Unable to assume" a role on the first run | New IAM roles take about a minute to spread; delete the failed stack and run again |
+| "Unable to assume the service linked role" when the cluster is created | The first use of ECS in the account. `aws-deploy.sh` creates the role `AWSServiceRoleForECS` and waits a minute (`AWS_IAM_WAIT_SECONDS`). If it still fails, delete the failed stack and run again. Without the permission `iam:CreateServiceLinkedRole`, ask an administrator to run `aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com` once |
+| "Unable to assume" another role on the first run | New IAM roles take about a minute to spread; delete the failed stack and run again |
+| `error storing credentials ... The stub received bad data` | Windows Credential Manager (Docker Desktop on WSL) refuses a password as long as ECR's. `aws-deploy.sh` keeps the password in its own temporary directory instead, for login and push only; for a `docker login` by hand, set `DOCKER_CONFIG` to an empty directory |
 | The migration fails | The script prints the `aws logs tail` command for its log |
 | "is still running after 60 minutes" | A long migration goes on by itself; wait for it. `AWS_JOB_TIMEOUT_MINUTES` sets the limit |
 

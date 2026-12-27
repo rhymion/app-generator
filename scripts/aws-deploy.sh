@@ -66,6 +66,50 @@ put_secret() {
   rm -f "${TMP}/secret.json"
 }
 
+# ECS needs its service-linked role before the first cluster, and AWS creates the role only on first use of ECS, too late
+# for that same request (Issue #1568). Not in the template: creating a role that exists already would fail the stack.
+ensure_ecs_service_role() {
+  local out create=(aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com)
+  if [[ "$DRY_RUN" == "true" ]]; then
+    echo "  Only when the role AWSServiceRoleForECS does not exist yet:"
+    run "${create[@]}"
+    return 0
+  fi
+  if out="$(aws iam get-role --role-name AWSServiceRoleForECS --query Role.Arn --output text 2>&1)"; then
+    return 0
+  fi
+  if [[ "$out" != *NoSuchEntity* ]]; then
+    # For example no iam:GetRole. The role usually exists, so go on.
+    echo "WARNING: could not check the role AWSServiceRoleForECS: ${out}" >&2
+    return 0
+  fi
+  echo "  First use of ECS in this account: creating its service-linked role..."
+  "${create[@]}" >/dev/null
+  # IAM reports the role at once, but ECS can assume it only some seconds later, and nothing tells when.
+  sleep "${AWS_IAM_WAIT_SECONDS:-60}"
+}
+
+# Docker configuration that keeps the registry password in $TMP. Docker Desktop's store on WSL (Windows Credential
+# Manager) refuses a password as long as ECR's (Issue #1569). Only login and push use it; builds keep the user's plugins
+# and logins. The user's Docker context (which daemon to talk to) still applies. The empty entry for the registry keeps
+# Docker from choosing a credential helper it finds on PATH.
+ecr_docker_config() {
+  local source="${DOCKER_CONFIG:-${HOME}/.docker}"
+  mkdir -p "${TMP}/docker"
+  if [[ -d "${source}/contexts" ]]; then ln -s "$(cd "${source}/contexts" && pwd)" "${TMP}/docker/contexts"; fi
+  python3 - "${source}/config.json" "$1" >"${TMP}/docker/config.json" <<'PY'
+import json, os, sys
+source, registry = sys.argv[1:]
+config = {"auths": {registry: {}}}
+if os.path.exists(source):
+    with open(source, encoding="utf-8") as f:
+        context = json.load(f).get("currentContext")
+    if context:
+        config["currentContext"] = context
+print(json.dumps(config))
+PY
+}
+
 # Generated once and kept: a new value signs every user out and makes encrypted columns unreadable.
 if [[ -z "${AUTH_SECRET:-}" ]]; then
   if [[ "$DRY_RUN" == "true" ]]; then
@@ -81,6 +125,7 @@ echo "=== AWS deploy: ${SERVICE_NAME} to account ${AWS_ACCOUNT_ID}, ${AWS_REGION
 # ── Step 1: Foundation ───────────────────────────────────────────────────────
 echo "=== Step 1: ${FOUNDATION_STACK} ==="
 aws_resolve_network
+ensure_ecs_service_role
 deploy_stack "$FOUNDATION_STACK" "${SCRIPT_DIR}/aws/foundation.yaml" "ServiceName=${SERVICE_NAME}" "VpcId=${VPC_ID}" \
   "AuditLogBucket=${AUDIT_LOG_S3_BUCKET:-}" "LogRetentionDays=${AWS_LOG_RETENTION_DAYS:-90}"
 REPOSITORY="$(stack_output "$FOUNDATION_STACK" RepositoryUri)"
@@ -94,7 +139,8 @@ JOB_IMAGE="${REPOSITORY}:jobs-${_TAG}"
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[DRY-RUN] aws ecr get-login-password | docker login --username AWS --password-stdin ${REPOSITORY%%/*}"
 else
-  aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
+  ecr_docker_config "${REPOSITORY%%/*}"
+  aws ecr get-login-password | DOCKER_CONFIG="${TMP}/docker" docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
 fi
 # Branding (lib/site-config.ts) is inlined by `next build`, so it goes to the image build, not to the service.
 _BRANDING_BUILD_ARGS=()
@@ -106,8 +152,8 @@ done
 _BUILD=(docker build --platform linux/amd64 -f "${PROJECT_ROOT}/Dockerfile" "${_BRANDING_BUILD_ARGS[@]}")
 run "${_BUILD[@]}" --target builder -t "$JOB_IMAGE" "$PROJECT_ROOT"
 run "${_BUILD[@]}" -t "$SERVICE_IMAGE" "$PROJECT_ROOT"
-run docker push "$JOB_IMAGE"
-run docker push "$SERVICE_IMAGE"
+run env "DOCKER_CONFIG=${TMP}/docker" docker push "$JOB_IMAGE"
+run env "DOCKER_CONFIG=${TMP}/docker" docker push "$SERVICE_IMAGE"
 
 # ── Step 3: Migrate the database, before any new code runs ───────────────────
 # Write expand-then-contract migrations: the running version keeps serving on the new schema until step 4 is through.
