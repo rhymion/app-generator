@@ -54,6 +54,7 @@ These run on the operator's machine or in a CI job, not in the application:
 | `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | `api.upstash.com`, Google Cloud APIs through `gcloud` |
 | `scripts/gcp-task-runner-config.sh` | `run.googleapis.com` (Cloud Run Jobs) |
 | `scripts/aws-*.sh` | AWS APIs through the `aws` CLI, and the ECR registry through `docker` |
+| `scripts/azure-*.sh` | Azure Resource Manager and the sign-in service through the `az` CLI (which downloads the Bicep compiler on first use), and the container registry through `docker` |
 
 ## Egress restriction
 
@@ -66,6 +67,8 @@ is a platform setting the operator applies to the destinations in the table abov
 - On Google Cloud, outbound traffic from Cloud Run is controlled through the service's VPC egress configuration and the
   VPC firewall or Cloud NAT behind it; this repository configures none of them.
 - On AWS, the security groups allow all outbound traffic; restrict them in EC2. This repository configures nothing narrower.
+- On Azure, the Container Apps environment has unrestricted outbound traffic; restricting it needs an environment in your own virtual network,
+  which `azure-deploy.sh` does not create.
 - On Vercel, the project's outbound network settings are managed in the Vercel dashboard; this repository configures
   none of them.
 - Whichever platform is used, include the token-exchange hosts when `AUDIT_LOG_GCS_AUTH=vercel-oidc` is on, and the

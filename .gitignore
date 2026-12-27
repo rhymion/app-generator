@@ -51,6 +51,7 @@ yarn-error.log*
 !.env.vercel.production.local.example
 !.env.gcp.production.local.example
 !.env.aws.production.local.example
+!.env.azure.production.local.example
 !.env.task-runner.production.local.example
 # .env.local, .env.*.local, .env.production remain ignored
 

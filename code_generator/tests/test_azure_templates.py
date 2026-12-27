@@ -1,0 +1,91 @@
+"""The Bicep templates under scripts/azure/ (Issue #1563): what the Bicep compiler cannot know about this app.
+
+The compiler is not a dependency of the repository; docs/knowledge/azure-deployment.md says how to run it after an edit."""
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import azure_config  # noqa: E402
+
+
+def _text(name: str) -> str:
+    return (ROOT / 'scripts' / 'azure' / f'{name}.bicep').read_text(encoding='utf-8')
+
+
+def _resource(name: str, symbol: str) -> str:
+    """The text of one top-level resource or module, up to its closing brace."""
+    match = re.search(rf'^(?:resource|module) {symbol} .*?^\}}\]?$', _text(name), re.M | re.S)
+    assert match, f'{name}.bicep has no {symbol}'
+    return match[0]
+
+
+@pytest.mark.parametrize('name', ['migrate', 'service', 'task-runner'])
+def test_every_used_foundation_value_is_an_output(name):
+    # `foundation` is an untyped object, so a misspelt name would fail only during a deployment.
+    outputs = set(re.findall(r'^output (\w+)', _text('foundation'), re.M))
+    used = set(re.findall(r'\bfoundation\.(\w+)', re.sub(r'//.*|@description.*', '', _text(name))))
+    assert used and used <= outputs
+
+
+def test_the_app_matches_the_dockerfile():
+    dockerfile = (ROOT / 'code_generator' / 'templates' / 'Dockerfile.jinja2').read_text(encoding='utf-8')
+    path, port = re.search(r"var probe = \{ path: '([^']+)', port: (\d+) \}", _text('service')).groups()
+    assert path in dockerfile and f'EXPOSE {port}' in dockerfile
+    assert f'targetPort: {port}' in _text('service')
+
+
+def test_only_the_jobs_can_read_the_owner_password():
+    roles = _text('roles')
+    assert 'appPrincipalId' not in _resource('roles', 'readJobVault')
+    assert 'jobVault' not in _resource('roles', 'readAppVault')
+    assert roles.count('scope: jobVault') == 1
+    app = _resource('service', 'app')
+    assert 'jobsIdentity' not in app and 'jobVault' not in app
+    # Code in a job's container cannot use the identity either.
+    for name in ('migrate', 'task-runner'):
+        assert "identity: foundation.jobsIdentityId, lifecycle: 'None'" in _text(name)
+
+
+def test_the_task_runner_gets_the_direct_connection():
+    runner = _text('task-runner')
+    assert "filter(appSecrets, s => s.variable != 'DATABASE_URL')" in runner
+    assert "{ variable: 'DATABASE_URL', uri: directUrlSecretUri }" in runner
+    assert "name: 'direct-url'" in _text('service')
+
+
+def test_attachments_are_private_and_survive_the_teardown():
+    storage = _resource('foundation', 'storage')
+    for line in ('allowBlobPublicAccess: false', 'allowSharedKeyAccess: false', 'supportsHttpsTrafficOnly: true', "publicAccess: 'None'"):
+        assert line in storage
+    # azure-teardown.sh deletes what has the tag.
+    assert 'tags' not in storage
+    for symbol in ('registry', 'vaults', 'logs', 'environment', 'identities'):
+        assert 'tags: tags' in _resource('foundation', symbol)
+
+
+@pytest.mark.parametrize('name', ['migrate', 'service'])
+def test_secret_values_are_a_secure_parameter_and_no_output(name):
+    text = _text(name)
+    assert '@secure()\nparam secretValues object' in text
+    assert not re.search(r'^output .*secret', text, re.M | re.I)
+
+
+def test_parameters_separate_names_from_values(monkeypatch):
+    monkeypatch.setenv('B_KEY', 'v')
+    result = azure_config.parameters({'x': {'type': 'String', 'value': 'y'}}, ['a=b=c', 'n:=3'], ['B_KEY'])['parameters']
+    assert result == {'foundation': {'value': {'x': 'y'}}, 'a': {'value': 'b=c'}, 'n': {'value': 3},
+                      'secretNames': {'value': ['B_KEY']}, 'secretValues': {'value': {'B_KEY': 'v'}}}
+
+
+@pytest.mark.parametrize('call', [
+    lambda: azure_config.parameters(None, ['noequals'], None),
+    lambda: azure_config.parameters(None, [], ['lower']),
+    lambda: azure_config.execution([{'name': 'm', 'resources': {'cpu': 1, 'memory': '2Gi'}}], 'NOEQUALS', ['npm']),
+])
+def test_malformed_input_is_refused(call):
+    with pytest.raises(SystemExit):
+        call()

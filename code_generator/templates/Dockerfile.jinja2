@@ -34,11 +34,11 @@ ENV NODE_ENV=production
 # Stage 3: builder
 # =====================
 # Adds the Next.js production build on top of the task-runner stage. This stage is
-# also the image `scripts/gcp-deploy.sh` and `scripts/aws-deploy.sh` run the migrations from.
+# also the image that the deploy scripts of GCP, AWS and Azure run the migrations from.
 FROM task-runner AS builder
 # Branding (lib/site-config.ts). Next.js inlines NEXT_PUBLIC_ values during `next build`, and .dockerignore
-# keeps every .env file out of the image, so scripts/gcp-deploy.sh and scripts/aws-deploy.sh pass them as
-# build arguments. Setting them on the running service has no effect. Empty = the default of lib/site-config.ts.
+# keeps every .env file out of the image, so the deploy scripts of GCP, AWS and Azure pass them as build
+# arguments. Setting them on the running service has no effect. Empty = the default of lib/site-config.ts.
 ARG NEXT_PUBLIC_APP_TITLE=""
 ARG NEXT_PUBLIC_APP_HEADER_TITLE=""
 ARG NEXT_PUBLIC_APP_COPYRIGHT=""

@@ -568,8 +568,8 @@ reverting whatever the generator had just written. `prj_sync.py` now skips
 any old `prj/vercel.json` you already have; it is no longer read.
 
 Any `x-cloud.provider` skips this entirely. For `gcp` see the GCP section below; for `aws` set
-`AWS_TASK_SCHEDULE` ([aws-deployment.md](aws-deployment.md)). For `azure` no scheduler is provisioned yet: start `npm run task:run-all` or the
-HTTP route from the cloud's own scheduler.
+`AWS_TASK_SCHEDULE` ([aws-deployment.md](aws-deployment.md)). For `azure` set `AZURE_TASK_SCHEDULE`, in UTC
+([azure-deployment.md](azure-deployment.md)).
 
 ### HTTP method: GET, not POST
 

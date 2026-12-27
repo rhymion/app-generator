@@ -3,9 +3,9 @@
 One command, `scripts/aws-deploy.sh`, creates and updates everything except the database and Redis. The design follows the GCP
 scripts ([gcp-automation-design.md](gcp-automation-design.md)); the differences are below.
 
-**Not yet run on a real AWS account.** Checked so far (2026-12-23): the templates with cfn-lint against AWS's resource schemas, the
-scripts against a fake `aws` CLI (`scripts/aws-deploy.test.ts`), and both images in local containers: health check by IP address,
-redirects behind a load balancer, preparation of the database role, seeding, refusal of a database without TLS.
+A consumer app was deployed with it to a real AWS account in 2026-12; that showed two problems on a first deployment, both fixed since
+(#1568, #1569). `scripts/aws-deploy.test.ts` runs the scripts against a fake `aws` CLI. The steps shared with Azure
+([azure-deployment.md](azure-deployment.md)) are in `scripts/container-deploy-common.sh`.
 
 ## First deployment
 

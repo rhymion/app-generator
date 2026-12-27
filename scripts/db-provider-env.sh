@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The database settings of a container deployment, sourced by gcp-env.sh and aws-env.sh after they have loaded
-# .env.production.local: sets defaults and stops at a combination that cannot work. Messages never contain a URL.
+# The database settings of a container deployment, sourced by gcp-env.sh, aws-deploy.sh and azure-deploy.sh once
+# .env.production.local is loaded: sets defaults and stops at a combination that cannot work. Messages never contain a URL.
 
 # DATABASE_PROVIDER: which managed Postgres the deployment uses, `neon`
 # (default) or `prisma-postgres`. Neither is provisioned here. DATABASE_URL is
