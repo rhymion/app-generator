@@ -35,6 +35,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
 - **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".
   Update any log filter that matches the old text.
+- **`@prisma/adapter-better-sqlite3` is no longer installed**; nothing used it. **Action:** if your own code imports it, declare it in
+  `prj/package.extra.json`. See `docs/knowledge/prj-sync-package-extra.md`.
 
 ### Fixed
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
@@ -58,6 +60,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
 - **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
 - **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
+
+### Internal
+- Dependabot ignores Prisma major version updates until the Prisma 8 migration is done. See `docs/knowledge/prisma-8-migration.md`.
 
 ## [9.0.0] - 2026-12-18
 ### Breaking
