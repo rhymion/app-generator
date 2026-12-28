@@ -179,6 +179,30 @@ describe('gcp-deploy.sh database step and role', () => {
   });
 });
 
+describe('gcp-deploy.sh branding (Issue #1561)', () => {
+  const builds = (calls: string[][]) => calls.filter((c) => c[0] === 'build');
+  const buildArgs = (call: string[]) => call.filter((_, i) => call[i - 1] === '--build-arg');
+
+  it('passes the variables of .env.production.local to both image builds, unset ones empty', () => {
+    fake('docker', LOG_CALL);
+    const env = path.join(root, '.env.production.local');
+    writeFileSync(env, `${readFileSync(env, 'utf8')}NEXT_PUBLIC_APP_TITLE="Order desk 受注"\nNEXT_PUBLIC_APP_ICON=/icon.svg\n`);
+    const r = run('gcp-deploy.sh');
+    expect(r.status).toBe(0);
+    expect(builds(r.calls)).toHaveLength(2);
+    for (const call of builds(r.calls)) {
+      expect(buildArgs(call)).toEqual([
+        'NEXT_PUBLIC_APP_TITLE=Order desk 受注',
+        'NEXT_PUBLIC_APP_HEADER_TITLE=',
+        'NEXT_PUBLIC_APP_COPYRIGHT=',
+        'NEXT_PUBLIC_APP_ICON=/icon.svg',
+        'NEXT_PUBLIC_APP_HEADER_ICON=',
+      ]);
+      expect(call.at(-1)).toBe(root);
+    }
+  });
+});
+
 describe('gcp-deploy.sh DRY_RUN', () => {
   // Every gcloud call a dry run may make; anything else would change something.
   const READ_ONLY = /^(config set project|secrets describe|run services describe|run jobs describe) /;

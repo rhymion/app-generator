@@ -5,6 +5,11 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
+  title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same
+  icon). With none set, the app looks as before. See `docs/knowledge/noindex-default-and-branding-env-vars.md`.
+- **`gcp-deploy.sh` applies the `NEXT_PUBLIC_APP_*` branding variables** (Issue #1561), including the existing title and copyright,
+  which had no effect on GCP. **Action:** run `generate-code` so the Dockerfile accepts them.
 - **A GCP deployment can use Prisma Postgres** (Tokyo region) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`. The URLs of a
   Neon-backed Vercel deployment are then never reused, and `npm run db:check-connection` checks a new database. Prisma Postgres
   allows no custom roles, so the deploy skips the restricted role and `audit_log` has no privilege layer there. See
@@ -24,6 +29,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
+  `prj/app/favicon.ico` to `prj/public/favicon.ico`.
 - **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
   that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
 - **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".

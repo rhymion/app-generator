@@ -149,13 +149,23 @@ run gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+# Branding (lib/site-config.ts) is inlined by `next build`, so it goes to the image build, not to the service.
+# Both builds get the same arguments, so the second one reuses the cached builder stage.
+_BRANDING_BUILD_ARGS=()
+for _var in NEXT_PUBLIC_APP_TITLE NEXT_PUBLIC_APP_HEADER_TITLE NEXT_PUBLIC_APP_COPYRIGHT \
+  NEXT_PUBLIC_APP_ICON NEXT_PUBLIC_APP_HEADER_ICON; do
+  _BRANDING_BUILD_ARGS+=(--build-arg "${_var}=${!_var:-}")
+done
+
 # migrate image (builder stage) — carries prisma/migrations/* and the Prisma CLI
 run docker build -f "${PROJECT_ROOT}/Dockerfile" --target builder \
+  "${_BRANDING_BUILD_ARGS[@]}" \
   -t "${MIGRATE_IMAGE_TAG}" "${PROJECT_ROOT}"
 run docker push "${MIGRATE_IMAGE_TAG}"
 
 # service image (default final "runner" stage)
 run docker build -f "${PROJECT_ROOT}/Dockerfile" \
+  "${_BRANDING_BUILD_ARGS[@]}" \
   -t "${SERVICE_IMAGE_TAG}" "${PROJECT_ROOT}"
 run docker push "${SERVICE_IMAGE_TAG}"
 

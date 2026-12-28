@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
+import { siteConfig } from '@/lib/site-config';
+
 import {
   MAX_PASSWORD_BYTES,
   MIN_PASSWORD_LENGTH,
@@ -67,6 +69,16 @@ describe('passwordPolicyError', () => {
     expect(passwordPolicyError('TARO.YAMADA!!', ctx, NO_ENV)).toMatch(/must not contain/);
     expect(passwordPolicyError('kq7vmz2x-wonder', ctx, NO_ENV)).toBeNull();
     expect(passwordPolicyError('acme-secret-9', {}, { PASSWORD_CONTEXT_WORDS: 'Acme, widgets' })).toMatch(/must not contain/);
+  });
+
+  it('refuses the words of the header text when it differs from the title', () => {
+    const { headerTitle } = siteConfig;
+    try {
+      siteConfig.headerTitle = 'Orderdesk';
+      expect(contextWords({}, NO_ENV)).toContain('orderdesk');
+    } finally {
+      siteConfig.headerTitle = headerTitle;
+    }
   });
 
   it('ignores short fragments and webmail domains as context words', () => {

@@ -484,6 +484,9 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 [docs/knowledge/noindex-default-and-branding-env-vars.md](docs/knowledge/noindex-default-and-branding-env-vars.md)
 を参照。
 
+**アプリ名、ヘッダーとフッターの文言、アイコン**は、任意の環境変数 `NEXT_PUBLIC_APP_*` で設定します（Vercel と GCP の両方で有効）。
+値はビルド時に確定するため、変更には再ビルドが必要です。変数の一覧は同じドキュメントにあります。
+
 **GCP Cloud Run** は `code_generator/json_schema.yaml` の `x-cloud` アノテーションによるオプトインです（デフォルトでコメントアウト）。`enabled: true` と `provider: gcp` の両方を明示指定した場合のみ有効化され、未指定であれば生成物に影響はありません。
 
 有効化すると、`generate-code` は追加で以下を生成します:

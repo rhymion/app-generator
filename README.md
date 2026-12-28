@@ -506,6 +506,9 @@ automatic crawler protection (unlike a preview deployment). `lib/site-config.ts`
 `seo.noindex` defaults to `true`; set it to `false` to allow indexing. See
 [docs/knowledge/noindex-default-and-branding-env-vars.md](docs/knowledge/noindex-default-and-branding-env-vars.md).
 
+**App name, header text, footer text and icons** come from the optional `NEXT_PUBLIC_APP_*` variables, on Vercel and on GCP.
+They are fixed at build time, so a changed value needs a rebuild. The same document lists them.
+
 **GCP Cloud Run** is opt-in via the `x-cloud` annotation in `code_generator/json_schema.yaml` (commented out by default). It only activates when both `enabled: true` and `provider: gcp` are set explicitly; without it, generated output is unaffected.
 
 When enabled, `generate-code` additionally emits:
