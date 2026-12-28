@@ -40,7 +40,7 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   code that calls the generated `delete<Entity>` of one of these entities must now pass the acting user's id first:
   `delete<Entity>(actorId, ids)`.
 - **Invalidating a record of an `x-audit` entity is recorded** as `<entity>:invalidate`, from the button and the REST route. See
-  `docs/knowledge/schema-yaml-configuration.md` ("`x-audit`").
+  `docs/knowledge/schema-yaml-configuration.md` §3.2.
 
 ### Fixed
 - **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already

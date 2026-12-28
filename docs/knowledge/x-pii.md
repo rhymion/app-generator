@@ -73,7 +73,8 @@ The user row itself is kept so that foreign keys (creator, updater, audit log ac
 undone. The function returns `{ success, userId, anonymizedAt, errors? }`; on any database error the transaction is
 rolled back and `success` is `false`.
 
-The function does not write to `audit_log`. The audit log is append-only and holds no personal data, so there is
+The function itself does not write to `audit_log`; the server action and the REST route that call it record
+`user:invalidate` afterwards (ids only), because `user` declares `x-audit: true`. The audit log is append-only and holds no personal data, so there is
 nothing in it to redact; `actor_user_id` stays as a pseudonymous key.
 
 Columns of the `user` row without `x-pii` are left as they are. In the default schema this includes
@@ -111,7 +112,7 @@ Checked on a generated and started application with the default schema:
 | Sign-in with email and password, web or mobile | Rejected: `password` is `null`. |
 | Requests with the user's API keys | Rejected (401): every `api_key` row of the user is deleted, and a key of an erased user is refused anyway ([api-key-scope.md](api-key-scope.md)). |
 | Avatar, mobile device names, notifications | The avatar `attachment` row and file are gone, `device_name` is `null`, the notifications are deleted. |
-| `audit_log` | No row is written by the erasure and no existing row is changed. Sign-in events carry the provider only. |
+| `audit_log` | One `user:invalidate` row (actor and target ids only) per successful call of the action or the route; a direct call of `anonymizeUser()` writes none. No existing row is changed. Sign-in events carry the provider only. |
 | Mentions in comments (`x-mention`) | A mention is stored as `@[user_id:<id>]` and decoded to the user's current `name` when shown, so it shows `[deleted]` after erasure. Only the id-to-name decoding is covered by unit tests; the end-to-end display is not exercised in the default schema, which has no commentable entity. |
 | `x-retention` | No effect. The annotation is documented in the top-level schema block, is not validated and is not read by any generator code or generated file. |
 

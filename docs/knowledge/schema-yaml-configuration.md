@@ -595,6 +595,20 @@ x-generate:
 
 Use this to hide internal or irrelevant fields from the UI while keeping them in the database.
 
+### 3.2 Audit logging (`x-audit`)
+
+`x-audit: true` on an entity records its writes in `audit_log` with the actor's and the record's id, never the values:
+
+| Event | Written by |
+|---|---|
+| `<entity>:create`, `<entity>:update`, `<entity>:delete` | the generated `service.ts`, inside the write's transaction |
+| `<entity>:invalidate` | the Server Action and the REST route, after the invalidate handler succeeded; best-effort, because the handler owns its transaction |
+
+- It applies to the entity that declares it, not to an `x-view-of` view of the same model: `setting` declares its own, and a save on
+  the settings page is `setting:update` with `target_table` `user`.
+- `delete<Entity>` then takes the actor's id first: `delete<Entity>(actorId, ids)`.
+- The entity is left out of the global search unless `x-generate.search: true` ([search.md](search.md)).
+
 ---
 
 ## 4. Field Definitions (column entries in `properties:`)

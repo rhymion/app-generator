@@ -161,8 +161,8 @@ definitions:
         - image_id
         - roles
     # Security-sensitive entity: every update through the generated service
-    # layer (including role assignment) is recorded in the audit_log table.
-    # Invalidation (anonymizeUser) and the `setting` view do not go through it.
+    # layer (including role assignment) and every invalidation is recorded in
+    # the audit_log table. The `setting` view declares its own x-audit.
     x-audit: true
     x-relationships:
       roles:
@@ -241,6 +241,9 @@ definitions:
     # visible).
     x-self-only:
       admin_bypass: true
+    # Every save on the settings page is recorded in the audit_log table as
+    # `setting:update`. x-audit is per entity: `user`'s does not reach this view.
+    x-audit: true
     x-view-of: user
     # API keys are server-managed: api_key rows exist only in prisma/schema.prisma (like
     # mfa_secret), so no form, REST body, import or export can read or set them. This panel
