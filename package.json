@@ -208,7 +208,7 @@
     "jsdom": "^31.0.0",
     "npm-run-all2": "^9.1.0",
     "pg": "^8.23.1",
-    "prisma": "^7.10.1",
+    "prisma": "^8.0.1",
     "start-server-and-test": "^3.0.13",
     "tailwindcss": "^4.1.18",
     "tsx": "^4.23.16",
