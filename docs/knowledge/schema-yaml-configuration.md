@@ -536,7 +536,7 @@ booking:
     new:        true   # Generate create (new) page
     edit:       true   # Generate edit page
     delete:     true   # Generate delete button + handler
-    invalidate: false  # Revalidate Next.js cache after mutations (rarely needed)
+    invalidate: false  # Generate the Invalidate action (button + route); true or {enabled, handler, module}
     api:        true   # Generate REST API routes
     test:       true   # Generate Cypress E2E and API tests
   properties:
@@ -555,6 +555,9 @@ booking:
 | Any of new/edit/delete | `lib/{entity}/types.ts`, `lib/{entity}/getters.ts`, `lib/{entity}/service.ts`, `lib/{entity}/actions.ts`, `components/{entity}/FormUpsert.tsx` |
 | `api: true` | `app/api/{entity}/route.ts`, `app/api/{entity}/[id]/route.ts` |
 | `test: true` | `cypress/support/{entity}/helper.ts`, `cypress/e2e/{entity}.cy.ts`, `cypress/e2e/api/{entity}.cy.ts` (if `api: true` too) |
+
+`invalidate` uses the entity's **delete** permission: the list page shows the Invalidate button only to a user who has it,
+and the Server Action and the REST route check it again (Issue #1580).
 
 Files that are **never overwritten** (extension points):
 - `lib/{entity}/service_validation.ts`

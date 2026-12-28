@@ -160,6 +160,10 @@ definitions:
         - name
         - image_id
         - roles
+    # Security-sensitive entity: every update through the generated service
+    # layer (including role assignment) is recorded in the audit_log table.
+    # Invalidation (anonymizeUser) and the `setting` view do not go through it.
+    x-audit: true
     x-relationships:
       roles:
         type: many-to-many
@@ -302,6 +306,9 @@ definitions:
       api: true
       test: true
       search: true
+    # Security-sensitive entity: every create/update/delete is recorded in
+    # the audit_log table by the generated service layer.
+    x-audit: true
     x-relationships:
       users:
         type: many-to-many
@@ -381,6 +388,9 @@ definitions:
       api: true
       test: false
       search: false
+    # Security-sensitive entity: every create/update/delete is recorded in
+    # the audit_log table by the generated service layer.
+    x-audit: true
     x-relationships:
       preceded_by:
         type: many-to-many
