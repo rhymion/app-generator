@@ -100,6 +100,12 @@
 # `allow`) "only affects version updates, not security updates"; it has no
 # equivalent sentence for `ignore`, so a security fix that exists only in a new
 # TypeScript major is not independently verified to bypass this ignore.
+# Exception: Prisma major bumps are ignored for prisma, @prisma/client and
+# @prisma/adapter-*. Prisma 8 is a rewrite, not an upgrade of the installed
+# packages: its CLI has no `generate`, `db push` or `migrate` and there is no
+# PrismaClient, so a bump alone always fails (PRs #1573, #1577). Prisma 7 gets
+# fixes until 2028-06-22. Remove the entries when the migration described in
+# docs/knowledge/prisma-8-migration.md is done.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -159,6 +165,18 @@ updates:
       # trial bump. Scoped to semver-major only; minor/patch TypeScript
       # updates still flow normally.
       - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
+      # Prisma major: Prisma 8 needs a code migration, not a version bump
+      # (see the comment block above / docs/knowledge/prisma-8-migration.md).
+      # Minor/patch updates of Prisma 7 still flow normally.
+      - dependency-name: "prisma"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "@prisma/client"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "@prisma/adapter-*"
         update-types:
           - "version-update:semver-major"
     labels:
@@ -222,6 +240,18 @@ updates:
       # trial bump. Scoped to semver-major only; minor/patch TypeScript
       # updates still flow normally.
       - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
+      # Prisma major: Prisma 8 needs a code migration, not a version bump
+      # (see the comment block above / docs/knowledge/prisma-8-migration.md).
+      # Minor/patch updates of Prisma 7 still flow normally.
+      - dependency-name: "prisma"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "@prisma/client"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "@prisma/adapter-*"
         update-types:
           - "version-update:semver-major"
     labels:
