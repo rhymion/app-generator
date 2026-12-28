@@ -234,3 +234,47 @@ def test_unaudited_bulk_route_omits_actor_id_for_delete():
     out = _render_route('api_bulk_route.ts.jinja2', _schema(audited=False))
     assert "await deleteThing(permitted.map((p) => p.id));" in out
     assert "deleteThing(actorId" not in out
+
+
+# ---------------------------------------------------------------------------
+# Invalidation (Server Action and REST route)
+# ---------------------------------------------------------------------------
+
+def _invalidate_schema(audited: bool) -> tuple[dict, dict]:
+    schema, entity = _schema(audited), _entity()
+    invalidate = {"enabled": True, "handler": "retireThing", "module": "lib/thing/retire"}
+    schema["definitions"]["thing_detail"]["x-generate"]["invalidate"] = invalidate
+    entity["generate_config"]["invalidate"] = invalidate
+    return schema, entity
+
+
+def _render_invalidate(template: str, audited: bool) -> str:
+    from generate import _make_env
+    schema, entity = _invalidate_schema(audited)
+    ctx = build_context(entity, schema)
+    return _make_env().get_template(template).render(**{**ctx, **service_context(ctx, schema)})
+
+
+@pytest.mark.parametrize("template", ["actions.ts.jinja2", "invalidate_action_route.ts.jinja2"])
+def test_audited_invalidate_is_recorded_only_after_the_handler_succeeded(template):
+    out = _render_invalidate(template, audited=True)
+    assert "import { recordAuditEvent } from '@/lib/audit-log';" in out
+    assert out.count("action: 'thing:invalidate'") == 1
+    event = out.index("action: 'thing:invalidate'")
+    assert out.index("await retireThing(id)") < out.index(".success === false") < event
+    assert "actor_user_id: userId" in out[event:event + 200]
+    assert "target_id: id" in out[event:event + 200]
+
+
+@pytest.mark.parametrize("template", ["actions.ts.jinja2", "invalidate_action_route.ts.jinja2"])
+def test_unaudited_invalidate_is_not_recorded(template):
+    out = _render_invalidate(template, audited=False)
+    assert "await retireThing(id)" in out
+    assert "recordAuditEvent" not in out
+
+
+def test_default_schema_audits_the_user_and_its_settings_view():
+    import yaml
+    definitions = yaml.safe_load((REPO_ROOT / 'code_generator' / 'json_schema.yaml').read_text(encoding='utf-8'))['definitions']
+    for name in ('user', 'setting', 'role', 'permission', 'organization', 'approval_flow'):
+        assert definitions[name].get('x-audit') is True, name
