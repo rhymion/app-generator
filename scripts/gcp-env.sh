@@ -58,6 +58,7 @@ if [[ -z "${AUTH_SECRET:-}" ]]; then
     echo "[DRY-RUN] AUTH_SECRET not set — will generate with openssl rand -base64 32 and save to .env.production.local at runtime"
     AUTH_SECRET="<DRY_RUN_AUTH_SECRET>"
   else
+    command -v openssl >/dev/null || { echo "ERROR: Required command not found: openssl (needed to generate AUTH_SECRET)" >&2; exit 1; }
     AUTH_SECRET=$(openssl rand -base64 32)
     if grep -q "^AUTH_SECRET=" "${_ENV_FILE}" 2>/dev/null; then
       sed -i "s|^AUTH_SECRET=.*|AUTH_SECRET=${AUTH_SECRET}|" "${_ENV_FILE}"

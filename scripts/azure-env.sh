@@ -62,6 +62,24 @@ azure_require_login() {
   fi
 }
 
+# The templates are compiled by the Bicep CLI, a .NET program that needs the ICU library. Without this check a missing one
+# shows only at the first deployment, after providers and the resource group were changed (Issue #1585).
+azure_require_bicep() {
+  local out
+  [[ "$DRY_RUN" == "true" ]] && return 0
+  if out="$(az bicep version 2>&1)"; then return 0; fi
+  # Not installed yet: do what `az deployment` would do.
+  if [[ "$out" == *"not found"* ]] && out="$(az bicep install 2>&1)" && out="$(az bicep version 2>&1)"; then return 0; fi
+  if [[ "$out" != *"valid ICU package"* ]]; then
+    echo "ERROR: the Bicep CLI does not start: ${out}" >&2
+  else
+    echo "ERROR: the Bicep CLI does not start, because the ICU library is missing." >&2
+    echo "  Install the ICU library. Debian, Ubuntu: the package that this lists: apt-cache search '^libicu[0-9]+\$'" >&2
+    echo "  Fedora, RHEL: libicu. Or, without it: DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $0" >&2
+  fi
+  exit 1
+}
+
 # resource_id TYPE NAME: the id, or nothing when the resource does not exist. Any other error stops.
 resource_id() {
   azc_group resource list --resource-type "$1" --query "[?name=='$2'].id" --output tsv

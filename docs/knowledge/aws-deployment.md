@@ -14,7 +14,7 @@ A consumer app was deployed with it to a real AWS account in 2026-12; that showe
 2. Copy `.env.aws.production.local.example` to `.env.production.local`. Required: `AWS_ACCOUNT_ID`, `DATABASE_URL`, `DIRECT_URL` (both with
    `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Set `REDIS_URL` too: without it every container counts rate limits on its
    own. Choose the `AWS_REGION` nearest to the database. Neon has no Tokyo region; Prisma Postgres has one.
-3. Sign in with the AWS CLI. Docker and Python 3 are needed too.
+3. Install the [deployment tools](../../README.md#deployment-tools) and sign in with the AWS CLI.
 4. `DRY_RUN=true ./scripts/aws-deploy.sh` prints the plan without calling AWS. `./scripts/aws-deploy.sh` deploys.
 5. `./scripts/aws-seed.sh` once, for the first administrator. It prints the administrator's API key, so the key is also in the CloudWatch
    log until the retention ends; replace it if others can read the log.

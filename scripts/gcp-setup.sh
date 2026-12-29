@@ -100,7 +100,7 @@ upsert_secret() {
 }
 
 # ── Prerequisites check ──────────────────────────────────────────────────────
-for _cmd in gcloud curl; do
+for _cmd in gcloud curl openssl python3; do
   if ! command -v "$_cmd" &>/dev/null; then
     echo "ERROR: Required command not found: ${_cmd}" >&2
     exit 1

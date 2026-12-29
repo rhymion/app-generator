@@ -15,7 +15,7 @@ CLI (2.94) without signing in. The images are the ones used on AWS.
    (both with `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Set `REDIS_URL` too: without it every container counts rate
    limits on its own. Choose the `AZURE_LOCATION` nearest to the database, which is in another cloud
    ([cloud-providers.md](cloud-providers.md)).
-3. Install the Azure CLI (on WSL: inside WSL) and sign in with `az login`. Docker and Python 3 are needed too. The account must be allowed
+3. Install the [deployment tools](../../README.md#deployment-tools) and sign in with `az login`. The account must be allowed
    to assign roles: `Owner`, or `Contributor` with `Role Based Access Control Administrator`, on the resource group. If the group does not
    exist yet, or a resource provider is not registered, it needs that on the subscription.
 4. `DRY_RUN=true ./scripts/azure-deploy.sh` prints the plan without calling Azure. `./scripts/azure-deploy.sh` deploys.
@@ -86,6 +86,7 @@ Run the script again after fixing the cause; unlike on AWS, nothing has to be de
 
 | Symptom | Cause and action |
 |---|---|
+| "the ICU library is missing", or "Couldn't find a valid ICU package" | Bicep needs it. Install the package named under [deployment tools](../../README.md#deployment-tools), or run `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 ./scripts/azure-deploy.sh` |
 | `AuthorizationFailed` for `roleAssignments/write` | The signed-in account may not assign roles; see step 3 |
 | "unable to fetch secret ... using Managed identity", or the image cannot be pulled, on the first run | New role assignments take up to 10 minutes to work; run the script again |
 | A key vault name is in use by a *deleted* vault | The resource group was deleted without `azure-teardown.sh`. `az keyvault purge --name <vault>`, or wait 7 days |

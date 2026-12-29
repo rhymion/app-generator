@@ -64,6 +64,10 @@ beforeEach(() => {
   fake('az', `arg() { local want="$1"; shift; while [[ $# -gt 0 ]]; do [[ "$1" == "$want" ]] && { printf '%s' "$2"; return; }; shift; done; }
 name="$(arg --name "$@")"; query="$(arg --query "$@")"
 case "$1 $2 $3 $4" in
+  "bicep version "*)
+    [[ -z "\${FAKE_NO_ICU:-}" ]] || { echo "ERROR: Couldn't find a valid ICU package installed on the system. Please install libicu (or icu-libs)" >&2; exit 1; }
+    [[ -z "\${FAKE_NO_BICEP:-}" || -f "$STATE/bicep" ]] || { echo 'ERROR: Bicep CLI not found. Install it now by running "az bicep install".' >&2; exit 1; } ;;
+  "bicep install "*) touch "$STATE/bicep" ;;
   "account show "*) exit \${FAKE_NO_LOGIN:-0} ;;
   "provider show "*) echo "\${FAKE_PROVIDER:-Registered}" ;;
   "group exists "*) echo "\${FAKE_GROUP:-false}" ;;
@@ -105,7 +109,7 @@ describe('azure-deploy.sh', () => {
       'docker push', 'az deployment group create --name app-migrate', 'az rest --method post', 'az deployment group create --name app-service'].map((s) => index(r.calls, s));
     expect(order.every((n) => n >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    for (const c of r.calls.filter((x) => x[0] === 'az')) expect(c[c.indexOf('--subscription') + 1]).toBe('sub-1');
+    for (const c of r.calls.filter((x) => x[0] === 'az' && x[1] !== 'bicep')) expect(c[c.indexOf('--subscription') + 1]).toBe('sub-1');
     const service = r.parameters('service');
     expect(service).toMatchObject({ appUrl: '', customDomains: [], minReplicas: 0, maxReplicas: 10, taskSchedule: '', foundation: { registryServer: REGISTRY } });
     expect(service.jobImage).toBe(r.parameters('migrate').image);
@@ -185,6 +189,20 @@ describe('azure-deploy.sh', () => {
     expect(uses.map((u) => [u[0], u[1] !== ''])).toEqual([['login', true], ['build', false], ['build', false], ['push', true], ['push', true]]);
     expect(r.read('token')).toBe('token\n');
     expect(existsSync(uses[0][1])).toBe(false);
+  });
+
+  it('stops before any change when Bicep does not start, and names the ICU package', () => {
+    const r = run('azure-deploy.sh', { FAKE_NO_ICU: '1' });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('Bicep CLI does not start');
+    expect(r.out).toContain("apt-cache search '^libicu[0-9]+$'");
+    expect(r.calls.map((c) => c[1])).toEqual(['account', 'bicep']);
+  });
+
+  it('installs Bicep when it is missing', () => {
+    const r = run('azure-deploy.sh', { FAKE_NO_BICEP: '1' });
+    expect(r.status).toBe(0);
+    expect(index(r.calls, 'az bicep install')).toBeLessThan(index(r.calls, 'az group'));
   });
 
   it.each([

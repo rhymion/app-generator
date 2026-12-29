@@ -9,6 +9,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   and `aws-teardown.sh` go with it. See `docs/knowledge/aws-deployment.md`.
 - **Deployment to Azure** (Issue #1563): `scripts/azure-deploy.sh` deploys to Container Apps with Bicep; `azure-seed.sh`, `azure-verify.sh`
   and `azure-teardown.sh` go with it. Not yet run on a real Azure subscription. See `docs/knowledge/azure-deployment.md`.
+- **The README lists the tools each deployment target needs** (Issue #1585). `azure-deploy.sh` checks before any change that Bicep starts, and the
+  scripts that generate a secret check for `openssl`.
 - **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
   stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`).
   See `docs/knowledge/cloud-providers.md`.

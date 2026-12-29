@@ -14,6 +14,8 @@ eliminating manual dependencies to establish sustainable operation.
 
 ## 1. Operation Sequence
 
+Tools for the machine that runs the scripts: [deployment tools](../../README.md#deployment-tools).
+
 Complete procedure for initial GCP environment setup through deployment. **The
 order below is load-bearing** — `gcp-deploy.sh` (Step 3) needs the `Dockerfile`
 that only `generate-code` (Step A) produces, and `generate-code` only produces

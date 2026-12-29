@@ -25,7 +25,8 @@ if [[ -n "${AZURE_TASK_SCHEDULE:-}" && "$(wc -w <<<"$AZURE_TASK_SCHEDULE")" -ne 
   echo "ERROR: AZURE_TASK_SCHEDULE must be a cron expression with five fields, in UTC (found '${AZURE_TASK_SCHEDULE}')." >&2
   exit 1
 fi
-azure_require_login docker
+azure_require_login docker openssl
+azure_require_bicep
 
 # Everything temporary may hold secret values: owner-only, removed on exit.
 umask 077

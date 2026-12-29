@@ -197,6 +197,23 @@ See [docs/knowledge/architecture-overview.md](docs/knowledge/architecture-overvi
 | [pip](https://pip.pypa.io/en/stable/installation/) | Install Python dependencies | any |
 | [Docker](https://docs.docker.com/get-docker/) | Run PostgreSQL and Redis containers | any |
 
+#### Deployment tools
+
+A machine that runs the deployment scripts needs these too:
+
+| Target | Tools |
+|--------|-------|
+| Vercel | [Vercel CLI](https://vercel.com/docs/cli), `curl`, `openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), `curl`, `openssl` |
+| AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) version 2, `openssl` |
+| Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), the **ICU library**, `openssl` |
+
+- The scripts need Bash 4.4 or later and GNU tools, as on Linux and WSL. macOS has older or different versions.
+- On WSL, install everything inside WSL.
+- `az` installs its Bicep CLI on first use. That program needs ICU: on Debian and Ubuntu install the package that
+  `apt-cache search '^libicu[0-9]+$'` lists (`libicu78` on Ubuntu 26.04), on Fedora and RHEL `libicu`. The log commands
+  that the scripts print also need the extension `containerapp` (`az extension add --name containerapp`).
+
 ### Install
 
 ```bash
@@ -498,7 +515,8 @@ Running `build:full` locally requires `.env.production` and `.env.production.loc
 
 ## Deployment
 
-**Vercel** is the default deployment target — no configuration needed.
+**Vercel** is the default deployment target — no configuration needed. The scripts for each target need the
+[deployment tools](#deployment-tools).
 
 **Search-engine indexing is blocked by default.** Generated apps are
 primarily internal tools, and a Vercel *production* deployment gets no

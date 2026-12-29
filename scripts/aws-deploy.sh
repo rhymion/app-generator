@@ -25,7 +25,7 @@ _db_region="$(sed -nE 's/^.*\.([a-z]+-[a-z]+-[0-9])\.aws\.neon\.tech$/\1/p' <<<"
 if [[ -n "$_db_region" && "$_db_region" != "$AWS_REGION" ]]; then
   echo "WARNING: the database is in ${_db_region} but AWS_REGION is ${AWS_REGION}; every query crosses regions." >&2
 fi
-aws_require_account docker
+aws_require_account docker openssl
 
 # Everything temporary may hold secret values: owner-only, removed on exit.
 umask 077

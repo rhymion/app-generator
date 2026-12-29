@@ -84,6 +84,7 @@ _ensure_generated_secret() {
     echo "[DRY-RUN] ${name} not set — will generate with openssl rand -base64 32 and save to .env.production.local at runtime"
     printf -v "$name" '%s' "<DRY_RUN_${name}>"
   else
+    command -v openssl >/dev/null || { echo "ERROR: Required command not found: openssl (needed to generate ${name})" >&2; exit 1; }
     value=$(openssl rand -base64 32)
     escaped="$(_shell_dquote_escape "${value}")"
     if grep -q "^${name}=" "${_ENV_FILE}" 2>/dev/null; then

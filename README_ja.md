@@ -174,6 +174,26 @@ code_generator/json_schema.yaml
 | [pip](https://pip.pypa.io/en/stable/installation/) | Python 依存パッケージのインストール | 任意 |
 | [Docker](https://docs.docker.com/get-docker/) | PostgreSQL・Redis コンテナの実行 | 任意 |
 
+<a id="deployment-tools"></a>
+
+#### デプロイ用のツール
+
+デプロイ用スクリプトを実行するマシンには、次のツールも必要です。
+
+| デプロイ先 | ツール |
+|--------|-------|
+| Vercel | [Vercel CLI](https://vercel.com/docs/cli)、`curl`、`openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)、`curl`、`openssl` |
+| AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) バージョン 2、`openssl` |
+| Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)、**ICU ライブラリ**、`openssl` |
+
+- スクリプトには、Linux や WSL と同じく Bash 4.4 以降と GNU 版のコマンドが必要です。macOS の標準のものは、古いか動作が異なります。
+- WSL では、すべて WSL の中にインストールします。
+- Bicep CLI は `az` が初回に自動でインストールします。このプログラムには ICU が必要です。Debian と Ubuntu では
+  `apt-cache search '^libicu[0-9]+$'` で表示されるパッケージ（Ubuntu 26.04 では `libicu78`）、Fedora と RHEL では `libicu` を
+  インストールしてください。スクリプトが表示するログ用コマンドには、拡張機能 `containerapp` も必要です
+  （`az extension add --name containerapp`）。
+
 ### インストール
 
 ```bash
@@ -474,7 +494,7 @@ Next.js は `NODE_ENV` に基づいて環境ファイルを自動的に読み込
 
 ## デプロイメント
 
-**Vercel** がデフォルトのデプロイ先です — 設定不要です。
+**Vercel** がデフォルトのデプロイ先です — 設定不要です。各デプロイ先のスクリプトには[デプロイ用のツール](#deployment-tools)が必要です。
 
 **検索エンジンへのインデックスはデフォルトでブロックされます。** 生成される
 アプリは主に社内向けツールであり、Vercel の *production* デプロイは
