@@ -62,7 +62,6 @@ NOT_OUTBOUND = {
     '@mui/x-date-pickers': 'UI date pickers',
     '@next/mdx': 'build-time MDX support',
     '@paralleldrive/cuid2': 'local id generation',
-    '@prisma/adapter-better-sqlite3': 'local SQLite file, no network',
     '@prisma/extension-accelerate': 'only reaches Prisma Accelerate through a prisma:// DATABASE_URL, which is the PostgreSQL row',
     '@react-pdf/renderer': 'renders PDF files in process',
     '@tailwindcss/typography': 'build-time CSS',

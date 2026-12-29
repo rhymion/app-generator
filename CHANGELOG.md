@@ -47,6 +47,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `delete<Entity>(actorId, ids)`.
 - **Invalidating a record of an `x-audit` entity is recorded** as `<entity>:invalidate`, from the button and the REST route. See
   `docs/knowledge/schema-yaml-configuration.md` §3.2.
+- **`@prisma/adapter-better-sqlite3` is no longer installed**; nothing used it. **Action:** if your own code imports it, declare it in
+  `prj/package.extra.json`. See `docs/knowledge/prj-sync-package-extra.md`.
 
 ### Fixed
 - **Next.js scripts keep the CSP nonce when an enforced `Content-Security-Policy` is sent next to the report-only one** (Issue #1123).
@@ -75,6 +77,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
 - **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
 - **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
+
+### Internal
+- Dependabot ignores Prisma major version updates until the Prisma 8 migration is done. See `docs/knowledge/prisma-8-migration.md`.
 
 ## [9.0.0] - 2026-12-18
 ### Breaking
