@@ -1,11 +1,10 @@
 /**
- * Content Security Policy (report-only) with a per-request nonce.
+ * Content Security Policy with a per-request nonce.
  *
- * proxy.ts creates a nonce for every page request and sends this policy as
- * `Content-Security-Policy-Report-Only`. The browser only reports what the
- * policy would block (to `/api/security/csp-report`); nothing is blocked. The
- * enforced `frame-ancestors 'none'` header in lib/security-headers.ts is a
- * separate header and is not affected. See docs/knowledge/content-security-policy.md.
+ * proxy.ts creates a nonce for every page request and sends the policy built here. The policy is
+ * enforced on a production server, and only reported on Vercel and in `next dev` (cspMode()).
+ * Violations are posted to `/api/security/csp-report` in both modes.
+ * See docs/knowledge/content-security-policy.md.
  */
 
 /** Request header that carries the nonce from proxy.ts to the root layout. */
@@ -19,6 +18,9 @@ export const CSP_EXTRA_SCRIPT_SRC_ENV = 'CSP_EXTRA_SCRIPT_SRC';
 
 /** Environment variable: extra origins for `img-src`, `media-src` and `connect-src` (file storage buckets, CDNs). */
 export const CSP_EXTRA_STORAGE_SRC_ENV = 'CSP_EXTRA_STORAGE_SRC';
+
+/** Environment variable: `enforce` or `report-only`, overrides the default of the platform. */
+export const CSP_MODE_ENV = 'CSP_MODE';
 
 // A source expression is a scheme or origin made of URL characters only. Anything with a quote,
 // semicolon, comma or whitespace would let an environment value add a directive or end the header,
@@ -42,6 +44,10 @@ export function generateNonce(): string {
   return btoa(binary);
 }
 
+export type CspMode = 'enforce' | 'report-only';
+
+type CspEnv = Record<string, string | undefined>;
+
 export interface CspOptions {
   nonce: string;
   extraScriptSrc?: string[];
@@ -50,8 +56,8 @@ export interface CspOptions {
   development?: boolean;
 }
 
-/** Build the value of the `Content-Security-Policy-Report-Only` header. */
-export function buildCspReportOnly({ nonce, extraScriptSrc = [], extraStorageSrc = [], development = false }: CspOptions): string {
+/** Build the full policy, the same for both modes. */
+export function buildCsp({ nonce, extraScriptSrc = [], extraStorageSrc = [], development = false }: CspOptions): string {
   const scriptSrc = ["'self'", `'nonce-${nonce}'`, ...extraScriptSrc];
   if (development) scriptSrc.push("'unsafe-eval'");
   const storage = extraStorageSrc;
@@ -69,14 +75,17 @@ export function buildCspReportOnly({ nonce, extraScriptSrc = [], extraStorageSrc
     ['object-src', ["'none'"]],
     ['base-uri', ["'none'"]],
     ['form-action', ["'self'"]],
+    // Ignored in a report-only policy. Repeated from lib/security-headers.ts because the enforced policy
+    // set by proxy.ts replaces the header of the same name from next.config.ts.
+    ['frame-ancestors', ["'none'"]],
     ['report-uri', [CSP_REPORT_PATH]],
   ];
   return directives.map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
-/** The report-only header value for one request, with origins taken from the environment. */
-export function cspReportOnlyFromEnv(nonce: string, env: Record<string, string | undefined> = process.env): string {
-  return buildCspReportOnly({
+/** The full policy for one request, with origins taken from the environment. */
+export function cspFromEnv(nonce: string, env: CspEnv = process.env): string {
+  return buildCsp({
     nonce,
     extraScriptSrc: parseSourceList(env[CSP_EXTRA_SCRIPT_SRC_ENV]),
     extraStorageSrc: parseSourceList(env[CSP_EXTRA_STORAGE_SRC_ENV]),
@@ -85,11 +94,52 @@ export function cspReportOnlyFromEnv(nonce: string, env: Record<string, string |
 }
 
 /**
- * Put the nonce and the policy on the headers of the request that is forwarded to the page render.
- * Next.js takes the nonce for its own inline scripts from a `Content-Security-Policy` or
- * `Content-Security-Policy-Report-Only` request header. On Vercel the report-only request header does
- * not reach the render, so the policy is also set as `Content-Security-Policy`. These are request
- * headers only: the browser never sees them, and the response keeps the report-only policy.
+ * Whether the browser enforces the full policy or only reports violations. Default: enforce, except
+ * - on Vercel, where Next.js was seen to render its scripts without the nonce; an enforced policy would
+ *   then block every page (docs/knowledge/content-security-policy.md);
+ * - in `next dev`, whose tooling inserts elements without a nonce.
+ * CSP_MODE overrides the default; any value other than the two modes is ignored.
+ */
+export function cspMode(env: CspEnv = process.env): CspMode {
+  const explicit = env[CSP_MODE_ENV];
+  if (explicit === 'enforce' || explicit === 'report-only') return explicit;
+  return env.VERCEL || env.NODE_ENV === 'development' ? 'report-only' : 'enforce';
+}
+
+/**
+ * The policy enforced while the full one is report-only: directives that cannot block a script file, an
+ * inline <script>, a style or a file. There is no `default-src`, so everything else stays open.
+ *
+ * `script-src-attr` forbids inline event handlers (`onclick="..."`), which React never renders. It also has
+ * to carry the nonce: Next.js copies the proxy's response headers over the request headers of the render,
+ * prefers `Content-Security-Policy` to the report-only header, and takes the nonce from the first directive
+ * whose name starts with `script-src`. An enforced header without a nonce leaves every script without one.
+ */
+export function buildCspBaseline(nonce: string): string {
+  return [
+    `script-src-attr 'nonce-${nonce}'`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    `report-uri ${CSP_REPORT_PATH}`,
+  ].join('; ');
+}
+
+/** Set the policy headers of a page response. */
+export function setCspResponseHeaders(headers: Headers, nonce: string, policy: string, mode: CspMode = cspMode()): void {
+  if (mode === 'enforce') {
+    headers.set('Content-Security-Policy', policy);
+    return;
+  }
+  headers.set('Content-Security-Policy', buildCspBaseline(nonce));
+  headers.set('Content-Security-Policy-Report-Only', policy);
+}
+
+/**
+ * Put the nonce and the policy on the headers of the request that is forwarded to the page render. The
+ * root layout reads `x-nonce`; Next.js takes the nonce for its own scripts from the policy. These are
+ * request headers only: the browser never sees them (setCspResponseHeaders() sets the response).
  */
 export function setCspRequestHeaders(headers: Headers, nonce: string, policy: string): void {
   headers.set(CSP_NONCE_HEADER, nonce);

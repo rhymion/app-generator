@@ -270,6 +270,14 @@ fi
 if [[ -n "${STATEMENT_TIMEOUT_MS:-}" ]]; then
   _DEPLOY_ENV_VARS="${_DEPLOY_ENV_VARS},STATEMENT_TIMEOUT_MS=${STATEMENT_TIMEOUT_MS}"
 fi
+# Content Security Policy settings (docs/knowledge/content-security-policy.md). --set-env-vars replaces every
+# variable of the service, so a value set by hand in the console would be lost on the next deploy. A comma
+# separates variables in this flag; lib/csp.ts also accepts spaces between origins.
+for _var in CSP_MODE CSP_EXTRA_SCRIPT_SRC CSP_EXTRA_STORAGE_SRC; do
+  if [[ -n "${!_var:-}" ]]; then
+    _DEPLOY_ENV_VARS="${_DEPLOY_ENV_VARS},${_var}=${!_var//,/ }"
+  fi
+done
 
 run gcloud run deploy "${SERVICE_NAME}" \
   --image="${SERVICE_IMAGE_TAG}" \
