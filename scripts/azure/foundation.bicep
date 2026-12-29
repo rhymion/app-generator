@@ -7,6 +7,8 @@ param location string = resourceGroup().location
 @minValue(30)
 @maxValue(730)
 param logRetentionDays int = 90
+@description('Storage for write-once copies of the audit log. Turning it off again does not delete it.')
+param auditLog bool = false
 
 // Registry, storage and vault names are unique across all of Azure.
 var unique = uniqueString(resourceGroup().id, serviceName)
@@ -39,6 +41,31 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     resource attachments 'containers' = {
       name: 'attachments'
       properties: { publicAccess: 'None' }
+    }
+  }
+}
+
+// Copies of the audit log. An account of its own: immutability per blob needs versioning, a setting of the whole account,
+// and with it deleted attachments would live on as old versions. No tag: the teardown keeps it.
+resource auditStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = if (auditLog) {
+  name: 'staudit${unique}'
+  location: location
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' }
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+  resource blobs 'blobServices' = {
+    name: 'default'
+    properties: { isVersioningEnabled: true }
+    resource copies 'containers' = {
+      name: 'audit-log'
+      // Allows a retention date on each blob; the app sets it when it writes one (lib/audit-log-integrity/storage-azure.ts).
+      properties: { publicAccess: 'None', immutableStorageWithVersioning: { enabled: true } }
     }
   }
 }
@@ -95,10 +122,12 @@ module roles 'roles.bicep' = {
     appVaultName: vaults[0].name
     jobVaultName: vaults[1].name
     storageName: storage.name
+    auditLog: auditLog
+    auditStorageName: 'staudit${unique}'
     appPrincipalId: identities[0].properties.principalId
     jobsPrincipalId: identities[1].properties.principalId
   }
-  dependsOn: [storage::blobs::attachments]
+  dependsOn: [storage::blobs::attachments, auditStorage::blobs::copies]
 }
 
 // migrate.bicep and service.bicep take these as the parameter `foundation`.
@@ -107,6 +136,8 @@ output registryServer string = registry.properties.loginServer
 output blobEndpoint string = storage.properties.primaryEndpoints.blob
 output storageName string = storage.name
 output attachmentContainer string = storage::blobs::attachments.name
+output auditStorageName string = auditLog ? auditStorage.name : ''
+output auditBlobEndpoint string = auditLog ? auditStorage!.properties.primaryEndpoints.blob : ''
 output appVaultName string = vaults[0].name
 output jobVaultName string = vaults[1].name
 output environmentId string = environment.id

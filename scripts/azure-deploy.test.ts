@@ -191,6 +191,17 @@ describe('azure-deploy.sh', () => {
     expect(existsSync(uses[0][1])).toBe(false);
   });
 
+  it('keeps copies of the audit log only when the retention is set, and then for the app and the tasks', () => {
+    const off = run('azure-deploy.sh');
+    expect(off.parameters('foundation').auditLog).toBe(false);
+    expect(off.parameters('service')).toMatchObject({ auditLogRetentionDays: 0, auditLogRetentionMode: 'unlocked' });
+    writeEnv([...BASE, ...NEON, 'AUDIT_LOG_AZURE_RETENTION_DAYS=400', 'AUDIT_LOG_AZURE_RETENTION_MODE=locked']);
+    const on = run('azure-deploy.sh');
+    expect(on.status).toBe(0);
+    expect(on.parameters('foundation').auditLog).toBe(true);
+    expect(on.parameters('service')).toMatchObject({ auditLogRetentionDays: 400, auditLogRetentionMode: 'locked' });
+  });
+
   it('stops before any change when Bicep does not start, and names the ICU package', () => {
     const r = run('azure-deploy.sh', { FAKE_NO_ICU: '1' });
     expect(r.status).toBe(1);
@@ -206,6 +217,9 @@ describe('azure-deploy.sh', () => {
   });
 
   it.each([
+    ['a retention that is no number of days', ['AUDIT_LOG_AZURE_RETENTION_DAYS=1y'], {}, 'AUDIT_LOG_AZURE_RETENTION_DAYS must be'],
+    ['a retention above 3650 days', ['AUDIT_LOG_AZURE_RETENTION_DAYS=3651'], {}, 'AUDIT_LOG_AZURE_RETENTION_DAYS must be'],
+    ['an unknown retention mode', ['AUDIT_LOG_AZURE_RETENTION_DAYS=30', 'AUDIT_LOG_AZURE_RETENTION_MODE=Locked'], {}, 'AUDIT_LOG_AZURE_RETENTION_MODE must be'],
     ['no access to the subscription', [], { FAKE_NO_LOGIN: '1' }, 'cannot use subscription sub-1'],
     ['no subscription', ['AZURE_SUBSCRIPTION_ID='], {}, 'AZURE_SUBSCRIPTION_ID is required'],
     ['an http address', ['AZURE_APP_URL=http://x.example'], {}, 'must start with https://'],
@@ -221,7 +235,7 @@ describe('azure-deploy.sh', () => {
     expect(r.calls.filter((c) => c[1] !== 'account')).toEqual([]);
   });
 
-  it.each([['DIRECT_URL', 'must not name DIRECT_URL'], ['AZURE_CLIENT_ID', 'must not name AZURE_CLIENT_ID'], ['NOT_SET', 'which is not set']])('refuses AZURE_APP_VARIABLES=%s', (name, message) => {
+  it.each([['DIRECT_URL', 'must not name DIRECT_URL'], ['AZURE_CLIENT_ID', 'must not name AZURE_CLIENT_ID'], ['AUDIT_LOG_AZURE_CONTAINER', 'must not name AUDIT_LOG_AZURE_CONTAINER'], ['NOT_SET', 'which is not set']])('refuses AZURE_APP_VARIABLES=%s', (name, message) => {
     writeEnv([...BASE, ...NEON, `AZURE_APP_VARIABLES=${name}`]);
     const r = run('azure-deploy.sh');
     expect(r.status).toBe(1);
@@ -280,7 +294,8 @@ describe('azure-verify.sh', () => {
   *provisioningState*) echo Succeeded ;;
   *allowBlobPublicAccess*) echo ${anonymous} ;;
   *allowSharedKeyAccess*|*adminUserEnabled*|*allowInsecure*) echo false ;;
-  *enableHttpsTrafficOnly*|*enableRbacAuthorization*) echo true ;;
+  *enableHttpsTrafficOnly*|*enableRbacAuthorization*|*isVersioningEnabled*) echo true ;;
+  *immutableStorageWithVersioning*) echo "\${FAKE_WORM:-true}" ;;
   *"value[].name"*) printf 'auth-secret\\ndirect-url\\n' ;;
   *properties.outputs*) echo x ;;
 esac`);
@@ -290,7 +305,17 @@ esac`);
     const r = run('azure-verify.sh');
     expect(r.out).toContain('12 passed, 0 failed');
     expect(r.status).toBe(0);
+    expect(r.out).toContain('audit_log_storage not configured');
     for (const c of r.calls) expect(c.includes('show') || c.join(' ').includes('rest --method get')).toBe(true);
+  });
+
+  it('checks the storage of the audit-log copies when it is configured', () => {
+    answer('false');
+    const env = { AUDIT_LOG_AZURE_RETENTION_DAYS: '30' };
+    expect(run('azure-verify.sh', env).out).toContain('17 passed, 0 failed');
+    const unprotected = run('azure-verify.sh', { ...env, FAKE_WORM: 'false' });
+    expect(unprotected.status).toBe(1);
+    expect(unprotected.out).toContain('FAIL audit_log_storage.retention_per_blob');
   });
 
   it('fails when the storage allows anonymous access, and when nothing can be read', () => {

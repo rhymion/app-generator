@@ -18,6 +18,12 @@ param maxReplicas int = 10
 @description('When to run the scheduled tasks: a cron expression with five fields, in UTC. Empty means never.')
 param taskSchedule string = ''
 param taskTimeoutSeconds int = 3600
+@description('Days each copy of the audit log is kept. 0 means no copies.')
+@minValue(0)
+@maxValue(3650)
+param auditLogRetentionDays int = 0
+@allowed(['unlocked', 'locked'])
+param auditLogRetentionMode string = 'unlocked'
 @description('Variables of the app. Only the names are visible in the deployment history.')
 param secretNames string[]
 @secure()
@@ -25,14 +31,21 @@ param secretValues object
 
 var url = empty(appUrl) ? 'https://${serviceName}.${foundation.appDomain}' : appUrl
 var secretEnv = [for name in secretNames: { name: name, secretRef: toLower(replace(name, '_', '-')) }]
-var plainEnv = [
+var auditLogEnv = auditLogRetentionDays == 0 ? [] : [
+  { name: 'AUDIT_LOG_AZURE_CONTAINER', value: 'audit-log' }
+  { name: 'AUDIT_LOG_AZURE_ACCOUNT_URL', value: foundation.auditBlobEndpoint }
+  { name: 'AUDIT_LOG_AZURE_RETENTION_DAYS', value: string(auditLogRetentionDays) }
+  { name: 'AUDIT_LOG_AZURE_RETENTION_MODE', value: auditLogRetentionMode }
+]
+// Of the app and of the task job.
+var plainEnv = concat(auditLogEnv, [
   { name: 'DEPLOY_PLATFORM', value: 'azure' }
   { name: 'AUTH_URL', value: url }
   { name: 'ATTACHMENT_AZURE_ACCOUNT_URL', value: foundation.blobEndpoint }
   { name: 'ATTACHMENT_AZURE_CONTAINER', value: foundation.attachmentContainer }
   // Which of the attached identities the Azure SDK uses.
   { name: 'AZURE_CLIENT_ID', value: foundation.appIdentityClientId }
-]
+])
 // `/` redirects to a locale, so it is no health check.
 var probe = { path: '/api/auth/csrf', port: 3000 }
 

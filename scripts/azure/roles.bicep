@@ -5,6 +5,9 @@ param registryName string
 param appVaultName string
 param jobVaultName string
 param storageName string
+@description('Whether the account of the audit-log copies exists. Its name is always given: Azure also evaluates the names of resources that a condition leaves out.')
+param auditLog bool
+param auditStorageName string
 param appPrincipalId string
 param jobsPrincipalId string
 
@@ -23,6 +26,10 @@ resource jobVault 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
 }
 resource attachments 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' existing = {
   name: '${storageName}/default/attachments'
+}
+
+resource auditCopies 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' existing = if (auditLog) {
+  name: '${auditStorageName}/default/audit-log'
 }
 
 resource pull 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in [appPrincipalId, jobsPrincipalId]: {
@@ -47,5 +54,13 @@ resource readJobVault 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 resource useAttachments 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(attachments.id, appPrincipalId, storageBlobDataContributor)
   scope: attachments
+  properties: { principalId: appPrincipalId, principalType: 'ServicePrincipal', roleDefinitionId: storageBlobDataContributor }
+}
+
+// The app's identity, because the task job writes the copies with it. Not Storage Blob Data Owner, which may shorten or
+// remove an unlocked retention.
+resource writeAuditCopies 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (auditLog) {
+  name: guid(auditCopies.id, appPrincipalId, storageBlobDataContributor)
+  scope: auditCopies
   properties: { principalId: appPrincipalId, principalType: 'ServicePrincipal', roleDefinitionId: storageBlobDataContributor }
 }

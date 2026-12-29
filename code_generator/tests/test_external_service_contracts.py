@@ -26,6 +26,7 @@ CONTRACT_ROW = {
     'Google Cloud Storage (audit-log copies)': 'Workload identity federation',
     'Google token exchange': 'Workload identity federation',
     'Amazon S3 (audit-log copies)': 'Amazon S3 (audit-log copies',
+    'Azure Blob Storage (audit-log copies)': 'Azure Blob Storage (audit-log copies',
     'Google sign-in': 'Google OAuth',
     'Stripe': 'Stripe',
     'SMTP server (mail)': 'SMTP server (mail',

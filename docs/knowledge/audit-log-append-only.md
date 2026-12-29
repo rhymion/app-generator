@@ -49,14 +49,15 @@ digest chain makes a privileged change visible.
   `created_at`, byte-wise `id` order, with metadata keys sorted. `-- verify` recomputes every period from the rows (or from
   archive files for archived periods) and compares with the table and the storage copy; it exits 1 on any mismatch. Schedule `close`
   and `verify` with your scheduler. Storage is the `AuditLogStorage` interface (`lib/audit-log-integrity/storage.ts`); the
-  bundled `LocalDirectoryStorage` (`AUDIT_LOG_STORAGE_DIR`) is for tests and local runs.
+  bundled `LocalDirectoryStorage` (`AUDIT_LOG_STORAGE_DIR`) is for tests and local runs and is refused on a hosted platform.
 - **Partition export.** `npm run audit-log:digest -- export-month YYYY-MM` writes the month as JSON Lines plus its SHA-256 to
   storage. Rows written after the last digest and before the next are protected by the first three layers only until the next run.
 
 ## Write-once storage adapters
 
-`lib/audit-log-integrity/` holds two write-once adapters next to `LocalDirectoryStorage`: `storage-gcs.ts` (Google Cloud
-Storage, per-object retention) and `storage-s3.ts` (S3 Object Lock, compliance mode). Both keep the `AuditLogStorage`
+`lib/audit-log-integrity/` holds three write-once adapters next to `LocalDirectoryStorage`: `storage-gcs.ts` (Google Cloud
+Storage, per-object retention), `storage-s3.ts` (S3 Object Lock, compliance mode) and `storage-azure.ts` (Azure Blob Storage,
+version-level immutability). All keep the `AuditLogStorage`
 contract: a new key is written once, writing the same body again is a no-op, writing a different body is refused, and
 `get` of a missing key returns `null`.
 
@@ -72,14 +73,14 @@ x-generator:
 ```
 
 - Read by `generate.py` (`validate.audit_log_storage_enabled`). Absent or `false` generates nothing under `lib/audit-log-ops/`;
-  no generated file then refers to either adapter or either storage SDK. `validate_generator_config` rejects a non-boolean
+  no generated file then refers to an adapter or a storage SDK. `validate_generator_config` rejects a non-boolean
   `enabled`, a non-mapping block and any other sub-key.
 - With `enabled: true`, `lib/audit-log-ops/storage-factory.ts` (`createAuditLogStorageFromEnv`) and
   `lib/audit-log-ops/jobs.ts` (`closeDigestPeriods`, `verifyDigests`, `ensurePartitions`, `exportPreviousMonth`) are written on every
   run. The scheduled-task handlers stay yours: declare the tasks under `x-scheduled-tasks` and call these functions.
-- The storage SDKs are loaded by `await import('<literal module name>')` inside `createGcsObjectRetentionStorageFromEnv` and
-  `createS3ObjectLockStorageFromEnv`, so a bundler or file tracer sees them, and they are loaded only when that storage is selected.
-  `@google-cloud/storage` and `@aws-sdk/client-s3` are ordinary `dependencies` of this repository (the generator has no
+- The storage SDKs are loaded by `await import('<literal module name>')` inside `createGcsObjectRetentionStorageFromEnv`,
+  `createS3ObjectLockStorageFromEnv` and `createAzureImmutableBlobStorageFromEnv`, so a bundler or file tracer sees them, and they are loaded only when that storage is selected.
+  `@google-cloud/storage`, `@aws-sdk/client-s3`, `@azure/storage-blob` and `@azure/identity` are ordinary `dependencies` of this repository (the generator has no
   per-schema dependency list), so installing them costs disk space and `npm audit` surface in every app; they are neither
   imported nor traced by an app that leaves the flag off.
 - This repository's own schema turns the flag on so the build type-checks the generated files.
@@ -94,7 +95,9 @@ x-generator:
 | `AUDIT_LOG_GCS_ENDPOINT` | Optional API endpoint override, for a local emulator. |
 | `AUDIT_LOG_S3_BUCKET` | Select S3. Required with it: `AUDIT_LOG_S3_REGION`, `AUDIT_LOG_S3_RETENTION_DAYS` (whole days, 1 to 3650). The objects use Object Lock COMPLIANCE mode, which nobody, including the account root, can shorten or remove, so a larger value is rejected at start-up instead of being accepted silently. |
 | `AUDIT_LOG_S3_EXPECTED_BUCKET_OWNER` | Optional 12-digit AWS account id. When set it is sent as `ExpectedBucketOwner` on every S3 put and get, so a request cannot land in a same-named bucket owned by another account. Recommended whenever the account is known. |
-| `AUDIT_LOG_STORAGE_DIR` | A local directory, for tests and local runs only. |
+| `AUDIT_LOG_AZURE_CONTAINER` | Select Azure Blob Storage. Required with it: `AUDIT_LOG_AZURE_ACCOUNT_URL` (the `https://` Blob endpoint) and `AUDIT_LOG_AZURE_RETENTION_DAYS` (whole days, 1 to 3650). `azure-deploy.sh` sets all of them from the number of days ([azure-deployment.md](azure-deployment.md)). |
+| `AUDIT_LOG_AZURE_RETENTION_MODE` | `unlocked` (default) or `locked`, as for GCS. |
+| `AUDIT_LOG_STORAGE_DIR` | A local directory, for tests and local runs only. Refused on a hosted platform ([cloud-providers.md](cloud-providers.md)): its disk is lost with the container, and a period closed there is reported as `storage_missing` for good, also after real storage is configured. |
 
 The factory checks them in that order. When none is set it throws `Audit log storage is not configured: ...`; a digest job
 declared without storage fails with that message and is recorded as a failed run, never skipped.
@@ -135,6 +138,23 @@ declared without storage fails with that message and is recorded as a failed run
 - **Permissions.** Besides `s3:GetObject`, `s3:PutObject` and `s3:PutObjectRetention`, the principal needs `s3:ListBucket` on the bucket.
   Without it S3 answers 403 instead of 404 for a missing key, and the first write of every digest fails with an access error.
 
+### Azure: versions, retention and permissions
+
+- **Setting.** The container must have version-level immutability, which needs blob versioning on the account.
+- **Create-if-absent.** With versioning, a plain overwrite of a protected blob *succeeds*: it makes a new current version and keeps the
+  protected one behind it. The adapter therefore writes with `If-None-Match: *`; when another writer was first, the stored body is
+  compared, as for GCS. If somebody else overwrites a copy, `verify` reports `storage_mismatch`, and the original is still there as an
+  older version.
+- **The retention is checked.** Azure's documents disagree: `Put Blob` accepts the mode `locked`, but the page on version-level policies
+  says that a policy sent with an upload stays unlocked until it is locked. The adapter reads each blob back. When its retention is missing,
+  or unlocked although `locked` is configured, the task fails with `Blob ... is stored, but its retention is ...`. The copy itself is
+  complete. For `unlocked instead of locked`, lock that blob as `Storage Blob Data Owner`
+  (`az storage blob immutability-policy set --policy-mode Locked ...`) and run the task again; if new blobs keep arriving unlocked, set
+  a locked default policy on the container and report it as a bug.
+- **Permissions.** `Storage Blob Data Contributor` on the container, for the managed identity; no account key. A user-assigned identity also needs
+  `AZURE_CLIENT_ID`. Only a missing blob is read as "not found"; a missing container or a 403 is an error.
+- **Not checked on a real account yet**: see "Audit-log copies" in [azure-deployment.md](azure-deployment.md). An emulator run is no evidence.
+
 ## What digest verification detects
 
 `verify` (`npm run audit-log:digest -- verify`, or a scheduled task wrapping `verifyAuditLogDigests`) reads **every** row of
@@ -158,7 +178,7 @@ What this means:
 - A change to a closed period is caught on the next `verify`, however old the period, because every period is recomputed each
   time.
 - The storage copy is the trust anchor. Rewriting the digest table and re-chaining it defeats the table but not a copy the
-  attacker cannot rewrite. That holds only with write-once storage (S3 Object Lock in compliance mode, GCS Bucket Lock). With
+  attacker cannot rewrite. That holds only with write-once storage (S3 Object Lock in compliance mode, `locked` retention on GCS or Azure). With
   `LocalDirectoryStorage`, whoever can write the database can usually write the directory too, so this guarantee does not
   exist (fourth row of the table). Object Lock protects a copy only until its retention date; choose a retention period at
   least as long as the history that must stay verifiable.

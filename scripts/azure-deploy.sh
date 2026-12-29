@@ -25,6 +25,16 @@ if [[ -n "${AZURE_TASK_SCHEDULE:-}" && "$(wc -w <<<"$AZURE_TASK_SCHEDULE")" -ne 
   echo "ERROR: AZURE_TASK_SCHEDULE must be a cron expression with five fields, in UTC (found '${AZURE_TASK_SCHEDULE}')." >&2
   exit 1
 fi
+# Copies of the audit log (x-generator.audit-log-storage): created only when the number of days is set.
+if [[ -n "${AUDIT_LOG_AZURE_RETENTION_DAYS:-}" ]] &&
+  [[ ! "$AUDIT_LOG_AZURE_RETENTION_DAYS" =~ ^[1-9][0-9]{0,3}$ || "$AUDIT_LOG_AZURE_RETENTION_DAYS" -gt 3650 ]]; then
+  echo "ERROR: AUDIT_LOG_AZURE_RETENTION_DAYS must be a whole number of days from 1 to 3650 (found '${AUDIT_LOG_AZURE_RETENTION_DAYS}')." >&2
+  exit 1
+fi
+if [[ ! "${AUDIT_LOG_AZURE_RETENTION_MODE:-unlocked}" =~ ^(unlocked|locked)$ ]]; then
+  echo "ERROR: AUDIT_LOG_AZURE_RETENTION_MODE must be unlocked or locked (found '${AUDIT_LOG_AZURE_RETENTION_MODE}')." >&2
+  exit 1
+fi
 azure_require_login docker openssl
 azure_require_bicep
 
@@ -68,7 +78,9 @@ done
 if [[ "$DRY_RUN" == "true" || "$(azc group exists --name "$AZURE_RESOURCE_GROUP")" != "true" ]]; then
   run az group create --name "$AZURE_RESOURCE_GROUP" --location "$AZURE_LOCATION" --output none --subscription "$AZURE_SUBSCRIPTION_ID"
 fi
-deploy foundation "logRetentionDays:=${AZURE_LOG_RETENTION_DAYS:-90}"
+_AUDIT_LOG=false
+[[ -z "${AUDIT_LOG_AZURE_RETENTION_DAYS:-}" ]] || _AUDIT_LOG=true
+deploy foundation "logRetentionDays:=${AZURE_LOG_RETENTION_DAYS:-90}" "auditLog:=${_AUDIT_LOG}"
 if [[ "$DRY_RUN" == "true" ]]; then
   REGISTRY="<REGISTRY>" REGISTRY_NAME="<REGISTRY>"
 else
@@ -121,7 +133,9 @@ fi
   deploy service "serviceImage=${SERVICE_IMAGE}" "jobImage=${JOB_IMAGE}" "appUrl=${AZURE_APP_URL:-}" "customDomains:=${_DOMAINS}" \
     "cpu=${AZURE_CPU:-1.0}" "memory=${AZURE_MEMORY:-2Gi}" \
     "minReplicas:=${AZURE_MIN_REPLICAS:-0}" "maxReplicas:=${AZURE_MAX_REPLICAS:-10}" \
-    "taskSchedule=${AZURE_TASK_SCHEDULE:-}" "taskTimeoutSeconds:=${_TIMEOUT_SECONDS}" --secrets "${APP_VARS[@]}"
+    "taskSchedule=${AZURE_TASK_SCHEDULE:-}" "taskTimeoutSeconds:=${_TIMEOUT_SECONDS}" \
+    "auditLogRetentionDays:=${AUDIT_LOG_AZURE_RETENTION_DAYS:-0}" "auditLogRetentionMode=${AUDIT_LOG_AZURE_RETENTION_MODE:-unlocked}" \
+    --secrets "${APP_VARS[@]}"
 )
 if [[ "$DRY_RUN" == "true" ]]; then
   echo ""

@@ -29,6 +29,7 @@ set). The output names settings, never values, so it can be pasted into an Issue
 | | Both secrets hold a value | `aws secretsmanager describe-secret` (never the value) |
 | `azure-verify.sh` | The three deployments succeeded | `az deployment group show` |
 | | The storage account allows no anonymous access, no account key and no plain HTTP | `az storage account show` |
+| | When `AUDIT_LOG_AZURE_RETENTION_DAYS` is set, the same for the account of the audit-log copies, and it keeps versions and allows a retention per blob | also `az storage account blob-service-properties show`, `az storage container-rm show` |
 | | The registry has no admin user, and the app allows no plain HTTP | `az acr show`, `az containerapp show` |
 | | Both key vaults use role-based access and hold the main secret | `az keyvault show`; secret names (never values) from the management API |
 | `vercel-verify.sh` | Production has `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `REDIS_URL` | `vercel env ls` |

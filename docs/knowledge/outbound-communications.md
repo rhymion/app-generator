@@ -30,6 +30,7 @@ upload components load their URLs in the browser and never reach the optimizer.
 | Google Cloud Storage (audit-log copies) | when `AUDIT_LOG_GCS_BUCKET` is set | `AUDIT_LOG_GCS_*` | SDK default, or `AUDIT_LOG_GCS_ENDPOINT` (a local emulator) |
 | Google token exchange | with `AUDIT_LOG_GCS_AUTH=vercel-oidc` | `GCP_*` workload-identity variables | `sts.googleapis.com`, `iamcredentials.googleapis.com` |
 | Amazon S3 (audit-log copies) | when `AUDIT_LOG_S3_BUCKET` is set | `AUDIT_LOG_S3_*` | the `@aws-sdk/client-s3` default for `AUDIT_LOG_S3_REGION` |
+| Azure Blob Storage (audit-log copies) | when `AUDIT_LOG_AZURE_CONTAINER` is set and neither bucket above is | `AUDIT_LOG_AZURE_*` | the host in `AUDIT_LOG_AZURE_ACCOUNT_URL`; the managed identity endpoint, through `@azure/identity` |
 | Google sign-in | when `google` is listed in the site's auth providers and `GOOGLE_CLIENT_ID` is set | `siteConfig.auth.providers` | Google's OpenID Connect endpoints, through Auth.js |
 | SMTP server (mail) | when `SMTP_URL` is set; only flows that need `x-generator.email-verification.enabled` send mail today: self-registration, password reset and the verified email change | `SMTP_URL`, `MAIL_FROM` | the host in the URL |
 | Have I Been Pwned (password breach check) | only with `PASSWORD_BREACH_CHECK=hibp`, when a password is set | `PASSWORD_BREACH_CHECK`, `PASSWORD_BREACH_CHECK_URL` | `api.pwnedpasswords.com` (range API; only 5 hex characters of the password's SHA-1 are sent), or the mirror in the URL |

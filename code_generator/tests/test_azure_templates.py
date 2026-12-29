@@ -67,6 +67,28 @@ def test_attachments_are_private_and_survive_the_teardown():
         assert 'tags: tags' in _resource('foundation', symbol)
 
 
+def test_audit_log_copies_are_optional_and_have_an_account_of_their_own():
+    storage = _resource('foundation', 'auditStorage')
+    for line in ('= if (auditLog) {', 'allowBlobPublicAccess: false', 'allowSharedKeyAccess: false', 'supportsHttpsTrafficOnly: true',
+                 "publicAccess: 'None'", 'isVersioningEnabled: true', 'immutableStorageWithVersioning: { enabled: true }'):
+        assert line in storage
+    # azure-teardown.sh deletes what has the tag.
+    assert 'tags' not in storage
+    assert 'param auditLog bool = false' in _text('foundation')
+    # With versioning, a deleted attachment would live on.
+    assert 'isVersioningEnabled' not in _resource('foundation', 'storage')
+    # The role module gets a complete name even when there is no such account.
+    assert "auditStorageName: 'staudit${unique}'" in _resource('foundation', 'roles') and "name: 'staudit${unique}'" in storage
+    # A name that three files must agree on.
+    assert "name: 'audit-log'" in storage and "/default/audit-log'" in _text('roles')
+    assert "{ name: 'AUDIT_LOG_AZURE_CONTAINER', value: 'audit-log' }" in _text('service')
+
+
+def test_the_variables_of_the_audit_log_adapter_are_set():
+    adapter = (ROOT / 'lib' / 'audit-log-integrity' / 'storage-azure.ts').read_text(encoding='utf-8')
+    assert set(re.findall(r"name: '(AUDIT_LOG_AZURE_\w+)'", _text('service'))) == set(re.findall(r'env\.(AUDIT_LOG_AZURE_\w+)', adapter))
+
+
 @pytest.mark.parametrize('name', ['migrate', 'service'])
 def test_secret_values_are_a_secure_parameter_and_no_output(name):
     text = _text(name)

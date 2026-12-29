@@ -31,7 +31,7 @@ Everything is in one resource group (`AZURE_RESOURCE_GROUP`, default `<service>-
 
 | Template | Contents |
 |---|---|
-| `foundation.bicep`, `roles.bicep` | Container registry, storage account with the container `attachments`, two key vaults, log workspace, Container Apps environment, two managed identities and their roles |
+| `foundation.bicep`, `roles.bicep` | Container registry, storage account with the container `attachments`, two key vaults, log workspace, Container Apps environment, two managed identities and their roles; optionally the storage for audit-log copies |
 | `migrate.bicep` | The job `<service>-migrate` that runs `npm run db:deploy`, and its secrets; `azure-seed.sh` uses the job too |
 | `service.bicep`, `task-runner.bicep` | The app and its secrets; with `AZURE_TASK_SCHEDULE`, the job `<service>-tasks` |
 
@@ -66,6 +66,22 @@ reads, add its name to `AZURE_APP_VARIABLES`. A changed value needs a new deploy
 setting, so a zone with daylight saving time shifts by an hour twice a year. The example is 02:00 in Tokyo. Run `azure-seed.sh` first: the
 runner needs the system user it creates.
 
+## Audit-log copies
+
+For an app with `x-generator.audit-log-storage.enabled: true` ([audit-log-append-only.md](audit-log-append-only.md)). Set
+`AUDIT_LOG_AZURE_RETENTION_DAYS` (1 to 3650) and deploy. The script then creates a second storage account, `staudit...`, with the container
+`audit-log`, lets the app's identity write to it, and gives the app and the task job the variables.
+
+- Start with `AUDIT_LOG_AZURE_RETENTION_MODE=unlocked` (the default) and a few days. With `locked`, nobody can shorten the retention, and
+  Azure refuses to delete the account while it holds a copy.
+- It is a separate account because retention per blob needs blob versioning, which applies to a whole account. Deleted attachments would
+  otherwise live on as old versions.
+- Blanking the setting stops new copies and deletes nothing.
+
+**Check once on a real subscription** (not done yet): close a period, then try to overwrite and to delete the copy. The app's role is
+`Storage Blob Data Contributor`, which Azure documents for `Put Blob`; changing a policy later needs `Storage Blob Data Owner`. Whether an
+upload *with* a policy needs that too is not stated. If it does, the first `close` fails with `AuthorizationPermissionMismatch`.
+
 ## Network and limits
 
 - The app has a public HTTPS address; plain HTTP is redirected. Azure ends a request after 240 seconds.
@@ -76,7 +92,6 @@ runner needs the system user it creates.
 - Images are built for x86-64, also on Apple silicon.
 - Custom domain: bind it in the portal or with `az containerapp hostname add` and `hostname bind`, then set `AZURE_APP_URL=https://<domain>`
   and deploy again. The script reads the bound domains and repeats them, because a deployment without them would unbind them.
-- Copies of the audit log in Azure Blob Storage are not supported yet ([audit-log-append-only.md](audit-log-append-only.md)).
 - Old images are not deleted by themselves. To keep the last ten:
   `az acr run --registry <registry> --cmd "acr purge --filter '<service>:.*' --ago 30d --keep 10 --untagged" /dev/null`
 
@@ -94,8 +109,9 @@ Run the script again after fixing the cause; unlike on AWS, nothing has to be de
 | The migration fails | The script prints the log command. It needs the CLI extension `containerapp`, which `az` offers to install |
 | "the job is still in state" | `AZURE_JOB_TIMEOUT_MINUTES` (default 60) is the limit after which Azure ends a job |
 
-`scripts/azure-teardown.sh` deletes what has the tag `generatorApp=<service>` and purges the key vaults. The storage account with the
-attachments, the resource group, the database and Redis stay. A later deployment to the same group uses the same storage account again.
+`scripts/azure-teardown.sh` deletes what has the tag `generatorApp=<service>` and purges the key vaults. The storage accounts with the
+attachments and the audit-log copies, the resource group, the database and Redis stay. A later deployment to the same group uses the same
+accounts again. The audit-log account can be deleted only when its container is empty, so after every retention has ended.
 
 ## Changing the templates
 

@@ -9,6 +9,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   and `aws-teardown.sh` go with it. See `docs/knowledge/aws-deployment.md`.
 - **Deployment to Azure** (Issue #1563): `scripts/azure-deploy.sh` deploys to Container Apps with Bicep; `azure-seed.sh`, `azure-verify.sh`
   and `azure-teardown.sh` go with it. Not yet run on a real Azure subscription. See `docs/knowledge/azure-deployment.md`.
+- **Copies of the audit log in Azure Blob Storage** (Issue #1586): `AUDIT_LOG_AZURE_CONTAINER` and the settings with it; `azure-deploy.sh` sets
+  them up from `AUDIT_LOG_AZURE_RETENTION_DAYS`. Not yet run on a real Azure subscription. See `docs/knowledge/audit-log-append-only.md`.
 - **The README lists the tools each deployment target needs** (Issue #1585). `azure-deploy.sh` checks before any change that Bicep starts, and the
   scripts that generate a secret check for `openssl`.
 - **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
@@ -38,6 +40,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **`AUDIT_LOG_STORAGE_DIR` is refused on a hosted platform** (Issue #1586), where the disk is lost with the container. **Action:** if a
+  deployment sets it, configure a GCS, S3 or Azure container instead.
 - **`aws-deploy.sh` prints why a stack failed** (Issue #1581), and advises a new sign-in when CloudFormation refuses the old one.
 - **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563): an unknown provider, service or key used to produce the Vercel output
   without a message. **Action:** correct the block, or remove it for Vercel.

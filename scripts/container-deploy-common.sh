@@ -111,7 +111,7 @@ container_app_variables() {
   read -r -a extra <<<"${!setting:-}"
   for var in "${extra[@]}"; do
     case "$var" in
-      NODE_ENV | PORT | HOSTNAME | DEPLOY_PLATFORM | AUTH_URL | AUTH_TRUST_HOST | ATTACHMENT_* | DIRECT_URL | DATABASE_URL_APP | AWS_* | AZURE_* | SEED_ADMIN_*)
+      NODE_ENV | PORT | HOSTNAME | DEPLOY_PLATFORM | AUTH_URL | AUTH_TRUST_HOST | ATTACHMENT_* | AUDIT_LOG_AZURE_* | AUDIT_LOG_STORAGE_DIR | DIRECT_URL | DATABASE_URL_APP | AWS_* | AZURE_* | SEED_ADMIN_*)
         echo "ERROR: ${setting} must not name ${var}: the deployment sets it, or the app must not have it." >&2
         exit 1 ;;
     esac

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Delete what azure-deploy.sh created: the resources with the tag generatorApp=<service>. Kept: the storage account with
-# the attachments (it has no tag), the resource group, the database and Redis. DRY_RUN=true lists and deletes nothing.
+# the attachments and the one with the audit-log copies (they have no tag), the resource group, the database and Redis. DRY_RUN=true lists and deletes nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +29,7 @@ fi
 echo "This deletes the app '${SERVICE_NAME}' in subscription ${AZURE_SUBSCRIPTION_ID}, ${AZURE_RESOURCE_GROUP}, with its images, secrets and logs:"
 printf '  %s\n' "${_IDS[@]##*/providers/}"
 echo "The key vaults are purged too (they cannot be recovered), because their names are needed for a new deployment."
-echo "Kept: the storage account with the attachments, the resource group, the database and Redis."
+echo "Kept: the storage accounts with the attachments and the audit-log copies, the resource group, the database and Redis."
 read -rp "Enter the service name to confirm: " _confirm
 if [[ "$_confirm" != "$SERVICE_NAME" ]]; then
   echo "Cancelled. Nothing was deleted."
@@ -42,4 +42,5 @@ for _id in "${_IDS[@]}"; do
     azc keyvault purge --name "${_id##*/}" --output none
   fi
 done
-echo "Done. To delete the attachments too, delete the storage account in ${AZURE_RESOURCE_GROUP}."
+echo "Done. To delete the attachments too, delete the storage account st... in ${AZURE_RESOURCE_GROUP}."
+echo "The account staudit..., if there is one, can be deleted only when its container is empty, so after every retention has ended."

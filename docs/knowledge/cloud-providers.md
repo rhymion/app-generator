@@ -61,7 +61,7 @@ What the storage must allow (`aws-deploy.sh` and `azure-deploy.sh` set this up):
 
 No key is stored in either case: the SDKs use the identity attached to the container.
 
-Audit-log copies support GCS and S3 ([audit-log-append-only.md](audit-log-append-only.md)); Azure is not supported yet.
+Audit-log copies go to the same cloud's storage: GCS, S3 or Azure Blob Storage ([audit-log-append-only.md](audit-log-append-only.md)).
 
 ## Database: Neon or Prisma Postgres on every cloud
 

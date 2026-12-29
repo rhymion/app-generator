@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGcsObjectRetentionStorageFromEnv, gcsStorageOptionsFromEnv } from './storage-gcs';
+import { LocalDirectoryStorage, localDirectoryStorageFromEnv } from './storage';
 import { createS3ObjectLockStorageFromEnv } from './storage-s3';
 
 describe('storage adapters read their settings from the environment', () => {
@@ -42,5 +43,18 @@ describe('storage adapters read their settings from the environment', () => {
     });
     expect(options.projectId).toBe('p');
     expect(options.authClient).toBeDefined();
+  });
+});
+
+describe('AUDIT_LOG_STORAGE_DIR', () => {
+  it('is accepted outside a hosted platform and in development', () => {
+    expect(localDirectoryStorageFromEnv({ AUDIT_LOG_STORAGE_DIR: 'x', NODE_ENV: 'production' })).toBeInstanceOf(LocalDirectoryStorage);
+    expect(localDirectoryStorageFromEnv({ AUDIT_LOG_STORAGE_DIR: 'x', NODE_ENV: 'development', VERCEL: '1' })).toBeInstanceOf(LocalDirectoryStorage);
+    expect(() => localDirectoryStorageFromEnv({})).toThrow(/is required/);
+  });
+
+  it.each<Record<string, string>>([{ VERCEL: '1' }, { K_SERVICE: 's' }, { DEPLOY_PLATFORM: 'aws' }, { CONTAINER_APP_JOB_NAME: 'j' }])('is refused on a hosted platform: %j', (platform) => {
+    const env = { AUDIT_LOG_STORAGE_DIR: '/data', NODE_ENV: 'production', ...platform };
+    expect(() => localDirectoryStorageFromEnv(env)).toThrow(/not for a hosted platform/);
   });
 });
