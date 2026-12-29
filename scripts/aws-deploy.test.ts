@@ -57,6 +57,14 @@ beforeEach(() => {
   "ecr get-login-password") echo token ;;
   "secretsmanager put-secret-value") cp "\${6#file://}" "$STATE/$4.json" ;;
   "cloudformation deploy") cp "$6" "$STATE/$4.yaml"; [[ "$4" == "\${FAKE_FAIL_STACK:-}" ]] && exit 1; exit 0 ;;
+  "cloudformation describe-stack-events")
+    # Newest first. e1 and e2 are from an earlier attempt.
+    old='e2\\tMigrateTask\\tUPDATE_FAILED\\tan old reason\\ne1\\tapp-migrate\\tUPDATE_IN_PROGRESS\\tUser Initiated\\n'
+    if [[ "$*" == *--no-paginate* ]]; then [[ -z "\${FAKE_NEW_STACK:-}" ]] || exit 254; echo e2
+    elif [[ -n "\${FAKE_REASON:-}" ]]; then
+      printf 'e6\\tapp-migrate\\tUPDATE_ROLLBACK_COMPLETE\\tNone\\ne5\\tOther\\tUPDATE_FAILED\\tResource update cancelled\\ne4\\tMigrateTask\\tUPDATE_FAILED\\t%s\\ne3\\tFirst\\tCREATE_FAILED\\tcause\\n' "$FAKE_REASON"
+      [[ -n "\${FAKE_NEW_STACK:-}" ]] || printf "$old"
+    else printf "$old"; fi ;;
   "cloudformation describe-stacks")
     if [[ "$4" == *-service && ! -f "$STATE/$4.yaml" && -z "\${FAKE_SERVICE_EXISTS:-}" ]]; then
       echo "An error occurred (ValidationError): Stack with id $4 does not exist" >&2; exit 254
@@ -117,6 +125,24 @@ describe('aws-deploy.sh', () => {
     expect(r.status).not.toBe(0);
     expect(r.out).toContain(message);
     expect(deploys(r.calls, 'app-service')).toEqual([]);
+  });
+
+  it.each([['an existing stack', {}], ['a new stack', { FAKE_NEW_STACK: '1' }]])('prints why %s failed, the cause first, and nothing of an earlier attempt', (_name, env) => {
+    const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-migrate', FAKE_REASON: 'No such image', ...env } as unknown as Record<string, string>);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('what failed in the stack app-migrate:\n  First  CREATE_FAILED  cause\n  MigrateTask  UPDATE_FAILED  No such image\n');
+    expect(r.out).not.toMatch(/old reason|cancelled|aws login/);
+  });
+
+  it('advises a new sign-in when CloudFormation refuses the old one', () => {
+    const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-migrate', FAKE_REASON: 'The security token included in the request is invalid. (Service: Ecs)' });
+    expect(r.stderr).toContain('aws logout && aws login');
+  });
+
+  it('prints no reason when the failed attempt left no event', () => {
+    const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-migrate' });
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain('what failed in the stack');
   });
 
   it.each([

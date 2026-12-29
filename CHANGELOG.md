@@ -36,6 +36,7 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **`aws-deploy.sh` prints why a stack failed** (Issue #1581), and advises a new sign-in when CloudFormation refuses the old one.
 - **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563): an unknown provider, service or key used to produce the Vercel output
   without a message. **Action:** correct the block, or remove it for Vercel.
 - **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run: it refuses

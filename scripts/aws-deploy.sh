@@ -34,8 +34,34 @@ trap 'rm -rf "$TMP"' EXIT
 
 # deploy_stack NAME TEMPLATE KEY=VALUE...
 deploy_stack() {
+  local last=""
+  # The newest event before this attempt, so that a failure of an earlier one is not reported again.
+  if [[ "$DRY_RUN" != "true" ]]; then
+    last="$(aws cloudformation describe-stack-events --stack-name "$1" --no-paginate --query 'StackEvents[0].EventId' --output text 2>/dev/null)" || last=""
+  fi
   run aws cloudformation deploy --stack-name "$1" --template-file "$2" --capabilities CAPABILITY_IAM \
-    --no-fail-on-empty-changeset --parameter-overrides "${@:3}"
+    --no-fail-on-empty-changeset --parameter-overrides "${@:3}" && return 0
+  print_stack_failures "$1" "$last"
+  return 1
+}
+
+# print_stack_failures STACK LAST_EVENT: the resources that failed after that event, with AWS's reason. The CLI itself only
+# says that the stack failed (Issue #1581).
+print_stack_failures() {
+  local events failed
+  events="$(aws cloudformation describe-stack-events --stack-name "$1" --output text \
+    --query 'StackEvents[].[EventId, LogicalResourceId, ResourceStatus, ResourceStatusReason]' 2>/dev/null)" || return 0
+  # Newest first; printed oldest first, because the first failure is the cause. A cancelled resource is only a consequence.
+  failed="$(awk -F'\t' -v last="$2" '
+    last != "" && $1 == last { exit }
+    $3 ~ /_FAILED$/ && tolower($4) !~ /cancelled/ { line[++n] = "  " $2 "  " $3 "  " $4 }
+    END { for (i = n; i > 0; i--) print line[i] }' <<<"$events")"
+  [[ -n "$failed" ]] || return 0
+  printf 'ERROR: what failed in the stack %s:\n%s\n' "$1" "$failed" >&2
+  if [[ "$failed" == *"security token included in the request is invalid"* ]]; then
+    echo "  The sign-in is probably too old for CloudFormation, although other calls still work. Sign in again, then deploy again:" >&2
+    echo "    aws logout && aws login" >&2
+  fi
 }
 
 # put_secret ARN NAME...: store the variables as one JSON secret. Values go through a file, never a command line.
