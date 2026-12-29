@@ -166,6 +166,15 @@ export async function invalidate{{ parent_pascal }}(id: string): Promise<void> {
   if (typeof _invalidateResult === 'object' && _invalidateResult !== null && (_invalidateResult as { success?: unknown }).success === false) {
     throw new AppError('UNKNOWN', `invalidate {{ parent }} failed: ${((_invalidateResult as { errors?: unknown }).errors as string[] | undefined)?.join('; ') ?? 'no error reported'}`);
   }
+{% if is_audited %}
+  // After the handler, which owns its own transaction: only a successful invalidation is recorded.
+  await recordAuditEvent({
+    action: '{{ parent }}:invalidate',
+    actor_user_id: userId,
+    target_table: '{{ model }}',
+    target_id: id,
+  });
+{% endif %}
   revalidatePath('/[locale]/{{ parent }}', 'page');
 }
 {% endif %}
@@ -249,6 +258,9 @@ import { confirmCredentialChange, credentialActionFailure } from '@/lib/auth/cre
 {% endif %}{% elif has_commentable or comment_actions_code or can_invalidate %}import { AppError } from '@/lib/_errors';
 {% endif %}
 {% if can_invalidate %}
+{% if is_audited %}
+import { recordAuditEvent } from '@/lib/audit-log';
+{% endif %}
 {% if invalidate_module %}
 import { {{ invalidate_handler }} } from '@/{{ invalidate_module }}';
 {% else %}

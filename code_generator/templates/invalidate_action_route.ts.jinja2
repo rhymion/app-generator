@@ -11,6 +11,9 @@ import { getAssociatedOrganizations } from '@/lib/organization/associated_intern
 {% if has_invalidate_guard %}
 import { assertInvalidateAllowed } from '@/lib/{{ parent }}/invalidate_guard';
 {% endif %}
+{% if is_audited %}
+import { recordAuditEvent } from '@/lib/audit-log';
+{% endif %}
 {% if invalidate_module %}
 import { {{ invalidate_handler }} } from '@/{{ invalidate_module }}';
 {% else %}
@@ -81,6 +84,15 @@ export async function POST(
     if (typeof result === 'object' && result !== null && (result as { success?: unknown }).success === false) {
       return NextResponse.json(result, { status: 500 });
     }
+{% if is_audited %}
+    // After the handler, which owns its own transaction: only a successful invalidation is recorded.
+    await recordAuditEvent({
+      action: '{{ parent }}:invalidate',
+      actor_user_id: userId,
+      target_table: '{{ model }}',
+      target_id: id,
+    });
+{% endif %}
     return NextResponse.json(result ?? { success: true });
   } catch (error) {
     return handleApiError(error);

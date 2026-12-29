@@ -503,6 +503,60 @@ describe('DataGridClient', () => {
       });
     });
 
+    it('shows the Invalidate button when invalidateAction is set and permissions.delete is true', async () => {
+      renderWithIntl(
+        <DataGridClient
+          primaryField="name"
+          src={createMockData(2)}
+          basePath="/test"
+          invalidateAction={vi.fn()}
+          entityLabel="User"
+          permissions={{ create: false, read: true, update: false, delete: true, import: false }}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByRole('button', { name: 'Invalidate' })).toHaveLength(2);
+      });
+    });
+
+    it('hides the Invalidate button but keeps the edit icon when permissions.delete is false (#1580)', async () => {
+      renderWithIntl(
+        <DataGridClient
+          primaryField="name"
+          src={createMockData(2)}
+          basePath="/test"
+          invalidateAction={vi.fn()}
+          entityLabel="User"
+          permissions={{ create: false, read: true, update: true, delete: false, import: false }}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByLabelText('Edit')).toHaveLength(2);
+      });
+      expect(screen.queryByLabelText('Invalidate')).not.toBeInTheDocument();
+    });
+
+    it('renders no actions column when neither editing nor invalidating is permitted (#1580)', async () => {
+      renderWithIntl(
+        <DataGridClient
+          primaryField="name"
+          src={createMockData(2)}
+          basePath="/test"
+          invalidateAction={vi.fn()}
+          entityLabel="User"
+          permissions={{ create: false, read: true, update: false, delete: false, import: false }}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'Item 1' })).toBeInTheDocument();
+      });
+      expect(document.querySelector('[data-field="name"]')).not.toBeNull();
+      expect(document.querySelector('[data-field="actions"]')).toBeNull();
+    });
+
     it('renders delete selected button', async () => {
       const mockData = createMockData(2);
       renderWithIntl(

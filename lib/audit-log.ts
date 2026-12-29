@@ -23,7 +23,7 @@
  *     convention: `"<surface>:<verb>"`. Surfaces in use today:
  *
  *       auth:signIn, auth:signOut, auth:signIn.reject, auth:createUser
- *       <entity>:create, <entity>:update, <entity>:delete
+ *       <entity>:create, <entity>:update, <entity>:delete, <entity>:invalidate
  *
  *     New surfaces should follow the same pattern so query filters stay
  *     ergonomic.

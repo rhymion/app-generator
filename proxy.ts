@@ -6,15 +6,13 @@ import { getRateLimiter } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/rate-limit/client-ip';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
 import { resolveExternalUrl } from '@/lib/auth/external-url';
-import { cspReportOnlyFromEnv, generateNonce, setCspRequestHeaders } from '@/lib/csp';
+import { cspFromEnv, generateNonce, setCspRequestHeaders, setCspResponseHeaders } from '@/lib/csp';
 import { MFA_SETUP_PATH, isPathAllowedWhileEnrollmentRequired } from '@/lib/auth/mfa-required';
 import { FORWARDED_SESSION_HEADER, encodeForwardedSession, forwardingSecret } from '@/lib/auth/forwarded-session';
 
 const intlMiddleware = createIntlMiddleware(routing);
 
 const NO_STORE = 'no-store';
-// Report-only: the browser reports what the policy would block and blocks nothing.
-const CSP_REPORT_ONLY_HEADER = 'Content-Security-Policy-Report-Only';
 const CLEAR_SITE_DATA_ON_SIGN_OUT = '"cache", "cookies", "storage"';
 
 // Paths that do not require authentication (matched after stripping locale prefix)
@@ -101,17 +99,17 @@ function classifyPath(pathname: string) {
 }
 
 /**
- * Per-request nonce for the report-only Content Security Policy. Setting it on the request
+ * Per-request nonce for the Content Security Policy. Setting it on the request
  * headers before next-intl runs makes next-intl copy it into the forwarded request headers,
  * where the root layout reads it (and Next.js reads the nonce out of the policy header to
- * stamp its own inline scripts; on Vercel only the `Content-Security-Policy` request header reaches
- * the render, so the policy goes under both names). See docs/knowledge/content-security-policy.md.
+ * stamp its own scripts). Whether the response enforces the policy or only reports is decided in
+ * setCspResponseHeaders(), which the returned function calls. See docs/knowledge/content-security-policy.md.
  */
-function applyCsp(req: NextRequest): string {
+function applyCsp(req: NextRequest): (headers: Headers) => void {
   const nonce = generateNonce();
-  const csp = cspReportOnlyFromEnv(nonce);
+  const csp = cspFromEnv(nonce);
   setCspRequestHeaders(req.headers, nonce, csp);
-  return csp;
+  return (headers) => setCspResponseHeaders(headers, nonce, csp);
 }
 
 /**
@@ -191,10 +189,10 @@ export async function proxy(req: NextRequest, event: NextFetchEvent) {
 
   // Public paths — no auth check needed, so no session lookup either.
   if (isPublicPath) {
-    const csp = applyCsp(req);
+    const setCsp = applyCsp(req);
     // Always run the next-intl middleware (handles locale prefix redirects/rewrites)
     const publicResponse = normalizeIntlRedirect(req, intlMiddleware(req));
-    publicResponse.headers.set(CSP_REPORT_ONLY_HEADER, csp);
+    setCsp(publicResponse.headers);
     return publicResponse;
   }
 
@@ -211,7 +209,7 @@ export async function proxy(req: NextRequest, event: NextFetchEvent) {
 const authProxy = auth(async (req) => {
   const { pathname } = req.nextUrl;
   const { localePrefix, pathnameWithoutLocale } = classifyPath(pathname);
-  const csp = applyCsp(req);
+  const setCsp = applyCsp(req);
 
   // Hand this request's session to the render (lib/auth/forwarded-session.ts) so getCookieSession()
   // does not run the same lookup again. Set before next-intl runs, which copies the request headers
@@ -278,7 +276,7 @@ const authProxy = auth(async (req) => {
   // browser and shared caches (ASVS V14.3.2).
   const response = normalizeIntlRedirect(req, intlResponse);
   response.headers.set('Cache-Control', NO_STORE);
-  response.headers.set(CSP_REPORT_ONLY_HEADER, csp);
+  setCsp(response.headers);
   return response;
 });
 

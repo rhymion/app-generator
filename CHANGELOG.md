@@ -29,16 +29,33 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **The Content Security Policy is enforced on GCP, AWS, Azure and every other production server except Vercel** (Issue #1123). It was
+  report-only: the browser now blocks scripts, styles, images and connections the policy does not allow. **Action:** list the external
+  origins your pages use in `CSP_EXTRA_SCRIPT_SRC` / `CSP_EXTRA_STORAGE_SRC`, and give hand-written inline `<script>` / `<style>`
+  elements the nonce. `CSP_MODE=report-only` turns blocking off; `gcp-deploy.sh` forwards all three variables. On Vercel the full
+  policy stays report-only, and only inline event handlers, plugins, `<base>`, forms posting to another origin and framing are
+  blocked. See `docs/knowledge/content-security-policy.md`.
 - **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
   `prj/app/favicon.ico` to `prj/public/favicon.ico`.
 - **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
   that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
 - **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".
   Update any log filter that matches the old text.
+- **`user`, `organization`, `approval_flow` and `setting` are audited** (`x-audit: true` in the default schema): their writes through
+  the generated service layer are recorded in `audit_log`, a save on the settings page as `setting:update`. **Action:** hand-written
+  code that calls the generated `delete<Entity>` of one of these entities must now pass the acting user's id first:
+  `delete<Entity>(actorId, ids)`.
+- **Invalidating a record of an `x-audit` entity is recorded** as `<entity>:invalidate`, from the button and the REST route. See
+  `docs/knowledge/schema-yaml-configuration.md` §3.2.
 - **`@prisma/adapter-better-sqlite3` is no longer installed**; nothing used it. **Action:** if your own code imports it, declare it in
   `prj/package.extra.json`. See `docs/knowledge/prj-sync-package-extra.md`.
 
 ### Fixed
+- **Next.js scripts keep the CSP nonce when an enforced `Content-Security-Policy` is sent next to the report-only one** (Issue #1123).
+  Next.js reads the nonce from the enforced header, which had none; this is the likely cause of the `script-src-elem` / `inline`
+  reports on Vercel. See `docs/knowledge/content-security-policy.md` ("An enforced header must carry the nonce").
+- **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already
+  refused the action without it.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
   (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
   the content of the migrations that hold an older copy instead, because they run first. See
