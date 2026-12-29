@@ -32,7 +32,7 @@ describe('Content Security Policy', () => {
       expect(first.headers).to.not.have.property(REPORT_ONLY);
       expect(first.headers['x-frame-options']).to.equal('DENY');
       // The browser blocks an inline script without the nonce, so every one must carry it.
-      const inlineScripts = (String(first.body).match(/<script\b[^>]*>/g) ?? []).filter((tag) => !/\ssrc=/.test(tag));
+      const inlineScripts = (String(first.body).match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !/\ssrc=/.test(tag));
       expect(inlineScripts, 'inline scripts').to.have.length.greaterThan(0);
       for (const tag of inlineScripts) expect(tag).to.contain(`nonce="${nonce}"`);
 
