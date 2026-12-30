@@ -20,6 +20,7 @@ from dataclasses import asdict
 import yaml
 from jinja2 import Environment, FileSystemLoader
 
+from cloud_config import container_provider
 from helpers.naming import to_pascal_case, to_camel_case
 from helpers.schema_helpers import get_flatten_rels
 from generate_types import extract_entities, extract_named_constants
@@ -1568,14 +1569,8 @@ def generate(schema_path: str, output_dir: str) -> None:
     with open(schema_path) as f:
         schema = yaml.safe_load(f)
 
-    # x-cloud opt-in: only generate cloud artifacts when explicitly enabled
-    x_cloud = schema.get('x-cloud', None)
-    cloud_enabled = (
-        x_cloud is not None
-        and x_cloud.get('enabled', False)
-        and x_cloud.get('provider') is not None
-    )
-    cloud_provider = x_cloud.get('provider', '') if x_cloud else ''
+    # x-cloud opt-in: the container platform the app is deployed to, or None for Vercel
+    cloud_provider = container_provider(schema)
 
     try:
         validate_generator_config(schema)
@@ -2835,7 +2830,6 @@ def generate(schema_path: str, output_dir: str) -> None:
     # Emitted when the user entity has at least one x-pii annotated field.
     # Generates GDPR Art.17 right-to-erasure scrub function from x-pii annotations.
     anon_ctx = build_anonymize_user_context(schema)
-    anon_ctx['storage'] = 'gcs' if cloud_enabled and cloud_provider == 'gcp' else 'vercel'
     if anon_ctx['has_pii_user']:
         _write(
             out / 'lib' / 'compliance' / 'anonymize_user.ts',
@@ -3499,10 +3493,10 @@ def generate(schema_path: str, output_dir: str) -> None:
     )
     print('  Scheduled task dispatcher route → app/api/scheduled-tasks/[task]/route.ts')
 
-    # vercel.json `crons` (cmd_781) — Vercel-only; GCP (x-cloud:gcp) uses
-    # Cloud Scheduler instead and never reads vercel.json for this.
-    if cloud_enabled and cloud_provider == 'gcp':
-        print('  Skipped vercel.json crons (x-cloud:gcp — see docs/knowledge/scheduled-task-operations.md)')
+    # vercel.json `crons` (cmd_781) — Vercel-only; a container platform
+    # (x-cloud) uses its own scheduler and never reads vercel.json.
+    if cloud_provider:
+        print(f'  Skipped vercel.json crons (x-cloud:{cloud_provider} — see docs/knowledge/scheduled-task-operations.md)')
     else:
         _write_vercel_json_crons(out / 'vercel.json', all_scheduled_tasks)
 
@@ -4012,21 +4006,20 @@ def generate(schema_path: str, output_dir: str) -> None:
     print('  Upload route → app/api/upload/route.ts')
 
     # --- Dockerfile + .dockerignore ---
-    # Emitted for x-cloud:gcp and for any schema that declares scheduled tasks,
+    # Emitted for every x-cloud provider and for any schema that declares scheduled tasks,
     # whatever the deployment provider: scripts/gcp-task-runner.sh builds the
     # task-runner image from them, and an app hosted on Vercel can still run its
     # nightly trigger there. Vercel ignores both files.
-    is_gcp = cloud_enabled and cloud_provider == 'gcp'
-    if is_gcp or schema_declares_scheduled_tasks(schema):
+    if cloud_provider or schema_declares_scheduled_tasks(schema):
         _write(out / 'Dockerfile', _render(env, 'Dockerfile.jinja2', {}))
         print('  Container: Dockerfile → Dockerfile')
 
         _write(out / '.dockerignore', _render(env, '.dockerignore.jinja2', {}))
         print('  Container: .dockerignore → .dockerignore')
 
-    # --- x-cloud opt-in: GCP Cloud Run artifacts ---
-    if is_gcp:
-        print('\nGenerating GCP Cloud Run artifacts (x-cloud:gcp opt-in)...')
+    # --- x-cloud opt-in: container deployment ---
+    if cloud_provider:
+        print(f'\nGenerating container deployment artifacts (x-cloud:{cloud_provider} opt-in)...')
 
         # next.config.ts — add output: 'standalone'
         next_config_path = out / 'next.config.ts'

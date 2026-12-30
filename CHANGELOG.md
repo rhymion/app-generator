@@ -5,6 +5,17 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Deployment to AWS** (Issue #1563): `scripts/aws-deploy.sh` deploys to ECS Express Mode with CloudFormation; `aws-seed.sh`, `aws-verify.sh`
+  and `aws-teardown.sh` go with it. See `docs/knowledge/aws-deployment.md`.
+- **Deployment to Azure** (Issue #1563): `scripts/azure-deploy.sh` deploys to Container Apps with Bicep; `azure-seed.sh`, `azure-verify.sh`
+  and `azure-teardown.sh` go with it. Not yet run on a real Azure subscription. See `docs/knowledge/azure-deployment.md`.
+- **Copies of the audit log in Azure Blob Storage** (Issue #1586): `AUDIT_LOG_AZURE_CONTAINER` and the settings with it; `azure-deploy.sh` sets
+  them up from `AUDIT_LOG_AZURE_RETENTION_DAYS`. Not yet run on a real Azure subscription. See `docs/knowledge/audit-log-append-only.md`.
+- **The README lists the tools each deployment target needs** (Issue #1585). `azure-deploy.sh` checks before any change that Bicep starts, and the
+  scripts that generate a secret check for `openssl`.
+- **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
+  stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`).
+  See `docs/knowledge/cloud-providers.md`.
 - **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
   title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same
   icon). With none set, the app looks as before. See `docs/knowledge/noindex-default-and-branding-env-vars.md`.
@@ -29,6 +40,15 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **New containers render the login page before they get visitors** (Issue #1587): it is the startup probe on Azure and GCP and the health check on
+  AWS. On Azure and GCP visitors notice it only with a minimum of one container. See the deployment docs of each target.
+- **`AUDIT_LOG_STORAGE_DIR` is refused on a hosted platform** (Issue #1586), where the disk is lost with the container. **Action:** if a
+  deployment sets it, configure a GCS, S3 or Azure container instead.
+- **`aws-deploy.sh` prints why a stack failed** (Issue #1581), and advises a new sign-in when CloudFormation refuses the old one.
+- **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563): an unknown provider, service or key used to produce the Vercel output
+  without a message. **Action:** correct the block, or remove it for Vercel.
+- **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run: it refuses
+  a database or Redis URL without TLS and attachments on the container's own disk. **Action:** see `docs/knowledge/cloud-providers.md`.
 - **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
   `prj/app/favicon.ico` to `prj/public/favicon.ico`.
 - **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
@@ -43,6 +63,11 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/schema-yaml-configuration.md` §3.2.
 
 ### Fixed
+- **Pages no longer log `Failed to decode downloaded font`** (Issue #1588). The Inconsolata files were error pages, so the font never loaded; they
+  and its `@font-face` rules are gone, and the look stays the same.
+- **`aws-deploy.sh` prints the cause when a stack fails before any resource is created** (Issue #1591), and stops at a stack in
+  `ROLLBACK_COMPLETE` with the reason and the commands that delete it. See `docs/knowledge/aws-deployment.md` ("When something fails").
+- **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563) when the content is the same.
 - **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already
   refused the action without it.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on

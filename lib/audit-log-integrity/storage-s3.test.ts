@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_S3_RETENTION_DAYS, S3ObjectLockStorage, createS3ObjectLockStorageFromEnv, type S3ObjectLockClient } from './storage-s3';
+import { MAX_S3_RETENTION_DAYS, S3ObjectLockStorage, S3PreconditionFailedError, createS3ObjectLockStorageFromEnv, type S3ObjectLockClient } from './storage-s3';
 
 function fakeClient() {
   const objects = new Map<string, string>();
@@ -30,6 +30,31 @@ describe('S3ObjectLockStorage', () => {
     await s.put('a.json', '{"x":1}');
     expect(puts).toHaveLength(1);
     await expect(s.put('a.json', '{"x":2}')).rejects.toThrow(/Refusing to overwrite/);
+  });
+
+  it.each([
+    ['accepts the same body', '{"x":1}', null],
+    ['refuses a different body', '{"x":2}', /Refusing to overwrite/],
+  ])('when another writer wins the race, %s', async (_name, stored, error) => {
+    let reads = 0;
+    const client: S3ObjectLockClient = {
+      async putObject({ Key }) { throw new S3PreconditionFailedError(Key); },
+      async getObject() { return reads++ === 0 ? null : stored; },
+    };
+    const put = new S3ObjectLockStorage(client, 'bucket', 30, now).put('a.json', '{"x":1}');
+    if (error) await expect(put).rejects.toThrow(error);
+    else await expect(put).resolves.toBeUndefined();
+    expect(reads).toBe(2);
+  });
+
+  it('rethrows any other write failure without a second read', async () => {
+    let reads = 0;
+    const client: S3ObjectLockClient = {
+      async putObject() { throw new Error('AccessDenied'); },
+      async getObject() { reads++; return null; },
+    };
+    await expect(new S3ObjectLockStorage(client, 'bucket', 30, now).put('a.json', '{}')).rejects.toThrow('AccessDenied');
+    expect(reads).toBe(1);
   });
 
   it('never sets an ACL on the stored object, so the bucket stays private', async () => {

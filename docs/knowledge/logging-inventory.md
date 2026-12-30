@@ -76,5 +76,5 @@ Enabled when `PRISMA_SLOW_QUERY_LOG=true`, and by default outside production unl
 ## Retention
 
 - **`audit_log` table:** no deletion or expiry runs. Rows stay until a partition is exported and retired as described in [audit-log-append-only.md](audit-log-append-only.md).
-- **Object-storage copy:** when `x-generator.audit-log-storage.enabled` is set, each object is retained for `AUDIT_LOG_GCS_RETENTION_DAYS` or `AUDIT_LOG_S3_RETENTION_DAYS` days; see the same document for modes and permissions.
+- **Object-storage copy:** when `x-generator.audit-log-storage.enabled` is set, each object is retained for `AUDIT_LOG_GCS_RETENTION_DAYS`, `AUDIT_LOG_S3_RETENTION_DAYS` or `AUDIT_LOG_AZURE_RETENTION_DAYS` days; see the same document for modes and permissions.
 - **Application and slow-query log:** the application keeps nothing. Retention is whatever the hosting platform or log drain applies.

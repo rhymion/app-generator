@@ -180,3 +180,16 @@ describe('gcp-setup.sh Step 4.6', () => {
     expect(readFileSync(real, 'utf8')).toContain('DATABASE_URL_APP=');
   });
 });
+
+describe('without openssl', () => {
+  it.each([
+    ['db-app-role.sh', '_ENV_FILE=/dev/null; source scripts/db-app-role.sh; _app_role_ensure_url DATABASE_URL_APP postgres://o:p@h.example/db'],
+    ['vercel-env.sh', "sed -i '/^AUTH_SECRET=/d' .env.production.local; source scripts/vercel-env.sh"],
+    ['gcp-env.sh', "sed -i '/^AUTH_SECRET=/d' .env.production.local; printf 'PROJECT_ID=p\\nDATABASE_URL=postgres://o:p@h.example/db\\nDIRECT_URL=postgres://o:p@h.example/db\\n' >> .env.production.local; gcloud() { :; }; source scripts/gcp-env.sh"],
+  ])('%s stops instead of storing an empty secret', (_name, script) => {
+    const r = bash(`command() { if [[ "$*" == "-v openssl" ]]; then return 1; fi; builtin command "$@"; }\n${script}`, {});
+    expect(r.output).toContain('Required command not found: openssl');
+    expect(r.status).toBe(1);
+    expect(readFileSync(envFile, 'utf8')).not.toMatch(/^AUTH_SECRET=("")?$|^DATABASE_URL_APP=/m);
+  });
+});

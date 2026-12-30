@@ -28,7 +28,8 @@ personal data when you use this application (the "Service").
 - **File attachments** you upload, plus metadata (file name, type, upload
   time). Depending on how this deployment is configured, files are stored
   either on the application server's file system or with a cloud storage
-  provider (for example Vercel Blob or Google Cloud Storage); some
+  provider (for example Vercel Blob, Google Cloud Storage,
+  Amazon S3 or Azure Blob Storage); some
   deployments encrypt the stored file name. `[PLACEHOLDER: confirm which
   storage backend and encryption settings this deployment actually uses]`.
 - **Audit log**: security- and accountability-relevant actions (who did

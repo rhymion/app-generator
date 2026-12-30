@@ -1,0 +1,235 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  What the app needs before it can run on AWS: image repository, attachment bucket, secrets (created empty), ECS cluster,
+  log group, IAM roles. Deployed by scripts/aws-deploy.sh. See docs/knowledge/aws-deployment.md.
+
+Parameters:
+  ServiceName:
+    Type: String
+    AllowedPattern: '[a-z][a-z0-9-]{0,30}'
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  AuditLogBucket:
+    Type: String
+    Default: ''
+    Description: Name of an existing bucket with Object Lock for the audit-log copies. Empty means none.
+  LogRetentionDays:
+    Type: Number
+    Default: 90
+
+Conditions:
+  HasAuditLogBucket: !Not [!Equals [!Ref AuditLogBucket, '']]
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [
+            {"rulePriority": 1, "description": "service images", "action": {"type": "expire"},
+             "selection": {"tagStatus": "tagged", "tagPrefixList": ["service-"], "countType": "imageCountMoreThan", "countNumber": 20}},
+            {"rulePriority": 2, "description": "job images", "action": {"type": "expire"},
+             "selection": {"tagStatus": "tagged", "tagPrefixList": ["jobs-"], "countType": "imageCountMoreThan", "countNumber": 20}}
+          ]}
+
+  # Holds user files: kept when the stack is deleted (but not when its first creation fails).
+  AttachmentBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  AttachmentBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref AttachmentBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt AttachmentBucket.Arn
+              - !Sub '${AttachmentBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # Values are written by scripts/aws-deploy.sh, never by CloudFormation, so none is in a template or a parameter.
+  AppSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub 'Variables of the ${ServiceName} service (JSON object)'
+  JobSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub 'Variables of the ${ServiceName} jobs, database owner included (JSON object)'
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref ServiceName
+      CapacityProviders: [FARGATE]
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  # For the jobs only; ECS Express Mode creates the security groups of the service itself.
+  JobSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${ServiceName} jobs: outbound only'
+      VpcId: !Ref VpcId
+
+  InfrastructureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices'
+
+  # The service cannot read the job secret, which holds the database owner's password.
+  ServiceExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref AppSecret
+
+  JobExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref AppSecret, !Ref JobSecret]
+
+  # The identity of the application code. The migration job has no role: it only talks to the database.
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: attachments
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${AttachmentBucket.Arn}/*'
+              # Without it S3 answers 403, not 404, for a missing object.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt AttachmentBucket.Arn
+        - !If
+          - HasAuditLogBucket
+          - PolicyName: audit-log
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: [s3:GetObject, s3:PutObject, s3:PutObjectRetention]
+                  Resource: !Sub 'arn:${AWS::Partition}:s3:::${AuditLogBucket}/*'
+                - Effect: Allow
+                  Action: s3:ListBucket
+                  Resource: !Sub 'arn:${AWS::Partition}:s3:::${AuditLogBucket}'
+          - !Ref AWS::NoValue
+
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  AttachmentBucket:
+    Value: !Ref AttachmentBucket
+    Export: {Name: !Sub '${AWS::StackName}-AttachmentBucket'}
+  AppSecretArn:
+    Value: !Ref AppSecret
+    Export: {Name: !Sub '${AWS::StackName}-AppSecretArn'}
+  JobSecretArn:
+    Value: !Ref JobSecret
+    Export: {Name: !Sub '${AWS::StackName}-JobSecretArn'}
+  ClusterName:
+    Value: !Ref Cluster
+    Export: {Name: !Sub '${AWS::StackName}-ClusterName'}
+  ClusterArn:
+    Value: !GetAtt Cluster.Arn
+    Export: {Name: !Sub '${AWS::StackName}-ClusterArn'}
+  LogGroup:
+    Value: !Ref LogGroup
+    Export: {Name: !Sub '${AWS::StackName}-LogGroup'}
+  JobSecurityGroup:
+    Value: !GetAtt JobSecurityGroup.GroupId
+    Export: {Name: !Sub '${AWS::StackName}-JobSecurityGroup'}
+  InfrastructureRoleArn:
+    Value: !GetAtt InfrastructureRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-InfrastructureRoleArn'}
+  ServiceExecutionRoleArn:
+    Value: !GetAtt ServiceExecutionRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-ServiceExecutionRoleArn'}
+  JobExecutionRoleArn:
+    Value: !GetAtt JobExecutionRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-JobExecutionRoleArn'}
+  TaskRoleArn:
+    Value: !GetAtt TaskRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-TaskRoleArn'}

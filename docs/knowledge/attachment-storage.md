@@ -19,9 +19,10 @@ orphan cleanup.
   display. `attachment.path` holds the storage key; REST responses carry `path: "/api/attachments/<id>"`
   instead, so a storage key never leaves the server.
 - **Private storage.** Google Cloud Storage objects are saved without an ACL (uniform bucket-level access).
-  Vercel Blob objects use `access: 'private'`. The local-disk backend (no bucket and no Blob credential) writes under
+  S3 objects are saved without an ACL too. Vercel Blob objects use `access: 'private'`. The local-disk backend (no bucket and no Blob credential) writes under
   `.uploads/` at the project root, or under `ATTACHMENT_LOCAL_DIR`; it is never under `public/`, so no file is a
-  static asset. The backend is chosen from the environment by `lib/attachment/storage.ts`: `GCS_BUCKET_NAME`, then
+  static asset. The backend is chosen from the environment by `lib/attachment/storage.ts`: `GCS_BUCKET_NAME`,
+  `ATTACHMENT_S3_BUCKET`, `ATTACHMENT_AZURE_CONTAINER` (both in [cloud-providers.md](cloud-providers.md)), then
   `ATTACHMENT_BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` (Vercel Blob), then local disk.
 - **The Blob store is addressed explicitly.** `blobTarget()` in `lib/attachment/storage.ts` resolves the store once and the
   result is passed to every `put`, `get` and `del` call, so the store in use never depends on the Vercel Blob SDK's own
@@ -48,7 +49,7 @@ orphan cleanup.
   to the same store. Store ids are compared (a token carries its id, `vercel_blob_rw_<id>_<secret>`), never secrets.
   `VERCEL_BLOB_STORE_ID` is no longer read.
 - **No silent local-disk fallback on ephemeral platforms.** Local disk is not shared between instances and is lost on
-  restart or scale-down. When `K_SERVICE` (Cloud Run) or `VERCEL` is set, `NODE_ENV` is not `development`, and neither a
+  restart or scale-down. On a hosted platform (`lib/hosted-platform.ts`: Vercel, GCP, AWS, Azure), when `NODE_ENV` is not `development` and neither a
   bucket, a Blob credential nor `ATTACHMENT_LOCAL_DIR` is configured, `storageBackend()` throws with a message naming the
   variables to set. `ATTACHMENT_LOCAL_DIR` set explicitly (for example to a mounted persistent volume) opts in to local disk.
 - **Local-disk paths are excluded from build tracing.** The local backend's paths are built at runtime from
@@ -90,6 +91,7 @@ read permission on the `user` model to see another user's avatar.
 | Backend | Delivery |
 |---------|----------|
 | Google Cloud Storage | The route authorizes first, then streams the object through the function (`createReadStream()`). No signed URL is built, so the decrypted original name travels only in the `Content-Disposition` response header and never in a URL (browser history, URL-logging proxies). |
+| Amazon S3, Azure Blob Storage | The same: the route authorizes first, then streams the object. No presigned or SAS URL is built. |
 | Vercel Blob | The route authorizes first, then streams the object through the function (`get(key, { access: 'private' })`). A presigned Blob URL honors only `validUntil` and `useCache`; it cannot set the response `Content-Disposition`, and a redirect would put the decrypted name in a URL. |
 | Local disk | The route streams the file. |
 
