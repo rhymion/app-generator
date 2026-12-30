@@ -76,6 +76,7 @@ interface DataGridClientProps<T extends BaseEntity> {
   fetchPage?: (opts: PageOpts) => Promise<PageResult<T>>;
   basePath: string;
   removeAction?: (ids: string[]) => Promise<ActionFailure | void>;
+  /** Per-row invalidate action. Its button is shown only when the user has delete permission. */
   invalidateAction?: (id: string) => Promise<void>;
   entityLabel?: string;
   displayFields?: DisplayFieldConfig<T>[];
@@ -344,12 +345,14 @@ export default function DataGridClient<T extends BaseEntity>({
     };
   });
 
+  // Invalidating requires the delete permission (the Server Action checks the same one).
+  const canInvalidate = permissions.delete && !!invalidateAction;
   const columns: GridColDef<T>[] = dataColumns;
-  if ((permissions.update && allowEdit) || invalidateAction) columns.push(
+  if ((permissions.update && allowEdit) || canInvalidate) columns.push(
     {
       field: 'actions',
       headerName: tf('actions'),
-      width: invalidateAction ? 120 : 80,
+      width: canInvalidate ? 120 : 80,
       sortable: false,
       filterable: false,
       renderCell: (params) => {
@@ -364,7 +367,7 @@ export default function DataGridClient<T extends BaseEntity>({
                 </Tooltip>
               </NextLink>
             )}
-            {invalidateAction && (
+            {canInvalidate && (
               <Tooltip title="Invalidate (irreversible)">
                 <IconButton
                   size="small"

@@ -541,7 +541,7 @@ booking:
     new:        true   # Generate create (new) page
     edit:       true   # Generate edit page
     delete:     true   # Generate delete button + handler
-    invalidate: false  # Revalidate Next.js cache after mutations (rarely needed)
+    invalidate: false  # Generate the Invalidate action (button + route); true or {enabled, handler, module}
     api:        true   # Generate REST API routes
     test:       true   # Generate Cypress E2E and API tests
   properties:
@@ -560,6 +560,9 @@ booking:
 | Any of new/edit/delete | `lib/{entity}/types.ts`, `lib/{entity}/getters.ts`, `lib/{entity}/service.ts`, `lib/{entity}/actions.ts`, `components/{entity}/FormUpsert.tsx` |
 | `api: true` | `app/api/{entity}/route.ts`, `app/api/{entity}/[id]/route.ts` |
 | `test: true` | `cypress/support/{entity}/helper.ts`, `cypress/e2e/{entity}.cy.ts`, `cypress/e2e/api/{entity}.cy.ts` (if `api: true` too) |
+
+`invalidate` uses the entity's **delete** permission: the list page shows the Invalidate button only to a user who has it,
+and the Server Action and the REST route check it again (Issue #1580).
 
 Files that are **never overwritten** (extension points):
 - `lib/{entity}/service_validation.ts`
@@ -596,6 +599,20 @@ x-generate:
 ```
 
 Use this to hide internal or irrelevant fields from the UI while keeping them in the database.
+
+### 3.2 Audit logging (`x-audit`)
+
+`x-audit: true` on an entity records its writes in `audit_log` with the actor's and the record's id, never the values:
+
+| Event | Written by |
+|---|---|
+| `<entity>:create`, `<entity>:update`, `<entity>:delete` | the generated `service.ts`, inside the write's transaction |
+| `<entity>:invalidate` | the Server Action and the REST route, after the invalidate handler succeeded; best-effort, because the handler owns its transaction |
+
+- It applies to the entity that declares it, not to an `x-view-of` view of the same model: `setting` declares its own, and a save on
+  the settings page is `setting:update` with `target_table` `user`.
+- `delete<Entity>` then takes the actor's id first: `delete<Entity>(actorId, ids)`.
+- The entity is left out of the global search unless `x-generate.search: true` ([search.md](search.md)).
 
 ---
 
