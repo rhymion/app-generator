@@ -531,7 +531,7 @@ They are fixed at build time, so a changed value needs a rebuild. The same docum
 
 **AWS** (ECS Express Mode) is opt-in with `provider: aws`. `scripts/aws-deploy.sh` creates and updates everything with CloudFormation, except the database and Redis; `aws-seed.sh`, `aws-verify.sh` and `aws-teardown.sh` go with it. See [docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md).
 
-**Azure** (Container Apps) is opt-in with `provider: azure`. `scripts/azure-deploy.sh` creates and updates everything with Bicep, except the database and Redis; `azure-seed.sh`, `azure-verify.sh` and `azure-teardown.sh` go with it. It has not been run on a real Azure subscription yet. See [docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md).
+**Azure** (Container Apps) is opt-in with `provider: azure`. `scripts/azure-deploy.sh` creates and updates everything with Bicep, except the database and Redis; `azure-seed.sh`, `azure-verify.sh` and `azure-teardown.sh` go with it. Writing audit-log copies is not confirmed on a real subscription yet. See [docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md).
 
 When GCP is enabled, `generate-code` additionally emits:
 - A multi-stage, non-root `Dockerfile` with a `HEALTHCHECK`, plus `.dockerignore`
@@ -708,7 +708,7 @@ All architectural documentation lives in `docs/knowledge/`:
 | Schema-driven textarea rows (x-ui.rows) | ✅ Implemented |
 | GCP Cloud Run deployment (x-cloud) | ✅ Implemented |
 | AWS deployment (x-cloud) | ✅ Implemented |
-| Azure deployment (x-cloud) | 🚧 Implemented, not yet run on a real subscription |
+| Azure deployment (x-cloud) | 🚧 Implemented, audit-log copies not yet confirmed on a real subscription |
 | Audit log viewer | ✅ Implemented |
 | GDPR / data protection (x-pii, anonymizeUser) | ✅ Implemented |
 | `x-gdpr-mode`, `x-retention` annotations | Schema-validated labels only; no generated effect |

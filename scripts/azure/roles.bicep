@@ -57,10 +57,32 @@ resource useAttachments 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   properties: { principalId: appPrincipalId, principalType: 'ServicePrincipal', roleDefinitionId: storageBlobDataContributor }
 }
 
-// The app's identity, because the task job writes the copies with it. Not Storage Blob Data Owner, which may shorten or
-// remove an unlocked retention.
+// The copies of the audit log (Issue #1599). An upload with a retention needs immutableStorage/runAsSuperUser, which Storage
+// Blob Data Contributor lacks. Storage Blob Data Owner has it, but may delete too. This role can neither overwrite nor delete
+// a copy. It can shorten or remove an unlocked retention, but only extend a locked one.
+resource auditCopyWriter 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (auditLog) {
+  name: guid(auditCopies.id, 'audit-copy-writer')
+  properties: {
+    // Unique in the tenant, because the name of a storage account is unique in all of Azure.
+    roleName: 'Audit-log copy writer (${auditStorageName})'
+    description: 'Read copies of the audit log and create new ones with a retention.'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [
+      {
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/immutableStorage/runAsSuperUser/action'
+        ]
+      }
+    ]
+  }
+}
+
+// The app's identity, because the task job writes the copies with it.
 resource writeAuditCopies 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (auditLog) {
-  name: guid(auditCopies.id, appPrincipalId, storageBlobDataContributor)
+  name: guid(auditCopies.id, appPrincipalId, auditCopyWriter.id)
   scope: auditCopies
-  properties: { principalId: appPrincipalId, principalType: 'ServicePrincipal', roleDefinitionId: storageBlobDataContributor }
+  properties: { principalId: appPrincipalId, principalType: 'ServicePrincipal', roleDefinitionId: auditCopyWriter.id }
 }

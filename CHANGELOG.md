@@ -62,6 +62,10 @@ the **Action** notes first.
   Postgres** (Issues #1538, #1550, #1557). **Action:** run `npm run db:add-audit-log-migration` if your migrations hold an older
   copy; a copy not yet applied, or used on Prisma Postgres, is replaced instead. See `docs/knowledge/audit-log-append-only.md`
   ("Putting the SQL into a migration").
+- **Audit-log copies on Azure no longer fail with 403** (Issue #1599): the app gets a custom role that may set a retention, and may not
+  overwrite or delete a copy. Not yet confirmed on a real subscription. **Action:** if you already deployed with
+  `AUDIT_LOG_AZURE_RETENTION_DAYS`, deploy again with an account that may create roles, and remove the old role assignment. See
+  `docs/knowledge/azure-deployment.md` ("Audit-log copies").
 - **`aws-deploy.sh` prints why a stack failed** (Issues #1581, #1591) and what to do next. See
   `docs/knowledge/aws-deployment.md` ("When something fails").
 - **Next.js scripts keep the CSP nonce when an enforced policy is sent next to the report-only one** (Issue #1123). See

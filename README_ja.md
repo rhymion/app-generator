@@ -511,7 +511,7 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 
 **AWS**（ECS Express Mode）は `provider: aws` でオプトインします。`scripts/aws-deploy.sh` が、データベースと Redis を除くすべてを CloudFormation で作成・更新します。`aws-seed.sh`、`aws-verify.sh`、`aws-teardown.sh` も付属します。[docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md) を参照してください。
 
-**Azure**（Container Apps）は `provider: azure` でオプトインします。`scripts/azure-deploy.sh` が、データベースと Redis を除くすべてを Bicep で作成・更新します。`azure-seed.sh`、`azure-verify.sh`、`azure-teardown.sh` も付属します。実際の Azure サブスクリプションではまだ実行していません。[docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md) を参照してください。
+**Azure**（Container Apps）は `provider: azure` でオプトインします。`scripts/azure-deploy.sh` が、データベースと Redis を除くすべてを Bicep で作成・更新します。`azure-seed.sh`、`azure-verify.sh`、`azure-teardown.sh` も付属します。監査ログのコピーの書き込みは、実際のサブスクリプションではまだ確認していません。[docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md) を参照してください。
 
 GCP を有効化すると、`generate-code` は追加で以下を生成します:
 - `HEALTHCHECK` 付きのマルチステージ・non-root `Dockerfile` および `.dockerignore`
@@ -687,7 +687,7 @@ app-generator/
 | スキーマ駆動テキストエリア行数（x-ui.rows） | ✅ 実装済み |
 | GCP Cloud Run デプロイ（x-cloud） | ✅ 実装済み |
 | AWS デプロイ（x-cloud） | ✅ 実装済み |
-| Azure デプロイ（x-cloud） | 🚧 実装済み、実サブスクリプションでは未実行 |
+| Azure デプロイ（x-cloud） | 🚧 実装済み、監査ログのコピーは実サブスクリプションで未確認 |
 | 監査ログビューア | ✅ 実装済み |
 | GDPR / データ保護（x-pii, anonymizeUser） | ✅ 実装済み |
 | `x-gdpr-mode`・`x-retention` 注釈 | スキーマ検証のみのラベル。生成物への効果なし |
