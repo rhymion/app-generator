@@ -49,6 +49,12 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   without a message. **Action:** correct the block, or remove it for Vercel.
 - **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run: it refuses
   a database or Redis URL without TLS and attachments on the container's own disk. **Action:** see `docs/knowledge/cloud-providers.md`.
+- **The Content Security Policy is enforced on GCP, AWS, Azure and every other production server except Vercel** (Issue #1123). It was
+  report-only: the browser now blocks scripts, styles, images and connections the policy does not allow. **Action:** list the external
+  origins your pages use in `CSP_EXTRA_SCRIPT_SRC` / `CSP_EXTRA_STORAGE_SRC`, and give hand-written inline `<script>` / `<style>`
+  elements the nonce. `CSP_MODE=report-only` turns blocking off; `gcp-deploy.sh` forwards all three variables. On Vercel the full
+  policy stays report-only, and only inline event handlers, plugins, `<base>`, forms posting to another origin and framing are
+  blocked. See `docs/knowledge/content-security-policy.md`.
 - **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
   `prj/app/favicon.ico` to `prj/public/favicon.ico`.
 - **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
@@ -61,6 +67,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `delete<Entity>(actorId, ids)`.
 - **Invalidating a record of an `x-audit` entity is recorded** as `<entity>:invalidate`, from the button and the REST route. See
   `docs/knowledge/schema-yaml-configuration.md` §3.2.
+- **`@prisma/adapter-better-sqlite3` is no longer installed**; nothing used it. **Action:** if your own code imports it, declare it in
+  `prj/package.extra.json`. See `docs/knowledge/prj-sync-package-extra.md`.
 
 ### Fixed
 - **The cross-entity search uses indexes on child tables too** (Issue #1590): embedded, `x-bridge` and flattened children searched
@@ -72,6 +80,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 - **`aws-deploy.sh` prints the cause when a stack fails before any resource is created** (Issue #1591), and stops at a stack in
   `ROLLBACK_COMPLETE` with the reason and the commands that delete it. See `docs/knowledge/aws-deployment.md` ("When something fails").
 - **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563) when the content is the same.
+- **Next.js scripts keep the CSP nonce when an enforced `Content-Security-Policy` is sent next to the report-only one** (Issue #1123).
+  Next.js reads the nonce from the enforced header, which had none; this is the likely cause of the `script-src-elem` / `inline`
+  reports on Vercel. See `docs/knowledge/content-security-policy.md` ("An enforced header must carry the nonce").
 - **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already
   refused the action without it.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
@@ -95,6 +106,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
 - **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
 - **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
+
+### Internal
+- Dependabot ignores Prisma major version updates until the Prisma 8 migration is done. See `docs/knowledge/prisma-8-migration.md`.
 
 ## [9.0.0] - 2026-12-18
 ### Breaking

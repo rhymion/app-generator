@@ -790,4 +790,4 @@ A route answers with the caller-facing text of the app's own typed errors (`AppE
 
 ## Secret comparison and response headers
 
-Compare bearer or shared secrets with `secretsEqual()` (`lib/_secret_compare.ts`), never with `===`; `code_generator/tests/test_secret_comparison_static.py` enforces this. Default security response headers come from `lib/security-headers.ts` (wired in `next.config.ts`, checked by `cypress/e2e/api/security_headers.cy.ts`). The only Content-Security-Policy directive sent is `frame-ancestors 'none'`.
+Compare bearer or shared secrets with `secretsEqual()` (`lib/_secret_compare.ts`), never with `===`; `code_generator/tests/test_secret_comparison_static.py` enforces this. Default security response headers come from `lib/security-headers.ts` (wired in `next.config.ts`, checked by `cypress/e2e/api/security_headers.cy.ts`). They include `Content-Security-Policy: frame-ancestors 'none'`; for pages `proxy.ts` replaces it with a fuller policy (`docs/knowledge/content-security-policy.md`).
