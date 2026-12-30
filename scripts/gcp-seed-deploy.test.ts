@@ -164,6 +164,16 @@ describe('gcp-deploy.sh database step and role', () => {
     expect(serviceSecret(run('gcp-deploy.sh', { ...switched, SWITCH_TO_APP_ROLE: 'false' }).calls)).toBe('app-database-url');
   });
 
+  it('forwards the Content Security Policy settings only when they are set', () => {
+    const envVars = (env: Record<string, string>) =>
+      deployCall(run('gcp-deploy.sh', env).calls)!.find((a) => a.startsWith('--set-env-vars='))!;
+    expect(envVars({})).not.toContain('CSP_');
+    // A comma separates variables in the flag, so a comma-separated list is passed with spaces.
+    expect(envVars({ CSP_MODE: 'report-only', CSP_EXTRA_SCRIPT_SRC: 'https://a.example,https://b.example' })).toMatch(
+      /,CSP_MODE=report-only,CSP_EXTRA_SCRIPT_SRC=https:\/\/a\.example https:\/\/b\.example$/,
+    );
+  });
+
   it('does not take an unreadable service for a new one, nor switch without the secret', () => {
     const denied = run('gcp-deploy.sh', { FAKE_NO_SERVICE: 'ERROR: PERMISSION_DENIED' });
     expect(denied.status).toBe(1);
