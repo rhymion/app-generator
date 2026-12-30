@@ -57,6 +57,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   Update any log filter that matches the old text.
 
 ### Fixed
+- **Pages no longer log `Failed to decode downloaded font`** (Issue #1588). The Inconsolata files were error pages, so the font never loaded; they
+  and its `@font-face` rules are gone, and the look stays the same.
 - **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563) when the content is the same.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
   (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
