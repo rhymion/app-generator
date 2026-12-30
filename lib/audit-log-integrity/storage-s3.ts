@@ -11,7 +11,15 @@
  */
 import type { AuditLogStorage } from './storage';
 
+export class S3PreconditionFailedError extends Error {
+  constructor(key: string) {
+    super(`Object ${key} already exists`);
+    this.name = 'S3PreconditionFailedError';
+  }
+}
+
 export type S3ObjectLockClient = {
+  /** Throws `S3PreconditionFailedError` when an object with this key exists (`IfNoneMatch: '*'`). */
   putObject(params: {
     Bucket: string;
     Key: string;
@@ -56,25 +64,36 @@ export class S3ObjectLockStorage implements AuditLogStorage {
 
   async put(key: string, body: string): Promise<void> {
     const existing = await this.get(key);
-    if (existing !== null) {
-      if (existing === body) return;
-      throw new Error(`Refusing to overwrite ${key}: stored content differs (write-once storage)`);
-    }
+    if (existing !== null) return this.compare(key, existing, body);
     const retainUntil = new Date(this.now().getTime() + this.retentionDays * 24 * 60 * 60 * 1000);
-    await this.client.putObject({
-      Bucket: this.bucket,
-      Key: key,
-      Body: body,
-      ContentType: 'application/json',
-      ObjectLockMode: 'COMPLIANCE',
-      ObjectLockRetainUntilDate: retainUntil,
-      IfNoneMatch: '*',
-      ...this.ownerParam(),
-    });
+    try {
+      await this.client.putObject({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentType: 'application/json',
+        ObjectLockMode: 'COMPLIANCE',
+        ObjectLockRetainUntilDate: retainUntil,
+        IfNoneMatch: '*',
+        ...this.ownerParam(),
+      });
+    } catch (err) {
+      if (!(err instanceof S3PreconditionFailedError)) throw err;
+      // Another writer created the object between our read and our write.
+      const raced = await this.get(key);
+      if (raced === null) throw err;
+      this.compare(key, raced, body);
+    }
   }
 
   get(key: string): Promise<string | null> {
     return this.client.getObject({ Bucket: this.bucket, Key: key, ...this.ownerParam() });
+  }
+
+  private compare(key: string, existing: string, body: string): void {
+    if (existing !== body) {
+      throw new Error(`Refusing to overwrite ${key}: stored content differs (write-once storage)`);
+    }
   }
 
   private ownerParam(): { ExpectedBucketOwner?: string } {
@@ -97,7 +116,12 @@ export async function createS3ObjectLockStorageFromEnv(env: Record<string, strin
   const s3 = new sdk.S3Client({ region });
   const client: S3ObjectLockClient = {
     async putObject(params) {
-      await s3.send(new sdk.PutObjectCommand(params));
+      try {
+        await s3.send(new sdk.PutObjectCommand(params));
+      } catch (err) {
+        if ((err as { name?: string }).name === 'PreconditionFailed') throw new S3PreconditionFailedError(params.Key);
+        throw err;
+      }
     },
     async getObject(params) {
       try {

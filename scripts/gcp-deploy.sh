@@ -279,6 +279,8 @@ for _var in CSP_MODE CSP_EXTRA_SCRIPT_SRC CSP_EXTRA_STORAGE_SRC; do
   fi
 done
 
+# The startup probe renders the login page before the first visitor comes, because the first render is slow (Issue
+# #1587). The page needs no session and no database query. The delay lets the port open before the first check.
 run gcloud run deploy "${SERVICE_NAME}" \
   --image="${SERVICE_IMAGE_TAG}" \
   --region="${REGION}" \
@@ -286,6 +288,7 @@ run gcloud run deploy "${SERVICE_NAME}" \
   --set-secrets="DATABASE_URL=${SERVICE_DB_SECRET}:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest" \
   --set-env-vars="${_DEPLOY_ENV_VARS}" \
   --no-invoker-iam-check \
+  --startup-probe="httpGet.path=/ja/login,httpGet.port=8080,initialDelaySeconds=4,periodSeconds=15,timeoutSeconds=15,failureThreshold=8" \
   --min-instances=0 \
   --max-instances=10
 

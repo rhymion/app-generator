@@ -21,8 +21,8 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
    usable index coexist with the old, now-dead bare-column index below
    without a blocking DROP; removing the old index is a separate, non-urgent
    follow-up. #}
-{% for entity in search_entities %}
-{% for field in entity.text_fields %}
+{% for entity in gin_index_entities %}
+{% for field in entity.legacy_trgm_fields %}
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_{{ entity.model }}_{{ field }}_gin_trgm"
   ON "{{ entity.model }}" USING GIN ("{{ field }}" gin_trgm_ops);
 {% endfor %}
@@ -30,7 +30,8 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_{{ entity.model }}_{{ field }}_gin_
 {# `_v2` indexes: one per column however many features name it. The list panel
    search box shares them with the cross-entity search (gin_index_entities,
    generate.py), and a non-search entity gets one only for a column declared
-   `x-trigram-filter: true`. #}
+   `x-trigram-filter: true`. A child table searched through its parent gets
+   them too (Issue #1590), but no bare-column index above. #}
 {% for entity in gin_index_entities %}
 {% for field in entity.trgm_index_fields %}
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_{{ entity.model }}_{{ field }}_gin_trgm_v2"
@@ -43,7 +44,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_{{ entity.model }}_{{ field }}_gin_
 -- of the search predicate, not the to_tsvector(...) @@ plainto_tsquery(...)
 -- half. Expression must match search_helpers.ts.jinja2's WHERE clause
 -- verbatim (same COALESCE/concat shape) for the planner to recognize it.
-{% for entity in search_entities %}
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_{{ entity.model }}_tsv_gin"
-  ON "{{ entity.model }}" USING GIN (to_tsvector('simple', COALESCE({{ entity.ts_vector_fields_sql }}, '')));
+{% for index in tsv_indexes %}
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "{{ index.name }}"
+  ON "{{ index.model }}" USING GIN (to_tsvector('simple', COALESCE({{ index.ts_vector_fields_sql }}, '')));
 {% endfor %}

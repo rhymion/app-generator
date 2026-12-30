@@ -91,6 +91,7 @@ _app_role_ensure_url() {
       return 0
     fi
   done
+  command -v openssl >/dev/null || { echo "ERROR: Required command not found: openssl (needed to generate a password)" >&2; exit 1; }
   password="$(openssl rand -hex 32)"
   _env_file_set "$name" "$(_app_role_url "$base" "$password")"
   echo "  ${name}: generated a password for ${APP_DB_ROLE} and saved the connection string to .env.production.local."
@@ -105,6 +106,7 @@ _app_role_rotate_url() {
     return 1
   fi
   endpoint="$(_db_url_endpoint "$old")"
+  command -v openssl >/dev/null || { echo "ERROR: Required command not found: openssl (needed to generate a password)" >&2; exit 1; }
   password="$(openssl rand -hex 32)"
   for var in "${_APP_URL_VARS[@]}"; do
     if [[ -n "${!var:-}" && "$(_db_url_endpoint "${!var}")" == "$endpoint" ]]; then

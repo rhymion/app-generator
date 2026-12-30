@@ -32,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const nonce = (await headers()).get(CSP_NONCE_HEADER) ?? undefined;
   return (
     <html lang={locale}>
-      <body style={{ fontFamily: "'Inconsolata', 'Courier New', monospace" }}>
+      <body style={{ fontFamily: "'Courier New', monospace" }}>
         <AppRouterCacheProvider options={{ nonce }}>
           {/* Client components that render their own inline <style> (MUI X DataGrid) read it here. */}
           <CspNonceProvider nonce={nonce}>{children}</CspNonceProvider>

@@ -5,8 +5,8 @@
 //   npm run audit-log:digest -- export-month YYYY-MM   export a month to storage (retention procedure)
 //   npm run audit-log:digest -- ensure-partitions  create the current and next month partitions (table owner)
 //
-// Storage is a local directory (AUDIT_LOG_STORAGE_DIR) for tests and local runs. A
-// deployment replaces it with a write-once bucket by implementing AuditLogStorage.
+// Storage is a local directory (AUDIT_LOG_STORAGE_DIR), for tests and local runs only. A deployment runs the
+// scheduled tasks instead, which write to a write-once bucket.
 import path from 'node:path';
 import { loadEnvConfig } from '@next/env';
 loadEnvConfig(path.resolve(process.cwd()), process.env.NODE_ENV !== 'production');
@@ -15,25 +15,24 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { pinSslModeVerifyFull } from '../lib/db-url';
 import { closeAuditLogPeriods, verifyAuditLogDigests } from '../lib/audit-log-integrity/digest';
 import { archiveRowSource, exportAuditLogMonth } from '../lib/audit-log-integrity/partition-export';
-import { LocalDirectoryStorage } from '../lib/audit-log-integrity/storage';
+import { localDirectoryStorageFromEnv } from '../lib/audit-log-integrity/storage';
 
 async function main(): Promise<number> {
   const [command, arg] = process.argv.slice(2);
   const rawConnectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (!rawConnectionString) throw new Error('DATABASE_URL is required.');
-  const storageDir = process.env.AUDIT_LOG_STORAGE_DIR;
-  if (!storageDir && command !== 'ensure-partitions') throw new Error('AUDIT_LOG_STORAGE_DIR is required.');
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: pinSslModeVerifyFull(rawConnectionString) }) });
   try {
-    const storage = new LocalDirectoryStorage(path.resolve(storageDir ?? '.'));
     switch (command) {
       case 'close': {
+        const storage = localDirectoryStorageFromEnv();
         const closed = await closeAuditLogPeriods(prisma, storage);
         console.log(`closed ${closed.length} period(s)`);
         return 0;
       }
       case 'verify': {
+        const storage = localDirectoryStorageFromEnv();
         const result = await verifyAuditLogDigests(prisma, storage, { archiveRowSource: archiveRowSource(storage) });
         console.log(`checked ${result.periodsChecked} period(s)`);
         for (const p of result.problems) console.error(`MISMATCH ${p.period_start} ${p.kind}: ${p.detail}`);
@@ -41,7 +40,7 @@ async function main(): Promise<number> {
       }
       case 'export-month': {
         if (!arg) throw new Error('Usage: export-month YYYY-MM');
-        const exported = await exportAuditLogMonth(prisma, storage, arg);
+        const exported = await exportAuditLogMonth(prisma, localDirectoryStorageFromEnv(), arg);
         console.log(`exported ${exported.rowCount} row(s) to ${exported.key} (sha256 ${exported.sha256})`);
         return 0;
       }

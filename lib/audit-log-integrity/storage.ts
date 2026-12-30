@@ -9,6 +9,7 @@
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { hostedPlatform } from '../hosted-platform';
 
 export interface AuditLogStorage {
   /**
@@ -54,4 +55,21 @@ export class LocalDirectoryStorage implements AuditLogStorage {
       throw err;
     }
   }
+}
+
+/**
+ * The storage in the directory AUDIT_LOG_STORAGE_DIR. Refused on a hosted platform, where the disk is lost with the
+ * container: `close` would record a digest whose copy is gone, and `verify` would report `storage_missing` for that
+ * period from then on, also after real storage is configured.
+ */
+export function localDirectoryStorageFromEnv(env: Record<string, string | undefined> = process.env): LocalDirectoryStorage {
+  if (!env.AUDIT_LOG_STORAGE_DIR) throw new Error('AUDIT_LOG_STORAGE_DIR is required.');
+  const platform = env.NODE_ENV === 'development' ? null : hostedPlatform(env);
+  if (platform) {
+    throw new Error(
+      `AUDIT_LOG_STORAGE_DIR is for tests and local runs, not for a hosted platform (${platform}), whose disk is not kept. ` +
+        'Use AUDIT_LOG_GCS_BUCKET, AUDIT_LOG_S3_BUCKET or AUDIT_LOG_AZURE_CONTAINER.',
+    );
+  }
+  return new LocalDirectoryStorage(path.resolve(env.AUDIT_LOG_STORAGE_DIR));
 }

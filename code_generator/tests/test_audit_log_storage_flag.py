@@ -22,7 +22,7 @@ from validate import SchemaValidationError, audit_log_storage_enabled, validate_
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'decimal_gate'
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ADAPTER_MARKERS = ('storage-gcs', 'storage-s3', '@google-cloud/storage', '@aws-sdk/client-s3')
+ADAPTER_MARKERS = ('audit-log-integrity/storage', '@google-cloud/storage', '@aws-sdk/client-s3', '@azure/storage-blob')
 
 
 def _build(tmp_path: Path, value) -> Path:
@@ -66,6 +66,12 @@ def test_flag_true_generates_factory_and_jobs(out_true):
     factory = (out_true / 'lib' / 'audit-log-ops' / 'storage-factory.ts').read_text()
     assert 'createAuditLogStorageFromEnv' in factory
     assert 'Audit log storage is not configured' in factory
+    # The first one set wins; the local directory comes last.
+    order = [factory.index(f'if (env.{name})') for name in (
+        'AUDIT_LOG_GCS_BUCKET', 'AUDIT_LOG_S3_BUCKET', 'AUDIT_LOG_AZURE_CONTAINER', 'AUDIT_LOG_STORAGE_DIR')]
+    assert order == sorted(order)
+    # Not `new LocalDirectoryStorage`: this function refuses a hosted platform's disk.
+    assert 'return localDirectoryStorageFromEnv(env)' in factory
     assert (out_true / 'lib' / 'audit-log-ops' / 'jobs.ts').exists()
 
 
@@ -102,10 +108,11 @@ def test_only_the_generated_factory_imports_the_adapters():
     allowed = {
         'lib/audit-log-integrity/storage-gcs.ts', 'lib/audit-log-integrity/storage-s3.ts',
         'lib/audit-log-integrity/storage-gcs.test.ts', 'lib/audit-log-integrity/storage-s3.test.ts',
+        'lib/audit-log-integrity/storage-azure.ts', 'lib/audit-log-integrity/storage-azure.test.ts',
         'lib/audit-log-integrity/storage-env.test.ts',
         'code_generator/templates/audit_log_storage_factory.ts.jinja2',
     }
-    pattern = re.compile(r"audit-log-integrity/storage-(gcs|s3)|from '\./storage-(gcs|s3)'")
+    pattern = re.compile(r"audit-log-integrity/storage-(gcs|s3|azure)|from '\./storage-(gcs|s3|azure)'")
     tracked = subprocess.run(
         ['git', 'ls-files', 'app', 'lib', 'components', 'scripts', 'code_generator/templates', 'test'],
         cwd=REPO_ROOT, capture_output=True, text=True, check=True,
@@ -123,8 +130,10 @@ def test_only_the_generated_factory_imports_the_adapters():
 def test_sdks_are_loaded_by_literal_dynamic_import_without_webpack_ignore():
     gcs = (REPO_ROOT / 'lib/audit-log-integrity/storage-gcs.ts').read_text()
     s3 = (REPO_ROOT / 'lib/audit-log-integrity/storage-s3.ts').read_text()
+    azure = (REPO_ROOT / 'lib/audit-log-integrity/storage-azure.ts').read_text()
+    assert "await import('@azure/storage-blob')" in azure and "await import('@azure/identity')" in azure
     assert "await import('@google-cloud/storage')" in gcs
     assert "await import('@aws-sdk/client-s3')" in s3
-    for text in (gcs, s3):
+    for text in (gcs, s3, azure):
         assert not re.search(r'import\(\s*/\*\s*webpackIgnore', text)
-        assert not re.search(r'^\s*import\s+[^;]*from\s+[\'"](@google-cloud/storage|@aws-sdk/client-s3)[\'"]', text, re.M)
+        assert not re.search(r'^\s*import\s+(?!type\b)[^;]*from\s+[\'"](@google-cloud/storage|@aws-sdk/client-s3|@azure/[\w-]+)[\'"]', text, re.M)

@@ -1,5 +1,5 @@
 """
-Dockerfile and .dockerignore are generated for x-cloud:gcp and for any schema that declares scheduled tasks,
+Dockerfile and .dockerignore are generated for every x-cloud provider and for any schema that declares scheduled tasks,
 independent of x-cloud.provider (Issue #1029), so scripts/gcp-task-runner.sh can build the task-runner image
 for an app deployed on Vercel.
 
@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 import cleanup
+from cloud_config import CONTAINER_PROVIDERS
 from build_user_schema import build_user_schema
 from generate import generate
 from manifest import MANIFEST_FILENAME
@@ -27,7 +28,7 @@ FIXTURE = FIXTURES / 'mobile_entity_gate'
 _TASKS = [{'task_id': 'nightly_task', 'handler': 'runNightly'}]
 
 
-def _build(tmp_path: Path, scheduled: bool, x_cloud=None) -> Path:
+def _build(tmp_path: Path, scheduled: bool | list, x_cloud=None) -> Path:
     fixture = FIXTURE
     prisma_dir = tmp_path / 'prisma'
     prisma_dir.mkdir(parents=True)
@@ -38,7 +39,7 @@ def _build(tmp_path: Path, scheduled: bool, x_cloud=None) -> Path:
     schema.pop('x-cloud', None)
     schema.pop('x-scheduled-tasks', None)
     if scheduled:
-        schema['x-scheduled-tasks'] = _TASKS
+        schema['x-scheduled-tasks'] = _TASKS if scheduled is True else scheduled
     if x_cloud is not None:
         schema['x-cloud'] = x_cloud
     intermediate.write_text(yaml.safe_dump(schema))
@@ -90,8 +91,28 @@ def test_no_scheduled_tasks_and_no_x_cloud_generates_neither_file(tmp_path):
     assert not (out / '.dockerignore').exists()
 
 
-def test_x_cloud_gcp_still_generates_both_files_and_gcp_output(tmp_path):
-    out = _build(tmp_path, False, {'enabled': True, 'provider': 'gcp'})
+@pytest.mark.parametrize('provider', sorted(CONTAINER_PROVIDERS))
+def test_every_container_provider_gets_the_same_container_output(tmp_path, provider):
+    (tmp_path / 'next.config.ts').write_text('const nextConfig: NextConfig = {\n};\n')
+    (tmp_path / 'vercel.json').write_text('{}\n')
+    tasks = [{**_TASKS[0], 'interval': '0 3 * * *'}]
+    out = _build(tmp_path, tasks, {'enabled': True, 'provider': provider})
+    assert "output: 'standalone'," in (out / 'next.config.ts').read_text()
+    assert 'crons' not in (out / 'vercel.json').read_text()
+
+
+@pytest.mark.parametrize('x_cloud', [None, {'enabled': False, 'provider': 'aws'}])
+def test_vercel_deployment_gets_crons_and_no_standalone_output(tmp_path, x_cloud):
+    (tmp_path / 'next.config.ts').write_text('const nextConfig: NextConfig = {\n};\n')
+    (tmp_path / 'vercel.json').write_text('{}\n')
+    out = _build(tmp_path, [{**_TASKS[0], 'interval': '0 3 * * *'}], x_cloud)
+    assert 'standalone' not in (out / 'next.config.ts').read_text()
+    assert 'crons' in (out / 'vercel.json').read_text()
+
+
+@pytest.mark.parametrize('provider', sorted(CONTAINER_PROVIDERS))
+def test_x_cloud_generates_both_files_without_scheduled_tasks(tmp_path, provider):
+    out = _build(tmp_path, False, {'enabled': True, 'provider': provider})
     assert (out / 'Dockerfile').exists()
     assert (out / '.dockerignore').exists()
     # Files are read through the one authorized route; no GCS-specific proxy route exists any more.

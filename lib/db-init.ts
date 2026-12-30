@@ -63,6 +63,11 @@ const SEARCH_INDEXES: SearchIndex[] = [
   { name: 'idx_organization_name_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_organization_name_gin_trgm_v2" ON "organization" USING GIN ((COALESCE("name", '')) gin_trgm_ops)` },
   { name: 'idx_organization_description_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_organization_description_gin_trgm_v2" ON "organization" USING GIN ((COALESCE("description", '')) gin_trgm_ops)` },
   { name: 'idx_dashboard_name_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_name_gin_trgm_v2" ON "dashboard" USING GIN ((COALESCE("name", '')) gin_trgm_ops)` },
+  { name: 'idx_dashboard_widget_name_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_name_gin_trgm_v2" ON "dashboard_widget" USING GIN ((COALESCE("name", '')) gin_trgm_ops)` },
+  { name: 'idx_dashboard_widget_entity_name_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_entity_name_gin_trgm_v2" ON "dashboard_widget" USING GIN ((COALESCE("entity_name", '')) gin_trgm_ops)` },
+  { name: 'idx_dashboard_widget_group_by_field_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_group_by_field_gin_trgm_v2" ON "dashboard_widget" USING GIN ((COALESCE("group_by_field", '')) gin_trgm_ops)` },
+  { name: 'idx_dashboard_widget_series_field_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_series_field_gin_trgm_v2" ON "dashboard_widget" USING GIN ((COALESCE("series_field", '')) gin_trgm_ops)` },
+  { name: 'idx_dashboard_widget_value_field_gin_trgm_v2', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_value_field_gin_trgm_v2" ON "dashboard_widget" USING GIN ((COALESCE("value_field", '')) gin_trgm_ops)` },
   // Issue #725 fix (c): a separate GIN index on the to_tsvector(...)
   // expression itself — the trigram indexes above only ever back the
   // similarity()/% and ILIKE halves of the search predicate, not the
@@ -84,6 +89,13 @@ const SEARCH_INDEXES: SearchIndex[] = [
   // search_helpers.ts.jinja2's WHERE clause verbatim for the planner to
   // recognize it.
   { name: 'idx_dashboard_tsv_gin', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_tsv_gin" ON "dashboard" USING GIN (to_tsvector('simple', COALESCE(COALESCE(name, ''), '')))` },
+  // Issue #725 fix (c): a separate GIN index on the to_tsvector(...)
+  // expression itself — the trigram indexes above only ever back the
+  // similarity()/% and ILIKE halves of the search predicate, not the
+  // to_tsvector(...) @@ plainto_tsquery(...) half. Expression must match
+  // search_helpers.ts.jinja2's WHERE clause verbatim for the planner to
+  // recognize it.
+  { name: 'idx_dashboard_widget_tsv_gin', create: () => prisma.$executeRaw`CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_tsv_gin" ON "dashboard_widget" USING GIN (to_tsvector('simple', COALESCE(COALESCE(name, '') || ' ' || COALESCE(entity_name, '') || ' ' || COALESCE(group_by_field, '') || ' ' || COALESCE(series_field, '') || ' ' || COALESCE(value_field, ''), '')))` },
 ];
 
 // Catalog columns such as pg_indexes.indexname and pg_extension.extname are of

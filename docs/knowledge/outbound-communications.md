@@ -23,11 +23,14 @@ upload components load their URLs in the browser and never reach the optimizer.
 | PostgreSQL | always | `DATABASE_URL` | the host in the URL |
 | Redis (rate limiting) | when `REDIS_URL` is set; otherwise an in-memory limiter is used | `REDIS_URL` | the host in the URL |
 | Google Cloud Storage (attachments) | when `GCS_BUCKET_NAME` is set | `GCS_BUCKET_NAME` | the `@google-cloud/storage` SDK default (`storage.googleapis.com`) |
-| Vercel Blob (attachments) | when `ATTACHMENT_BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` is set and `GCS_BUCKET_NAME` is not | those variables | the `@vercel/blob` SDK default |
+| Amazon S3 (attachments) | when `ATTACHMENT_S3_BUCKET` is set and `GCS_BUCKET_NAME` is not | `ATTACHMENT_S3_*` | the `@aws-sdk/client-s3` default for the region; the container's credential endpoint |
+| Azure Blob Storage (attachments) | when `ATTACHMENT_AZURE_CONTAINER` is set and neither bucket above is | `ATTACHMENT_AZURE_*` | the host in `ATTACHMENT_AZURE_ACCOUNT_URL`; the managed identity endpoint, through `@azure/identity` |
+| Vercel Blob (attachments) | when `ATTACHMENT_BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` is set and none of the three above is | those variables | the `@vercel/blob` SDK default |
 | Local disk (attachments) | otherwise | `ATTACHMENT_LOCAL_DIR` | none (no network) |
 | Google Cloud Storage (audit-log copies) | when `AUDIT_LOG_GCS_BUCKET` is set | `AUDIT_LOG_GCS_*` | SDK default, or `AUDIT_LOG_GCS_ENDPOINT` (a local emulator) |
 | Google token exchange | with `AUDIT_LOG_GCS_AUTH=vercel-oidc` | `GCP_*` workload-identity variables | `sts.googleapis.com`, `iamcredentials.googleapis.com` |
 | Amazon S3 (audit-log copies) | when `AUDIT_LOG_S3_BUCKET` is set | `AUDIT_LOG_S3_*` | the `@aws-sdk/client-s3` default for `AUDIT_LOG_S3_REGION` |
+| Azure Blob Storage (audit-log copies) | when `AUDIT_LOG_AZURE_CONTAINER` is set and neither bucket above is | `AUDIT_LOG_AZURE_*` | the host in `AUDIT_LOG_AZURE_ACCOUNT_URL`; the managed identity endpoint, through `@azure/identity` |
 | Google sign-in | when `google` is listed in the site's auth providers and `GOOGLE_CLIENT_ID` is set | `siteConfig.auth.providers` | Google's OpenID Connect endpoints, through Auth.js |
 | SMTP server (mail) | when `SMTP_URL` is set; only flows that need `x-generator.email-verification.enabled` send mail today: self-registration, password reset and the verified email change | `SMTP_URL`, `MAIL_FROM` | the host in the URL |
 | Have I Been Pwned (password breach check) | only with `PASSWORD_BREACH_CHECK=hibp`, when a password is set | `PASSWORD_BREACH_CHECK`, `PASSWORD_BREACH_CHECK_URL` | `api.pwnedpasswords.com` (range API; only 5 hex characters of the password's SHA-1 are sent), or the mirror in the URL |
@@ -51,6 +54,8 @@ These run on the operator's machine or in a CI job, not in the application:
 | `scripts/vercel-setup.sh` | `api.vercel.com`, `api.upstash.com`, and whatever the Vercel CLI contacts |
 | `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | `api.upstash.com`, Google Cloud APIs through `gcloud` |
 | `scripts/gcp-task-runner-config.sh` | `run.googleapis.com` (Cloud Run Jobs) |
+| `scripts/aws-*.sh` | AWS APIs through the `aws` CLI, and the ECR registry through `docker` |
+| `scripts/azure-*.sh` | Azure Resource Manager and the sign-in service through the `az` CLI (which downloads the Bicep compiler on first use), and the container registry through `docker` |
 
 ## Egress restriction
 
@@ -62,6 +67,9 @@ is a platform setting the operator applies to the destinations in the table abov
   and Redis hosts are whatever the operator put in the two URLs.
 - On Google Cloud, outbound traffic from Cloud Run is controlled through the service's VPC egress configuration and the
   VPC firewall or Cloud NAT behind it; this repository configures none of them.
+- On AWS, the security groups allow all outbound traffic; restrict them in EC2. This repository configures nothing narrower.
+- On Azure, the Container Apps environment has unrestricted outbound traffic; restricting it needs an environment in your own virtual network,
+  which `azure-deploy.sh` does not create.
 - On Vercel, the project's outbound network settings are managed in the Vercel dashboard; this repository configures
   none of them.
 - Whichever platform is used, include the token-exchange hosts when `AUDIT_LOG_GCS_AUTH=vercel-oidc` is on, and the
