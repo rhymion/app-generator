@@ -1,13 +1,14 @@
 // Fail-fast checks that the database and Redis connection strings are protected in transit.
 //
-// The checks apply only to a hosted production deployment: the platform sets K_SERVICE (Cloud Run)
-// or VERCEL, and NODE_ENV is "production". Local development, `next start` against a Docker
-// database (the e2e gates) and CI never set those variables, so plain connections stay allowed there.
+// The checks apply only to a hosted production deployment: lib/hosted-platform.ts recognizes the platform
+// and NODE_ENV is "production". Local development, `next start` against a Docker database (the e2e gates)
+// and CI run on no such platform, so plain connections stay allowed there.
+import { hostedPlatform } from './hosted-platform';
 
 export type TransportEnv = Record<string, string | undefined>;
 
 export function isHostedProduction(env: TransportEnv = process.env): boolean {
-  return env.NODE_ENV === 'production' && Boolean(env.K_SERVICE || env.VERCEL);
+  return env.NODE_ENV === 'production' && hostedPlatform(env) !== null;
 }
 
 const TLS_SSLMODES = new Set(['require', 'verify-ca', 'verify-full', 'prefer']);

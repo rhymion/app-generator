@@ -33,6 +33,47 @@ vi.mock('@google-cloud/storage', () => ({
   },
 }));
 
+const s3 = vi.hoisted(() => ({ send: vi.fn(), configs: [] as unknown[] }));
+vi.mock('@aws-sdk/client-s3', () => {
+  class Command {
+    constructor(readonly input: Record<string, unknown>) {}
+  }
+  return {
+    S3Client: class {
+      send = s3.send;
+      constructor(config: unknown) {
+        s3.configs.push(config);
+      }
+    },
+    PutObjectCommand: class PutObjectCommand extends Command {},
+    GetObjectCommand: class GetObjectCommand extends Command {},
+    DeleteObjectCommand: class DeleteObjectCommand extends Command {},
+  };
+});
+
+const azure = vi.hoisted(() => ({
+  uploadData: vi.fn(),
+  deleteIfExists: vi.fn(),
+  download: vi.fn(),
+  opened: [] as string[],
+  keys: [] as string[],
+}));
+vi.mock('@azure/identity', () => ({ DefaultAzureCredential: class {} }));
+vi.mock('@azure/storage-blob', () => ({
+  BlobServiceClient: class {
+    constructor(private readonly url: string) {}
+    getContainerClient(container: string) {
+      azure.opened.push(`${this.url}/${container}`);
+      return {
+        getBlockBlobClient: (key: string) => {
+          azure.keys.push(key);
+          return { uploadData: azure.uploadData, deleteIfExists: azure.deleteIfExists, download: azure.download };
+        },
+      };
+    }
+  },
+}));
+
 import {
   deleteStoredObject,
   blobTarget,
@@ -44,7 +85,11 @@ import {
   storageBackend,
 } from './storage';
 
-const ENV_KEYS = ['GCS_BUCKET_NAME', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'ATTACHMENT_BLOB_READ_WRITE_TOKEN', 'ATTACHMENT_LOCAL_DIR'] as const;
+const ENV_KEYS = [
+  'ATTACHMENT_S3_BUCKET', 'ATTACHMENT_S3_REGION', 'ATTACHMENT_S3_EXPECTED_BUCKET_OWNER',
+  'ATTACHMENT_AZURE_ACCOUNT_URL', 'ATTACHMENT_AZURE_CONTAINER',
+  'GCS_BUCKET_NAME', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'ATTACHMENT_BLOB_READ_WRITE_TOKEN', 'ATTACHMENT_LOCAL_DIR',
+] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(() => {
@@ -97,6 +142,19 @@ describe('blobTarget', () => {
 });
 
 describe('backend selection', () => {
+  it('uses S3 and Azure when their container is named, after GCS and before Vercel Blob', () => {
+    expect(storageBackend({ ATTACHMENT_S3_BUCKET: 'b', BLOB_READ_WRITE_TOKEN: 't' })).toBe('s3');
+    expect(storageBackend({ ATTACHMENT_AZURE_CONTAINER: 'c', BLOB_READ_WRITE_TOKEN: 't' })).toBe('azure');
+    expect(storageBackend({ ATTACHMENT_S3_BUCKET: 'b', GCS_BUCKET_NAME: 'g' })).toBe('gcs');
+  });
+
+  it.each(['ECS_CONTAINER_METADATA_URI_V4', 'CONTAINER_APP_NAME', 'CONTAINER_APP_JOB_NAME'])(
+    'throws instead of using the ephemeral disk on AWS and Azure (%s)',
+    (variable) => {
+      expect(() => storageBackend({ [variable]: 'x', NODE_ENV: 'production' })).toThrow(/ATTACHMENT_S3_BUCKET/);
+    },
+  );
+
   it('uses GCS, then Vercel Blob, then local disk', () => {
     expect(storageBackend({})).toBe('local');
     expect(storageBackend({ BLOB_READ_WRITE_TOKEN: 't' })).toBe('vercel');
@@ -230,5 +288,85 @@ describe('GCS backend', () => {
     gcs.exists.mockResolvedValue([false]);
     expect(await serveStoredObject(newStorageKey(), SERVE)).toBeNull();
     expect(gcs.getSignedUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('S3 backend', () => {
+  beforeEach(() => {
+    process.env.ATTACHMENT_S3_BUCKET = 'bucket';
+    s3.send.mockResolvedValue({});
+  });
+
+  it('stores without an ACL, streams through the route and deletes, all on the configured bucket', async () => {
+    process.env.ATTACHMENT_S3_EXPECTED_BUCKET_OWNER = '123456789012';
+    const target = { Bucket: 'bucket', ExpectedBucketOwner: '123456789012' };
+    const key = newStorageKey();
+    await putStoredObject(key, Buffer.from('x'), 'application/pdf');
+    const put = s3.send.mock.calls[0][0];
+    expect(put.constructor.name).toBe('PutObjectCommand');
+    // Exactly these fields, so no ACL or grant is ever sent.
+    expect(put.input).toEqual({ ...target, Key: key, Body: Buffer.from('x'), ContentType: 'application/pdf' });
+
+    s3.send.mockResolvedValue({ Body: { transformToWebStream: () => new Response('s3-bytes').body } });
+    const res = await serveStoredObject(key, SERVE);
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get('content-disposition')).toBe(SERVE.disposition);
+    expect(res?.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res?.headers.get('cache-control')).toBe('private, no-store');
+    expect(await res!.text()).toBe('s3-bytes');
+
+    await deleteStoredObject(key);
+    const del = s3.send.mock.calls[2][0];
+    expect(del.constructor.name).toBe('DeleteObjectCommand');
+    expect(del.input).toEqual({ ...target, Key: key });
+    // One client for the process, so credentials are not fetched again for every request.
+    expect(s3.configs).toHaveLength(1);
+  });
+
+  it('answers null for a missing object only; a denied read is an error', async () => {
+    s3.send.mockRejectedValue(Object.assign(new Error('missing'), { name: 'NoSuchKey' }));
+    expect(await serveStoredObject(newStorageKey(), SERVE)).toBeNull();
+    s3.send.mockRejectedValue(Object.assign(new Error('denied'), { name: 'AccessDenied' }));
+    await expect(serveStoredObject(newStorageKey(), SERVE)).rejects.toThrow('denied');
+  });
+});
+
+describe('Azure Blob Storage backend', () => {
+  beforeEach(() => {
+    process.env.ATTACHMENT_AZURE_CONTAINER = 'uploads';
+  });
+
+  // First in this block: the container client is kept once it has been opened.
+  it.each([undefined, 'http://acct.blob.example'])('refuses the account URL %s', async (url) => {
+    if (url) process.env.ATTACHMENT_AZURE_ACCOUNT_URL = url;
+    await expect(putStoredObject(newStorageKey(), Buffer.from('x'), 'text/plain')).rejects.toThrow(/ATTACHMENT_AZURE_ACCOUNT_URL/);
+    expect(azure.opened).toEqual([]);
+  });
+
+  it('stores, streams through the route and deletes in the configured container', async () => {
+    process.env.ATTACHMENT_AZURE_ACCOUNT_URL = 'https://acct.blob.example';
+    const key = newStorageKey();
+    await putStoredObject(key, Buffer.from('x'), 'application/pdf');
+    expect(azure.uploadData).toHaveBeenCalledWith(Buffer.from('x'), { blobHTTPHeaders: { blobContentType: 'application/pdf' } });
+
+    azure.download.mockResolvedValue({ readableStreamBody: Readable.from([Buffer.from('azure-bytes')]) });
+    const res = await serveStoredObject(key, SERVE);
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get('content-disposition')).toBe(SERVE.disposition);
+    expect(res?.headers.get('cache-control')).toBe('private, no-store');
+    expect(await res!.text()).toBe('azure-bytes');
+
+    await deleteStoredObject(key);
+    expect(azure.deleteIfExists).toHaveBeenCalledOnce();
+    expect(azure.keys).toEqual([key, key, key]);
+    expect(azure.opened).toEqual(['https://acct.blob.example/uploads']);
+  });
+
+  it('answers null for a missing blob; a missing container is an error', async () => {
+    process.env.ATTACHMENT_AZURE_ACCOUNT_URL = 'https://acct.blob.example';
+    azure.download.mockRejectedValue(Object.assign(new Error('missing'), { statusCode: 404, code: 'BlobNotFound' }));
+    expect(await serveStoredObject(newStorageKey(), SERVE)).toBeNull();
+    azure.download.mockRejectedValue(Object.assign(new Error('no container'), { statusCode: 404, code: 'ContainerNotFound' }));
+    await expect(serveStoredObject(newStorageKey(), SERVE)).rejects.toThrow('no container');
   });
 });

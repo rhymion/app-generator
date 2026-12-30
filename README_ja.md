@@ -174,6 +174,26 @@ code_generator/json_schema.yaml
 | [pip](https://pip.pypa.io/en/stable/installation/) | Python 依存パッケージのインストール | 任意 |
 | [Docker](https://docs.docker.com/get-docker/) | PostgreSQL・Redis コンテナの実行 | 任意 |
 
+<a id="deployment-tools"></a>
+
+#### デプロイ用のツール
+
+デプロイ用スクリプトを実行するマシンには、次のツールも必要です。
+
+| デプロイ先 | ツール |
+|--------|-------|
+| Vercel | [Vercel CLI](https://vercel.com/docs/cli)、`curl`、`openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)、`curl`、`openssl` |
+| AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) バージョン 2、`openssl` |
+| Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)、**ICU ライブラリ**、`openssl` |
+
+- スクリプトには、Linux や WSL と同じく Bash 4.4 以降と GNU 版のコマンドが必要です。macOS の標準のものは、古いか動作が異なります。
+- WSL では、すべて WSL の中にインストールします。
+- Bicep CLI は `az` が初回に自動でインストールします。このプログラムには ICU が必要です。Debian と Ubuntu では
+  `apt-cache search '^libicu[0-9]+$'` で表示されるパッケージ（Ubuntu 26.04 では `libicu78`）、Fedora と RHEL では `libicu` を
+  インストールしてください。スクリプトが表示するログ用コマンドには、拡張機能 `containerapp` も必要です
+  （`az extension add --name containerapp`）。
+
 ### インストール
 
 ```bash
@@ -291,7 +311,7 @@ npm run docker:down:dev  # 作業終了時にデータベースを停止
 
 ### 添付ファイル管理
 
-デフォルトでは Vercel Blob をバックエンドとした、ポリモーフィックブリッジ経由のファイル・画像アップロードです（`x-cloud` による GCP デプロイ有効時は GCS バックエンド — [デプロイメント](#デプロイメント)を参照）。オプトインしたエンティティの詳細ページにはファイル添付パネルが表示されます。画像・ファイルのプレビューはエンティティごとに個別に非表示にできます（`AttachmentSection` の `showImages`/`showFiles` props、両方デフォルト `true`）。
+デフォルトでは Vercel Blob をバックエンドとした、ポリモーフィックブリッジ経由のファイル・画像アップロードです（他のクラウドでは GCS、S3、Azure Blob Storage — [デプロイメント](#デプロイメント)を参照）。オプトインしたエンティティの詳細ページにはファイル添付パネルが表示されます。画像・ファイルのプレビューはエンティティごとに個別に非表示にできます（`AttachmentSection` の `showImages`/`showFiles` props、両方デフォルト `true`）。
 
 `format: uri` の列（`x-uri-kind: image`・`link`・`file`）は URL を貼り付ける項目です。利用者が URL を入力または貼り付け、その列にファイルはアップロードされません。アップロードが必要なファイルは、添付レコードを参照する直接添付フィールド（`x-relationship: { target: attachment, type: direct }`）で保存します。
 
@@ -474,7 +494,7 @@ Next.js は `NODE_ENV` に基づいて環境ファイルを自動的に読み込
 
 ## デプロイメント
 
-**Vercel** がデフォルトのデプロイ先です — 設定不要です。
+**Vercel** がデフォルトのデプロイ先です — 設定不要です。各デプロイ先のスクリプトには[デプロイ用のツール](#deployment-tools)が必要です。
 
 **検索エンジンへのインデックスはデフォルトでブロックされます。** 生成される
 アプリは主に社内向けツールであり、Vercel の *production* デプロイは
@@ -489,7 +509,11 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 
 **GCP Cloud Run** は `code_generator/json_schema.yaml` の `x-cloud` アノテーションによるオプトインです（デフォルトでコメントアウト）。`enabled: true` と `provider: gcp` の両方を明示指定した場合のみ有効化され、未指定であれば生成物に影響はありません。
 
-有効化すると、`generate-code` は追加で以下を生成します:
+**AWS**（ECS Express Mode）は `provider: aws` でオプトインします。`scripts/aws-deploy.sh` が、データベースと Redis を除くすべてを CloudFormation で作成・更新します。`aws-seed.sh`、`aws-verify.sh`、`aws-teardown.sh` も付属します。[docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md) を参照してください。
+
+**Azure**（Container Apps）は `provider: azure` でオプトインします。`scripts/azure-deploy.sh` が、データベースと Redis を除くすべてを Bicep で作成・更新します。`azure-seed.sh`、`azure-verify.sh`、`azure-teardown.sh` も付属します。実際の Azure サブスクリプションではまだ実行していません。[docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md) を参照してください。
+
+GCP を有効化すると、`generate-code` は追加で以下を生成します:
 - `HEALTHCHECK` 付きのマルチステージ・non-root `Dockerfile` および `.dockerignore`
 - `output: 'standalone'` を設定した `next.config.ts`
 - プライベートな GCS バケットに保存する添付ファイル。認可付きの添付ルートがストリーム配信します（アップロードルートはどのストレージでも共通です）
@@ -604,6 +628,9 @@ app-generator/
 | [appendix/inventory-reservation-split.md](docs/knowledge/appendix/inventory-reservation-split.md) | インベントリ予約（`x-reservation`）、分割（`x-splittable`）、入荷（`x-ledger-source`）の汎用プリミティブ — 現在の挙動 |
 | [cleanup.md](docs/knowledge/cleanup.md) | 生成ファイルの削除: デフォルトクリーンアップ、マニフェスト vs スキーマ駆動、`--prune-orphans`、孤児ファイル処理 |
 | [gcp-automation-design.md](docs/knowledge/gcp-automation-design.md) | GCP Cloud Run デプロイ: `x-cloud` オプトイン、Dockerfile、GCS アップロード、環境自動化スクリプト |
+| [cloud-providers.md](docs/knowledge/cloud-providers.md) | GCP・AWS・Azure: `x-cloud`、プラットフォーム判定、添付ファイルの保存先、DB に Neon か Prisma Postgres を使う理由 |
+| [aws-deployment.md](docs/knowledge/aws-deployment.md) | AWS デプロイ: CloudFormation による ECS Express Mode、シークレット、定期実行、トラブル対応 |
+| [azure-deployment.md](docs/knowledge/azure-deployment.md) | Azure デプロイ: Bicep による Container Apps、シークレット、定期実行、トラブル対応 |
 | [claude-code-settings-consumer-side.md](docs/knowledge/claude-code-settings-consumer-side.md) | `.claude/settings.json` の読み込みルール、OS非依存な権限記法、複合コマンドのマッチングの罠、設定ファイルが実際に読み込まれたかの確認方法 — 本リポジトリまたは `app-template` の `.claude/settings.json` を編集する前に読むこと |
 | [legal-documents.md](docs/knowledge/legal-documents.md) | 利用規約・プライバシーポリシー画面: 文書の言語がサイトUIの言語一覧から独立している理由、Markdown採用（JSON/MDX不採用）の理由、文書の言語追加手順 |
 | [generated-documentation-and-openapi-spec.md](docs/knowledge/generated-documentation-and-openapi-spec.md) | 生成される各エンティティのドキュメントの「Constraints」節（承認フロー・書き込みロック）と `docs/generated/openapi.json`（OpenAPI 3.1 ビルド成果物）— 一覧クエリパラメータ、`readOnly`、bulkのrequestBody、操作別4xx応答、import/exportパス。加えて `GET /api/openapi.json`（認証付き配信route、全環境）と `SWAGGER_UI_ENABLED` で有効化する `/swagger` 画面（開発・ステージング限定） |
@@ -659,6 +686,8 @@ app-generator/
 | モバイルヘッダー / サイドバーアカウントセクション | ✅ 実装済み |
 | スキーマ駆動テキストエリア行数（x-ui.rows） | ✅ 実装済み |
 | GCP Cloud Run デプロイ（x-cloud） | ✅ 実装済み |
+| AWS デプロイ（x-cloud） | ✅ 実装済み |
+| Azure デプロイ（x-cloud） | 🚧 実装済み、実サブスクリプションでは未実行 |
 | 監査ログビューア | ✅ 実装済み |
 | GDPR / データ保護（x-pii, anonymizeUser） | ✅ 実装済み |
 | `x-gdpr-mode`・`x-retention` 注釈 | スキーマ検証のみのラベル。生成物への効果なし |

@@ -12,9 +12,8 @@ from schema_deriver import parse_prisma_schema
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-def _render_anonymize(schema: dict, storage: str = 'vercel') -> str:
+def _render_anonymize(schema: dict) -> str:
     ctx = build_anonymize_user_context(schema)
-    ctx['storage'] = storage
     return _render(_make_env(), 'anonymize_user.ts.jinja2', ctx)
 
 
@@ -41,12 +40,11 @@ def test_first_erasure_time_is_kept() -> None:
 
 def test_stored_file_is_removed_after_commit_through_the_shared_storage_module() -> None:
     # One storage module serves every backend, so the generated code no longer branches per storage.
-    for storage in ('vercel', 'gcs'):
-        text = _render_anonymize(_default_schema(), storage)
-        assert "from '@/lib/attachment/storage'" in text
-        assert 'await deleteStoredObject(storedKey);' in text
-        assert "from '@vercel/blob'" not in text and "from '@google-cloud/storage'" not in text
-        assert text.index('removeStoredFile(avatar.path)') > text.index('} catch (err)', text.index('prisma.$transaction'))
+    text = _render_anonymize(_default_schema())
+    assert "from '@/lib/attachment/storage'" in text
+    assert 'await deleteStoredObject(storedKey);' in text
+    assert "from '@vercel/blob'" not in text and "from '@google-cloud/storage'" not in text
+    assert text.index('removeStoredFile(avatar.path)') > text.index('} catch (err)', text.index('prisma.$transaction'))
 
 
 def test_no_avatar_handling_when_image_id_is_not_scrubbed() -> None:

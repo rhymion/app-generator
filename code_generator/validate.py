@@ -14,6 +14,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from cloud_config import cloud_config_errors, container_provider
 from build_context import _raw_def, _extract_children_of
 from helpers.bridge_direction import bridge_child_property
 from helpers.label_field import resolve_label_paths
@@ -1365,13 +1366,16 @@ def _validate_enabled_only_block(gen: dict, name: str, allowed: frozenset) -> li
 
 
 def validate_generator_config(schema: dict) -> None:
-    """Validate the `x-generator.mobile`, `x-generator.audit-log-storage` and
+    """Validate the top-level `x-cloud` block and the `x-generator.mobile`, `x-generator.audit-log-storage` and
     `x-generator.email-verification` blocks: a bool `enabled`, no unknown keys, and for `mobile` the
     optional release settings (see docs/knowledge/mobile-executable.md)."""
+    errors = cloud_config_errors(schema)
     gen = schema.get('x-generator')
     if not isinstance(gen, dict):
+        if errors:
+            raise SchemaValidationError("\n".join(errors))
         return
-    errors = _validate_mobile_block(gen)
+    errors += _validate_mobile_block(gen)
     errors += _validate_enabled_only_block(gen, 'audit-log-storage', _AUDIT_LOG_STORAGE_GENERATOR_KEYS)
     errors += _validate_enabled_only_block(gen, 'email-verification', _EMAIL_VERIFICATION_GENERATOR_KEYS)
     if errors:
@@ -3262,13 +3266,11 @@ def validate_schema(schema: dict) -> None:
     # one shared vercel.json `crons` array) into vercel.json, so a schema that
     # declares more than that must fail here — loudly, at generate time —
     # rather than silently emitting a vercel.json Vercel would reject at
-    # deploy (cmd_781 AC5: no silent drop). GCP deployments
-    # (x-cloud.provider: gcp) don't write vercel.json crons at all — see
+    # deploy (cmd_781 AC5: no silent drop). Container
+    # deployments (x-cloud) don't write vercel.json crons at all — see
     # generate.py's `_write_vercel_json_crons` — so the limit doesn't apply
     # there.
-    _x_cloud = schema.get('x-cloud') or {}
-    _cloud_provider = _x_cloud.get('provider', '') if _x_cloud.get('enabled') else ''
-    if _cloud_provider != 'gcp' and len(_scheduled_task_ids) > 100:
+    if container_provider(schema) is None and len(_scheduled_task_ids) > 100:
         errors.append(
             f"{len(_scheduled_task_ids)} scheduled task_id(s) declared (entity-level "
             f"x-scheduled-task + top-level x-scheduled-tasks combined), exceeding "

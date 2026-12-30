@@ -197,6 +197,23 @@ See [docs/knowledge/architecture-overview.md](docs/knowledge/architecture-overvi
 | [pip](https://pip.pypa.io/en/stable/installation/) | Install Python dependencies | any |
 | [Docker](https://docs.docker.com/get-docker/) | Run PostgreSQL and Redis containers | any |
 
+#### Deployment tools
+
+A machine that runs the deployment scripts needs these too:
+
+| Target | Tools |
+|--------|-------|
+| Vercel | [Vercel CLI](https://vercel.com/docs/cli), `curl`, `openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), `curl`, `openssl` |
+| AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) version 2, `openssl` |
+| Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), the **ICU library**, `openssl` |
+
+- The scripts need Bash 4.4 or later and GNU tools, as on Linux and WSL. macOS has older or different versions.
+- On WSL, install everything inside WSL.
+- `az` installs its Bicep CLI on first use. That program needs ICU: on Debian and Ubuntu install the package that
+  `apt-cache search '^libicu[0-9]+$'` lists (`libicu78` on Ubuntu 26.04), on Fedora and RHEL `libicu`. The log commands
+  that the scripts print also need the extension `containerapp` (`az extension add --name containerapp`).
+
 ### Install
 
 ```bash
@@ -314,7 +331,7 @@ See [docs/knowledge/appendix/comment-bridge.md](docs/knowledge/appendix/comment-
 
 ### Attachment Management
 
-File and image upload via a polymorphic bridge, backed by Vercel Blob by default (GCS-backed when `x-cloud` GCP deployment is enabled — see [Deployment](#deployment)). Any entity that opts in receives a file attachment panel on its view page. Image and file previews can each be hidden independently per entity (`AttachmentSection` `showImages`/`showFiles` props, both default `true`).
+File and image upload via a polymorphic bridge, backed by Vercel Blob by default (GCS, S3 or Azure Blob Storage on the other clouds — see [Deployment](#deployment)). Any entity that opts in receives a file attachment panel on its view page. Image and file previews can each be hidden independently per entity (`AttachmentSection` `showImages`/`showFiles` props, both default `true`).
 
 A `format: uri` column (`x-uri-kind: image`, `link` or `file`) is a paste-a-URL field: users type or paste a URL, and no file is uploaded into it. A file that needs uploading is stored through a direct-attachment field (`x-relationship: { target: attachment, type: direct }`), which references an attachment row.
 
@@ -498,7 +515,8 @@ Running `build:full` locally requires `.env.production` and `.env.production.loc
 
 ## Deployment
 
-**Vercel** is the default deployment target — no configuration needed.
+**Vercel** is the default deployment target — no configuration needed. The scripts for each target need the
+[deployment tools](#deployment-tools).
 
 **Search-engine indexing is blocked by default.** Generated apps are
 primarily internal tools, and a Vercel *production* deployment gets no
@@ -511,7 +529,11 @@ They are fixed at build time, so a changed value needs a rebuild. The same docum
 
 **GCP Cloud Run** is opt-in via the `x-cloud` annotation in `code_generator/json_schema.yaml` (commented out by default). It only activates when both `enabled: true` and `provider: gcp` are set explicitly; without it, generated output is unaffected.
 
-When enabled, `generate-code` additionally emits:
+**AWS** (ECS Express Mode) is opt-in with `provider: aws`. `scripts/aws-deploy.sh` creates and updates everything with CloudFormation, except the database and Redis; `aws-seed.sh`, `aws-verify.sh` and `aws-teardown.sh` go with it. See [docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md).
+
+**Azure** (Container Apps) is opt-in with `provider: azure`. `scripts/azure-deploy.sh` creates and updates everything with Bicep, except the database and Redis; `azure-seed.sh`, `azure-verify.sh` and `azure-teardown.sh` go with it. It has not been run on a real Azure subscription yet. See [docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md).
+
+When GCP is enabled, `generate-code` additionally emits:
 - A multi-stage, non-root `Dockerfile` with a `HEALTHCHECK`, plus `.dockerignore`
 - `next.config.ts` with `output: 'standalone'`
 - Attachments in a private GCS bucket, streamed by the authorized attachments route (the upload route is the same for every storage backend)
@@ -627,6 +649,9 @@ All architectural documentation lives in `docs/knowledge/`:
 | [appendix/inventory-reservation-split.md](docs/knowledge/appendix/inventory-reservation-split.md) | Inventory reservation (`x-reservation`), split (`x-splittable`), and receiving (`x-ledger-source`) generic primitives — current behavior |
 | [cleanup.md](docs/knowledge/cleanup.md) | Removing generated files: default cleanup, manifest vs schema-driven, `--prune-orphans`, orphan handling |
 | [gcp-automation-design.md](docs/knowledge/gcp-automation-design.md) | GCP Cloud Run deployment: `x-cloud` opt-in, Dockerfile, GCS uploads, environment automation scripts |
+| [cloud-providers.md](docs/knowledge/cloud-providers.md) | GCP, AWS and Azure: `x-cloud`, platform detection, attachment storage, why the database is Neon or Prisma Postgres |
+| [aws-deployment.md](docs/knowledge/aws-deployment.md) | AWS deployment: ECS Express Mode with CloudFormation, secrets, schedule, troubleshooting |
+| [azure-deployment.md](docs/knowledge/azure-deployment.md) | Azure deployment: Container Apps with Bicep, secrets, schedule, troubleshooting |
 | [claude-code-settings-consumer-side.md](docs/knowledge/claude-code-settings-consumer-side.md) | `.claude/settings.json` discovery rules, OS-independent permission syntax, the compound-command matching trap, and how to verify a settings file actually loaded — read this before editing `.claude/settings.json` here or in `app-template` |
 | [legal-documents.md](docs/knowledge/legal-documents.md) | Terms of Service / Privacy Policy pages: why document locale is decoupled from the site UI locale, Markdown-over-JSON/MDX rationale, and how to add a document language |
 | [generated-documentation-and-openapi-spec.md](docs/knowledge/generated-documentation-and-openapi-spec.md) | Generated per-entity docs' "Constraints" section (approval flow, write-locked fields) and the `docs/generated/openapi.json` OpenAPI 3.1 build artifact — list query parameters, `readOnly`, bulk requestBody, per-operation 4xx responses, and import/export paths; also `GET /api/openapi.json` (authenticated document route, every environment) and the `SWAGGER_UI_ENABLED`-gated `/swagger` explorer (development/staging only) |
@@ -682,6 +707,8 @@ All architectural documentation lives in `docs/knowledge/`:
 | Mobile header / sidebar account section | ✅ Implemented |
 | Schema-driven textarea rows (x-ui.rows) | ✅ Implemented |
 | GCP Cloud Run deployment (x-cloud) | ✅ Implemented |
+| AWS deployment (x-cloud) | ✅ Implemented |
+| Azure deployment (x-cloud) | 🚧 Implemented, not yet run on a real subscription |
 | Audit log viewer | ✅ Implemented |
 | GDPR / data protection (x-pii, anonymizeUser) | ✅ Implemented |
 | `x-gdpr-mode`, `x-retention` annotations | Schema-validated labels only; no generated effect |

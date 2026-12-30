@@ -36,7 +36,7 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'gcp-seed-deploy-'));
   mkdirSync(path.join(root, 'scripts'));
   mkdirSync(path.join(root, 'bin'));
-  for (const f of ['gcp-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh']) {
+  for (const f of ['gcp-env.sh', 'db-provider-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh']) {
     copyFileSync(path.resolve(__dirname, f), path.join(root, 'scripts', f));
   }
   writeFileSync(
@@ -133,6 +133,11 @@ describe('gcp-deploy.sh database step and role', () => {
     expect(r.calls.indexOf(executeCall(r.calls)[0])).toBeLessThan(r.calls.indexOf(deployCall(r.calls)!));
     const pkg = JSON.parse(readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts['db:deploy']).toBe('run-s migrate:deploy db:post-migrate');
+  });
+
+  it('starts the service with a probe that renders the login page', () => {
+    expect(deployCall(run('gcp-deploy.sh').calls)).toContain(
+      '--startup-probe=httpGet.path=/ja/login,httpGet.port=8080,initialDelaySeconds=4,periodSeconds=15,timeoutSeconds=15,failureThreshold=8');
   });
 
   it('stops before the service is deployed when the Job fails', () => {
