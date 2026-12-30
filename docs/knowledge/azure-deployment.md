@@ -3,7 +3,8 @@
 One command, `scripts/azure-deploy.sh`, creates and updates everything except the database and Redis. It works like the AWS scripts
 ([aws-deployment.md](aws-deployment.md)); the shared steps are in `scripts/container-deploy-common.sh`.
 
-**Not yet run on a real Azure subscription.** Checked so far (2026-12-27): the templates with the Bicep compiler and linter against Azure's
+Deployed to a real subscription in December 2026 (Issues #1587, #1599). **Not yet confirmed there:** that audit-log copies are written with the
+role from Issue #1599 (see "Audit-log copies"). Also checked: the templates with the Bicep compiler and linter against Azure's
 resource types, the scripts against a fake `az` (`scripts/azure-deploy.test.ts`), and the arguments of every `az` command with the real
 CLI (2.94) without signing in. The images are the ones used on AWS.
 
@@ -16,7 +17,8 @@ CLI (2.94) without signing in. The images are the ones used on AWS.
    limits on its own. Choose the `AZURE_LOCATION` nearest to the database, which is in another cloud
    ([cloud-providers.md](cloud-providers.md)).
 3. Install the [deployment tools](../../README.md#deployment-tools) and sign in with `az login`. The account must be allowed
-   to assign roles: `Owner`, or `Contributor` with `Role Based Access Control Administrator`, on the resource group. If the group does not
+   to assign roles: `Owner`, or `Contributor` with `Role Based Access Control Administrator`, on the resource group. With audit-log copies
+   on, the second pair is not enough: `Contributor` then needs `User Access Administrator`, because a custom role is created. If the group does not
    exist yet, or a resource provider is not registered, it needs that on the subscription.
 4. `DRY_RUN=true ./scripts/azure-deploy.sh` prints the plan without calling Azure. `./scripts/azure-deploy.sh` deploys.
 5. `./scripts/azure-seed.sh` once, for the first administrator. The administrator's API key is printed to the job's log, so it stays in the
@@ -80,9 +82,28 @@ For an app with `x-generator.audit-log-storage.enabled: true` ([audit-log-append
   otherwise live on as old versions.
 - Blanking the setting stops new copies and deletes nothing.
 
-**Check once on a real subscription** (not done yet): close a period, then try to overwrite and to delete the copy. The app's role is
-`Storage Blob Data Contributor`, which Azure documents for `Put Blob`; changing a policy later needs `Storage Blob Data Owner`. Whether an
-upload *with* a policy needs that too is not stated. If it does, the first `close` fails with `AuthorizationPermissionMismatch`.
+**The app's role** on the container is a custom one, `Audit-log copy writer (staudit...)`. It can read copies and create new ones with a
+retention, but not overwrite or delete them. `Storage Blob Data Contributor` is not enough: an upload with a retention failed with 403
+(Issue #1599). The role can shorten or remove an `unlocked` retention, so use `locked` in production after a trial.
+
+**Upgrading a deployment that already had audit-log copies**: deploy, then remove the old role by hand, because Azure's deployments
+delete nothing. Until then the app can still delete copies.
+
+```bash
+GROUP=<resource group>; SERVICE=<service>; ACCOUNT=<staudit...>
+az role assignment delete --role "Storage Blob Data Contributor" \
+  --assignee-object-id "$(az identity show -g "$GROUP" -n "$SERVICE-app" --query principalId -o tsv)" \
+  --scope "$(az storage account show -g "$GROUP" -n "$ACCOUNT" --query id -o tsv)/blobServices/default/containers/audit-log"
+```
+
+**Check once on a real subscription** (not done yet), about 10 minutes after the deployment and without the old role: `close`, `verify` and
+`export` succeed from the app and from the scheduled job; a second `export` of the same month makes no new blob version; the app's
+identity can neither overwrite nor delete a copy; a copy written with `locked` and a retention of 1 day reads back as `locked`. If the
+upload still fails with 403, `add/action` is not enough for it: use `write` in `roles.bicep` and record that here.
+
+`azure-teardown.sh` keeps the custom role, as it keeps the account: a later deployment to the same group uses both again. After deleting the
+account for good, remove what still uses the role, then the role:
+`az role definition delete --custom-role-only true --name "Audit-log copy writer (<staudit...>)" --scope <id of the resource group>`.
 
 ## Network and limits
 
@@ -105,6 +126,8 @@ Run the script again after fixing the cause; unlike on AWS, nothing has to be de
 |---|---|
 | "the ICU library is missing", or "Couldn't find a valid ICU package" | Bicep needs it. Install the package named under [deployment tools](../../README.md#deployment-tools), or run `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 ./scripts/azure-deploy.sh` |
 | `AuthorizationFailed` for `roleAssignments/write` | The signed-in account may not assign roles; see step 3 |
+| `AuthorizationFailed` for `roleDefinitions/write` | Audit-log copies need a custom role, which the signed-in account may not create; see step 3 |
+| `close` or `export` fails with "This request is not authorized to perform this operation using this permission" | The app's role on the container `audit-log` may not set a retention. Deployed before Issue #1599 was fixed: deploy again. Just deployed: a new role takes up to 10 minutes to work |
 | "unable to fetch secret ... using Managed identity", or the image cannot be pulled, on the first run | New role assignments take up to 10 minutes to work; run the script again |
 | A key vault name is in use by a *deleted* vault | The resource group was deleted without `azure-teardown.sh`. `az keyvault purge --name <vault>`, or wait 7 days |
 | "the new revision did not become ready" | The script prints the log commands; with `--type system` they show problems with the image or the secrets |

@@ -3,109 +3,82 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
-## [Unreleased]
+## [9.1.0] - 2026-12-30
+Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a
+migration nor a schema change is required. Every deploy now sets up the audit log, search indexes and database role by itself; read
+the **Action** notes first.
+
 ### Added
-- **Deployment to AWS** (Issue #1563): `scripts/aws-deploy.sh` deploys to ECS Express Mode with CloudFormation; `aws-seed.sh`, `aws-verify.sh`
-  and `aws-teardown.sh` go with it. See `docs/knowledge/aws-deployment.md`.
-- **Deployment to Azure** (Issue #1563): `scripts/azure-deploy.sh` deploys to Container Apps with Bicep; `azure-seed.sh`, `azure-verify.sh`
-  and `azure-teardown.sh` go with it. Not yet run on a real Azure subscription. See `docs/knowledge/azure-deployment.md`.
-- **Copies of the audit log in Azure Blob Storage** (Issue #1586): `AUDIT_LOG_AZURE_CONTAINER` and the settings with it; `azure-deploy.sh` sets
-  them up from `AUDIT_LOG_AZURE_RETENTION_DAYS`. Not yet run on a real Azure subscription. See `docs/knowledge/audit-log-append-only.md`.
-- **The README lists the tools each deployment target needs** (Issue #1585). `azure-deploy.sh` checks before any change that Bicep starts, and the
-  scripts that generate a secret check for `openssl`.
-- **AWS and Azure as `x-cloud` providers** (Issue #1563): `provider: aws` or `azure` generates the container output, and attachments can be
-  stored in S3 (`ATTACHMENT_S3_BUCKET`) or Azure Blob Storage (`ATTACHMENT_AZURE_CONTAINER`).
-  See `docs/knowledge/cloud-providers.md`.
-- **The header text and the icons can be set by environment variable** (Issue #1561): `NEXT_PUBLIC_APP_HEADER_TITLE` (unset = the
-  title), `NEXT_PUBLIC_APP_ICON` (browser tab and header, a file in `public/`) and `NEXT_PUBLIC_APP_HEADER_ICON` (unset = the same
-  icon). With none set, the app looks as before. See `docs/knowledge/noindex-default-and-branding-env-vars.md`.
-- **`gcp-deploy.sh` applies the `NEXT_PUBLIC_APP_*` branding variables** (Issue #1561), including the existing title and copyright,
-  which had no effect on GCP. **Action:** run `generate-code` so the Dockerfile accepts them.
-- **A GCP deployment can use Prisma Postgres** (Tokyo region) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`. The URLs of a
-  Neon-backed Vercel deployment are then never reused, and `npm run db:check-connection` checks a new database. Prisma Postgres
-  allows no custom roles, so the deploy skips the restricted role and `audit_log` has no privilege layer there. See
-  `docs/knowledge/prisma-postgres.md`.
-- **`gcp-deploy.sh` forwards `STATEMENT_TIMEOUT_MS`** to the Cloud Run service when it is set.
-- **The GCP scripts warn when a Neon URL is the wrong endpoint**: `DATABASE_URL` without `-pooler`, or `DIRECT_URL` with it.
-- **Every deploy makes `audit_log` partitioned and append-only** (Issues #1539, #1551), on GCP and Vercel, and stops when that fails.
-  **Action:** before the next deploy, remove personal data from `audit_log.metadata`, and for a large table read "Large tables"
-  (`AUDIT_LOG_AUTO_APPLY=false`). `npm run db:add-audit-log-migration` adds the SQL to your migrations. See
+- **Deployment to AWS and Azure** (Issue #1563): ECS Express Mode with `scripts/aws-*.sh`, Container Apps with
+  `scripts/azure-*.sh`, selected with `x-cloud` `provider: aws` or `azure`, and attachments in S3 or Azure Blob Storage. See `docs/knowledge/cloud-providers.md`, `docs/knowledge/aws-deployment.md` and `docs/knowledge/azure-deployment.md`.
+- **Copies of the audit log in Azure Blob Storage** (Issue #1586). See
+  `docs/knowledge/audit-log-append-only.md` ("Azure: versions, retention and permissions").
+- **Every deploy makes `audit_log` partitioned and append-only** (Issues #1539, #1551) and stops when that fails. **Action:**
+  first remove personal data from `audit_log.metadata`, and for a large table read "Large tables". See
   `docs/knowledge/audit-log-append-only.md` ("What every deploy does").
-- **Every deploy prepares the restricted database role `app_runtime`** (Issue #1552) and creates missing search indexes. New
-  environments run as the role; existing ones keep the owner until `SWITCH_TO_APP_ROLE` is given. **Action:** the owner must be
-  allowed to create roles, or create the role yourself; then re-run `gcp-setup.sh` / `vercel-setup.sh`. See
-  `docs/knowledge/audit-log-append-only.md` ("The restricted application role").
-- **`gcp-seed.sh` accepts `SEED_COMMAND` (with arguments) and `SEED_ENV`** (Issue #1540). It used to ignore `SEED_COMMAND` and
-  seed the baseline again. The `app-migrate` Job is no longer repointed and restored. See
+- **Every deploy prepares the restricted database role `app_runtime`** (Issue #1552). New environments use it; existing ones
+  switch with `SWITCH_TO_APP_ROLE`. **Action:** let the owner create roles, or create the role yourself; then re-run
+  `gcp-setup.sh` / `vercel-setup.sh`. See `docs/knowledge/audit-log-append-only.md` ("The restricted application role").
+- **A GCP deployment can use Prisma Postgres** (Issues #523, #1557, #1558) instead of Neon: `DATABASE_PROVIDER=prisma-postgres`.
+  `npm run db:check-connection` checks the database. **Action:** set the statement timeout on the database role. See
+  `docs/knowledge/prisma-postgres.md`.
+- **The header text and the icons can be set by environment variable** (Issue #1561), and `gcp-deploy.sh` now applies all
+  `NEXT_PUBLIC_APP_*` branding variables. **Action:** on GCP, run `generate-code` so the Dockerfile accepts them. See
+  `docs/knowledge/noindex-default-and-branding-env-vars.md` ("Branding").
+- **`gcp-seed.sh` accepts `SEED_COMMAND` and `SEED_ENV`** (Issue #1540); it used to seed the baseline whatever the command. See
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
+- **`gcp-deploy.sh` forwards `STATEMENT_TIMEOUT_MS`**, and the GCP scripts warn when a Neon URL is the wrong endpoint (`DATABASE_URL`
+  without `-pooler`, or `DIRECT_URL` with it).
+- **The README lists the tools each deployment target needs** (Issue #1585), and the scripts check for Bicep and `openssl`.
 
 ### Changed
-- **New containers render the login page before they get visitors** (Issue #1587): it is the startup probe on Azure and GCP and the health check on
-  AWS. On Azure and GCP visitors notice it only with a minimum of one container. See the deployment docs of each target.
-- **`AUDIT_LOG_STORAGE_DIR` is refused on a hosted platform** (Issue #1586), where the disk is lost with the container. **Action:** if a
-  deployment sets it, configure a GCS, S3 or Azure container instead.
-- **`aws-deploy.sh` prints why a stack failed** (Issue #1581), and advises a new sign-in when CloudFormation refuses the old one.
-- **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563): an unknown provider, service or key used to produce the Vercel output
-  without a message. **Action:** correct the block, or remove it for Vercel.
-- **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run: it refuses
-  a database or Redis URL without TLS and attachments on the container's own disk. **Action:** see `docs/knowledge/cloud-providers.md`.
-- **The Content Security Policy is enforced on GCP, AWS, Azure and every other production server except Vercel** (Issue #1123). It was
-  report-only: the browser now blocks scripts, styles, images and connections the policy does not allow. **Action:** list the external
-  origins your pages use in `CSP_EXTRA_SCRIPT_SRC` / `CSP_EXTRA_STORAGE_SRC`, and give hand-written inline `<script>` / `<style>`
-  elements the nonce. `CSP_MODE=report-only` turns blocking off; `gcp-deploy.sh` forwards all three variables. On Vercel the full
-  policy stays report-only, and only inline event handlers, plugins, `<base>`, forms posting to another origin and framing are
-  blocked. See `docs/knowledge/content-security-policy.md`.
-- **The default favicon moved from `app/favicon.ico` to `public/favicon.ico`** (Issue #1561). **Action:** if your app replaces it, move
-  `prj/app/favicon.ico` to `prj/public/favicon.ico`.
-- **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout` to the database** (it sent `0`), so it also works with a pooler
-  that refuses the parameter. The server's own default applies. A negative value now means the default of 30 seconds.
-- **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`, which read as "no pooler".
-  Update any log filter that matches the old text.
-- **`user`, `organization`, `approval_flow` and `setting` are audited** (`x-audit: true` in the default schema): their writes through
-  the generated service layer are recorded in `audit_log`, a save on the settings page as `setting:update`. **Action:** hand-written
-  code that calls the generated `delete<Entity>` of one of these entities must now pass the acting user's id first:
-  `delete<Entity>(actorId, ids)`.
-- **Invalidating a record of an `x-audit` entity is recorded** as `<entity>:invalidate`, from the button and the REST route. See
-  `docs/knowledge/schema-yaml-configuration.md` §3.2.
-- **`@prisma/adapter-better-sqlite3` is no longer installed**; nothing used it. **Action:** if your own code imports it, declare it in
+- **The Content Security Policy is enforced on every production server except Vercel** (Issue #1123); it was report-only.
+  **Action:** list external origins in `CSP_EXTRA_SCRIPT_SRC` / `CSP_EXTRA_STORAGE_SRC` and give hand-written inline `<script>` /
+  `<style>` elements the nonce; `CSP_MODE=report-only` turns blocking off. Vercel enforces only a small baseline policy. See
+  `docs/knowledge/content-security-policy.md`.
+- **`user`, `organization`, `approval_flow` and `setting` are audited in the default schema** (`x-audit: true`), and invalidating a
+  record of an audited entity is recorded. Optional for an app with its own `json_schema.yaml`. **Action:** where you add
+  `x-audit`, hand-written calls become `delete<Entity>(actorId, ids)`. See `docs/knowledge/schema-yaml-configuration.md` §3.2.
+- **`generate-code` stops at a wrong `x-cloud` block** (Issue #1563) instead of silently producing the Vercel output. **Action:**
+  correct the block, or remove it for Vercel. See `docs/knowledge/cloud-providers.md` ("The schema block").
+- **An app on ECS or Azure Container Apps must use TLS and a real attachment store** (Issue #1563), as on Vercel and Cloud Run. See
+  `docs/knowledge/cloud-providers.md`.
+- **`AUDIT_LOG_STORAGE_DIR` is refused on a hosted platform** (Issue #1586). **Action:** use a GCS, S3 or Azure container. See
+  `docs/knowledge/audit-log-append-only.md` ("Choosing the storage").
+- **New containers render the login page before they get visitors** (Issue #1587), through the startup probe (Azure, GCP) or the
+  health check (AWS). See the deployment doc of each target.
+- **The default favicon moved to `public/favicon.ico`** (Issue #1561). **Action:** move your own `prj/app/favicon.ico` to
+  `prj/public/favicon.ico`. See `docs/knowledge/noindex-default-and-branding-env-vars.md` ("Icons").
+- **`STATEMENT_TIMEOUT_MS=0` no longer sends `statement_timeout`**, so the server's default applies; a negative value now means 30
+  seconds.
+- **The start-up log says `Using PrismaPg adapter`** instead of `Using direct database connection`. **Action:** update log filters.
+- **`@prisma/adapter-better-sqlite3` is no longer installed.** **Action:** if your code imports it, declare it in
   `prj/package.extra.json`. See `docs/knowledge/prj-sync-package-extra.md`.
 
 ### Fixed
-- **The cross-entity search uses indexes on child tables too** (Issue #1590): embedded, `x-bridge` and flattened children searched
-  through their parent were read in full by every search. Terms of 3 or more characters are now fast; 2-character terms still scan
-  the table. Saving a parent with many children costs a little more. **Action:** run `generate-code`; the next deploy or server
-  start creates the indexes. See `docs/knowledge/search.md` ("Child tables searched through their parent").
-- **Pages no longer log `Failed to decode downloaded font`** (Issue #1588). The Inconsolata files were error pages, so the font never loaded; they
-  and its `@font-face` rules are gone, and the look stays the same.
-- **`aws-deploy.sh` prints the cause when a stack fails before any resource is created** (Issue #1591), and stops at a stack in
-  `ROLLBACK_COMPLETE` with the reason and the commands that delete it. See `docs/knowledge/aws-deployment.md` ("When something fails").
-- **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563) when the content is the same.
-- **Next.js scripts keep the CSP nonce when an enforced `Content-Security-Policy` is sent next to the report-only one** (Issue #1123).
-  Next.js reads the nonce from the enforced header, which had none; this is the likely cause of the `script-src-elem` / `inline`
-  reports on Vercel. See `docs/knowledge/content-security-policy.md` ("An enforced header must carry the nonce").
-- **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already
-  refused the action without it.
-- **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on
-  (version 3). **Action:** `npm run db:add-audit-log-migration` adds the new version to your migrations. For Prisma Postgres, replace
-  the content of the migrations that hold an older copy instead, because they run first. See
-  `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
-- **The app connects to Prisma Postgres** (Issue #1558). Its pooler refuses `statement_timeout`, and every database access failed with
-  `Failed to connect to upstream database`. The GCP scripts now deploy `STATEMENT_TIMEOUT_MS=0` there and stop at any other value;
-  `npm run db:check-connection` explains the error and shows the limit in force. **Action:** set the limit on the database role. See
-  `docs/knowledge/prisma-postgres.md` ("Statement timeout").
-- **`DRY_RUN=true scripts/gcp-deploy.sh` finishes for a service that does not exist yet** (Issue #1559) and no longer runs
-  `gcloud auth configure-docker`.
-- **`audit_log_append_only.sql` moves rows out of the default partition, and its conversion keeps the `SELECT` and `INSERT` grants
-  of other roles** (Issue #1550). It used to fail with `updated partition constraint for default partition ...` when the current
-  month had no partition, and to leave the application role without access. See `docs/knowledge/audit-log-append-only.md`
-  ("When the default partition holds a month's rows").
-- **`audit_log_append_only.sql` converts a table that already has rows of the current month** (Issue #1538) instead of failing
-  with `updated partition constraint for default partition ...`. It and `audit_log_app_role.sql` also revoke direct write grants
-  on the partitions, which default privileges add. **Action:** replace the copy in a migration that has not been applied yet;
-  run `npm run db:apply-audit-log-sql` as the owner, or add a new migration with the file, elsewhere. See
-  `docs/knowledge/audit-log-append-only.md` ("Putting the SQL into a migration").
-- **User (and other entities with `x-generate.fields`) audit timestamps displayed** (Issue #1535): include audit timestamps in fields-restricted detail queries. Create user records with a self-referencing creator id for setting access. See `docs/knowledge/schema-yaml-configuration.md` §3.1.
-- **`lib/mail.ts` no longer pulls the whole project into the build trace**: the development mail outbox path is excluded from Turbopack's file tracing, which removes the "Dynamic filesystem access" build warning and shrinks the server output of the registration, password-reset, email-change and setting routes. See `docs/knowledge/authentication.md`.
+- **The cross-entity search uses indexes on child tables too** (Issue #1590), for terms of 3 or more characters. The next deploy
+  or server start creates them. See `docs/knowledge/search.md` ("Child tables searched through their parent").
+- **`audit_log_append_only.sql` converts tables with rows of the current month, keeps other roles' grants and runs on Prisma
+  Postgres** (Issues #1538, #1550, #1557). **Action:** run `npm run db:add-audit-log-migration` if your migrations hold an older
+  copy; a copy not yet applied, or used on Prisma Postgres, is replaced instead. See `docs/knowledge/audit-log-append-only.md`
+  ("Putting the SQL into a migration").
+- **Audit-log copies on Azure no longer fail with 403** (Issue #1599): the app gets a custom role that may set a retention, and may not
+  overwrite or delete a copy. Not yet confirmed on a real subscription. **Action:** if you already deployed with
+  `AUDIT_LOG_AZURE_RETENTION_DAYS`, deploy again with an account that may create roles, and remove the old role assignment. See
+  `docs/knowledge/azure-deployment.md` ("Audit-log copies").
+- **`aws-deploy.sh` prints why a stack failed** (Issues #1581, #1591) and what to do next. See
+  `docs/knowledge/aws-deployment.md` ("When something fails").
+- **Next.js scripts keep the CSP nonce when an enforced policy is sent next to the report-only one** (Issue #1123). See
+  `docs/knowledge/content-security-policy.md` ("An enforced header must carry the nonce").
+- **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already refused
+  the action.
+- **Audit timestamps are shown for `user` and other entities with `x-generate.fields`** (Issue #1535). See
+  `docs/knowledge/schema-yaml-configuration.md` §3.1.
+- **Pages no longer log `Failed to decode downloaded font`** (Issue #1588): the broken Inconsolata files are gone; the look is the same.
+- **Two jobs that write the same audit-log digest to S3 at the same time no longer fail** (Issue #1563).
+- **`DRY_RUN=true scripts/gcp-deploy.sh` finishes for a service that does not exist yet** (Issue #1559).
+- **`lib/mail.ts` no longer pulls the whole project into the build trace**, which removes a build warning and shrinks the server
+  output. See `docs/knowledge/authentication.md`.
 
 ### Internal
 - Dependabot ignores Prisma major version updates until the Prisma 8 migration is done. See `docs/knowledge/prisma-8-migration.md`.

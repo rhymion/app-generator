@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Delete what azure-deploy.sh created: the resources with the tag generatorApp=<service>. Kept: the storage account with
-# the attachments and the one with the audit-log copies (they have no tag), the resource group, the database and Redis. DRY_RUN=true lists and deletes nothing.
+# the attachments and the one with the audit-log copies (they have no tag), the custom role for the copies, the resource
+# group, the database and Redis. DRY_RUN=true lists and deletes nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,3 +45,4 @@ for _id in "${_IDS[@]}"; do
 done
 echo "Done. To delete the attachments too, delete the storage account st... in ${AZURE_RESOURCE_GROUP}."
 echo "The account staudit..., if there is one, can be deleted only when its container is empty, so after every retention has ended."
+echo "Its custom role 'Audit-log copy writer (staudit...)' stays too: see \"Audit-log copies\" in docs/knowledge/azure-deployment.md."

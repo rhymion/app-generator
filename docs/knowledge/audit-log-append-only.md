@@ -151,9 +151,13 @@ declared without storage fails with that message and is recorded as a failed run
   complete. For `unlocked instead of locked`, lock that blob as `Storage Blob Data Owner`
   (`az storage blob immutability-policy set --policy-mode Locked ...`) and run the task again; if new blobs keep arriving unlocked, set
   a locked default policy on the container and report it as a bug.
-- **Permissions.** `Storage Blob Data Contributor` on the container, for the managed identity; no account key. A user-assigned identity also needs
+- **Permissions.** Three data actions on the container, for the managed identity, all under
+  `Microsoft.Storage/storageAccounts/blobServices/containers/blobs/`: `read`, `add/action` (create a blob) and
+  `immutableStorage/runAsSuperUser/action` (set the retention at upload). `Storage Blob Data Contributor` lacks the last one, and the upload
+  failed with 403 (observed, Issue #1599); `Storage Blob Data Owner` also grants `delete`. `azure-deploy.sh` creates a custom role with
+  these three. It can shorten or remove an `unlocked` retention; a `locked` one can only be extended. No account key. A user-assigned identity also needs
   `AZURE_CLIENT_ID`. Only a missing blob is read as "not found"; a missing container or a 403 is an error.
-- **Not checked on a real account yet**: see "Audit-log copies" in [azure-deployment.md](azure-deployment.md). An emulator run is no evidence.
+- **The custom role is not checked on a real account yet**: see "Audit-log copies" in [azure-deployment.md](azure-deployment.md). An emulator run is no evidence.
 
 ## What digest verification detects
 

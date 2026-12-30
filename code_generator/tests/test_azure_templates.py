@@ -92,6 +92,23 @@ def test_audit_log_copies_are_optional_and_have_an_account_of_their_own():
     assert "{ name: 'AUDIT_LOG_AZURE_CONTAINER', value: 'audit-log' }" in _text('service')
 
 
+def test_the_app_can_only_read_and_create_audit_log_copies():
+    role = _resource('roles', 'auditCopyWriter')
+    blobs = 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/'
+    assert re.findall(rf"'({blobs}[^']+)'", role) == [
+        f'{blobs}read', f'{blobs}add/action', f'{blobs}immutableStorage/runAsSuperUser/action']
+    # No other kind of permission, such as a wildcard or a management action.
+    assert re.findall(r'(\w*[aA]ctions):', role) == ['dataActions'] and '*' not in role
+    # Role names are unique in a tenant.
+    assert "roleName: 'Audit-log copy writer (${auditStorageName})'" in role
+    assignment = _resource('roles', 'writeAuditCopies')
+    assert 'roleDefinitionId: auditCopyWriter.id' in assignment and 'storageBlobDataContributor' not in assignment
+    for symbol in ('auditCopyWriter', 'writeAuditCopies'):
+        assert '= if (auditLog) {' in _resource('roles', symbol)
+    assert _text('roles').count('scope: auditCopies') == 1
+    assert 'roleDefinitionId: storageBlobDataContributor' in _resource('roles', 'useAttachments')
+
+
 def test_the_variables_of_the_audit_log_adapter_are_set():
     adapter = (ROOT / 'lib' / 'audit-log-integrity' / 'storage-azure.ts').read_text(encoding='utf-8')
     assert set(re.findall(r"name: '(AUDIT_LOG_AZURE_\w+)'", _text('service'))) == set(re.findall(r'env\.(AUDIT_LOG_AZURE_\w+)', adapter))

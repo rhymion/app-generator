@@ -9,7 +9,7 @@ An app is deployed to Vercel (default) or, as a container, to GCP, AWS or Azure 
 | `aws` | `ecs_express` | S3 | `scripts/aws-*.sh` with CloudFormation ([aws-deployment.md](aws-deployment.md)) |
 | `azure` | `container_apps` | Azure Blob Storage | `scripts/azure-*.sh` with Bicep ([azure-deployment.md](azure-deployment.md)) |
 
-AWS was tried on a real account; Azure has not been run on a real subscription yet.
+AWS and Azure were tried on real accounts; what is not confirmed on Azure yet is in [azure-deployment.md](azure-deployment.md).
 
 ## The schema block
 
