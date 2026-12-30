@@ -63,6 +63,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/schema-yaml-configuration.md` §3.2.
 
 ### Fixed
+- **The cross-entity search uses indexes on child tables too** (Issue #1590): embedded, `x-bridge` and flattened children searched
+  through their parent were read in full by every search. Terms of 3 or more characters are now fast; 2-character terms still scan
+  the table. Saving a parent with many children costs a little more. **Action:** run `generate-code`; the next deploy or server
+  start creates the indexes. See `docs/knowledge/search.md` ("Child tables searched through their parent").
 - **Pages no longer log `Failed to decode downloaded font`** (Issue #1588). The Inconsolata files were error pages, so the font never loaded; they
   and its `@font-face` rules are gone, and the look stays the same.
 - **`aws-deploy.sh` prints the cause when a stack fails before any resource is created** (Issue #1591), and stops at a stack in

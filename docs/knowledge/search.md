@@ -181,12 +181,14 @@ pg_trgm/ILIKE-based, not pg_bigm.
       of the `WHERE` clause below verbatim (see Issue #725 fix (d)). This is the index actually
       used at runtime; the field set is the union of `text_fields` and `bigm_fields` (shared
       between `create_gin_indexes.sql.jinja2` and `db_init.ts.jinja2` via `generate.py`'s
-      `trgm_index_fields`), so it's complete regardless of whether an entity narrows
+      `plan_search_indexes()`), so it's complete regardless of whether an entity narrows
       `x-search.bigm_fields`.
     - `idx_<model>_tsv_gin`: one `GIN ... USING GIN (to_tsvector('simple', COALESCE(<fields
       concatenated>, '')))` expression index per entity — must match the `WHERE` clause below
       verbatim for the planner to use it (unaffected by the fix (d) bug, since this expression
       already matched from the start).
+    - Child tables searched through their parent get the last two kinds, not the first: see
+      [Child tables](#child-tables-searched-through-their-parent).
   - Every query always evaluates three signals together, OR'd in the `WHERE` clause (not a
     language-based fallthrough): standard FTS (`to_tsvector('simple', ...) @@
     plainto_tsquery(...)`, backed by the tsvector expression index above), pg_trgm fuzzy
@@ -245,6 +247,53 @@ pg_trgm/ILIKE-based, not pg_bigm.
     default) for schemas whose threshold differs from PostgreSQL's own default.
   - The historical note that "the pg_bigm `=%` operator was evaluated and rejected" is no longer
     relevant to the current mechanism — pg_bigm itself was replaced, not just its `=%` operator.
+
+### Child tables searched through their parent
+
+A match in a child row is reported as a result of its parent, under the parent's permissions. The searched
+children of a search entity are:
+
+| Child | Joined by |
+|---|---|
+| Embedded child (a grid, or an `x-outputType: list` child without a page of its own; not many-to-many) | `child.<parent>_id = parent.id` |
+| `x-bridge` child | `child.<bridge>_id = parent.<bridge>_id` |
+| `x-outputType: flatten` target that holds the foreign key and has no page of its own | `child.<parent>_id = parent.id` |
+
+Comments and attachments are not searched.
+
+`plan_search_indexes()` (`code_generator/generate.py`) gives each of these tables a `_gin_trgm_v2` index per
+searched column and a `_tsv_gin` index (Issue #1590). Both provisioning templates render that one plan:
+
+- The expression equals the child predicate without the `child.` prefix.
+  `code_generator/tests/test_search_child_indexes.py` compares every predicate of the generated search with the
+  index expressions, so a searched table without a matching index fails the test.
+- Each table is planned once, however many parents or proxy views read it.
+- A child that is also a search entity with its own `x-search.text_fields` is searched by two different
+  full-text expressions. The entity's own keeps the name `idx_<model>_tsv_gin`; the other one is named
+  `idx_<model>_tsv_<hash>_gin`. With one name, `IF NOT EXISTS` would silently skip the second.
+
+`IF NOT EXISTS` checks only the name. After a change of a table's searched columns, drop its `idx_<model>_tsv_gin` so
+that the next start builds it again. Until then every search scans the table: PostgreSQL can combine the three `OR`
+conditions through indexes only when each of them has one.
+
+Measured on a local PostgreSQL 18 container: a parent table of 30,010 rows and a child table of 90,030 rows (one text column of about
+65 characters), warm cache, three runs each. "Whole search" is the main query over both tables; a search also runs
+the count and facet queries over the same union.
+
+| | Without child indexes | With child indexes |
+|---|---|---|
+| Child subquery, term of 3 or more characters | 458-539 ms, Seq Scan | 0.3-1.2 ms, BitmapOr over both indexes |
+| Whole search, term of 3 or more characters | 317-370 ms | 0.6-1.4 ms |
+| Child subquery, 2-character term (`請求`) | 483-545 ms, Seq Scan | 491-501 ms, Seq Scan |
+| Whole search, 2-character term (two containers) | 485-547 ms; 433-447 ms | 797-829 ms; 495-522 ms |
+| Save a parent with 10 children | 0.2-0.3 ms | 0.4-2.0 ms |
+| Save a parent with 200 children | 3.2-3.4 ms | 12-17 ms |
+
+- A 2-character term contains no trigram for `ILIKE`, so no index narrows it and the table is still scanned. The
+  whole search was slower with the indexes in one container; in a second one the plan was the same with and without
+  them and the times were within about 20%.
+- The save times are the SQL statements alone (one insert of the parent, one multi-row insert of the children),
+  without the application. The indexes took 35 MB for a 9.6 MB table.
 
 ---
 
