@@ -38,6 +38,14 @@ def test_the_app_matches_the_dockerfile():
     assert f'targetPort: {port}' in _text('service')
 
 
+def test_only_the_startup_probe_renders_a_page():
+    app = _resource('service', 'app')
+    assert ("{ type: 'Startup', httpGet: startupProbe, initialDelaySeconds: 4, periodSeconds: 15, timeoutSeconds: 15, "
+            'failureThreshold: 8 }') in app
+    for kind in ('Readiness', 'Liveness'):
+        assert f"{{ type: '{kind}', httpGet: probe," in app
+
+
 def test_only_the_jobs_can_read_the_owner_password():
     roles = _text('roles')
     assert 'appPrincipalId' not in _resource('roles', 'readJobVault')

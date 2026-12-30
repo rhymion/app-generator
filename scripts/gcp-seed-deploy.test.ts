@@ -135,6 +135,11 @@ describe('gcp-deploy.sh database step and role', () => {
     expect(pkg.scripts['db:deploy']).toBe('run-s migrate:deploy db:post-migrate');
   });
 
+  it('starts the service with a probe that renders the login page', () => {
+    expect(deployCall(run('gcp-deploy.sh').calls)).toContain(
+      '--startup-probe=httpGet.path=/ja/login,httpGet.port=8080,initialDelaySeconds=4,periodSeconds=15,timeoutSeconds=15,failureThreshold=8');
+  });
+
   it('stops before the service is deployed when the Job fails', () => {
     const r = run('gcp-deploy.sh', { FAKE_EXECUTE_STATUS: '1' });
     expect(r.status).toBe(1);

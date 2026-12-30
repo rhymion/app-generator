@@ -40,6 +40,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/gcp-automation-design.md` ("Run gcp-seed.sh").
 
 ### Changed
+- **New containers render the login page before they get visitors** (Issue #1587): it is the startup probe on Azure and GCP and the health check on
+  AWS. On Azure and GCP visitors notice it only with a minimum of one container. See the deployment docs of each target.
 - **`AUDIT_LOG_STORAGE_DIR` is refused on a hosted platform** (Issue #1586), where the disk is lost with the container. **Action:** if a
   deployment sets it, configure a GCS, S3 or Azure container instead.
 - **`aws-deploy.sh` prints why a stack failed** (Issue #1581), and advises a new sign-in when CloudFormation refuses the old one.

@@ -36,7 +36,9 @@ Everything is in one resource group (`AZURE_RESOURCE_GROUP`, default `<service>-
 | `service.bicep`, `task-runner.bicep` | The app and its secrets; with `AZURE_TASK_SCHEDULE`, the job `<service>-tasks` |
 
 The app scales to zero by default, like Cloud Run: the first request afterwards waits for a container to start. `AZURE_MIN_REPLICAS=1` avoids
-that and costs one container all the time. The registry and the logs cost something in any case.
+that and costs one container all the time. The startup probe is the login page (`/ja/login`), so a new container has rendered a page before it
+gets visitors; the first render is the slow one (#1587). Visitors notice it only together with a minimum of one replica: with none, they wait
+for the start itself. The readiness and liveness probes repeat and use `/api/auth/csrf`, which renders nothing. The registry and the logs cost something in any case.
 
 ## Order of a deployment
 

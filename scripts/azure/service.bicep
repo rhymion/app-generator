@@ -47,7 +47,10 @@ var plainEnv = concat(auditLogEnv, [
   { name: 'AZURE_CLIENT_ID', value: foundation.appIdentityClientId }
 ])
 // `/` redirects to a locale, so it is no health check.
+// The repeated checks use a path that renders nothing.
 var probe = { path: '/api/auth/csrf', port: 3000 }
+// Renders a page before the first visitor comes, because the first render is slow (Issue #1587). Needs no session.
+var startupProbe = { path: '/ja/login', port: 3000 }
 
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
   name: foundation.appVaultName
@@ -96,7 +99,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'AUTH_TRUST_HOST', value: 'true' }
           ])
           probes: [
-            { type: 'Startup', httpGet: probe, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 30 }
+            { type: 'Startup', httpGet: startupProbe, initialDelaySeconds: 4, periodSeconds: 15, timeoutSeconds: 15, failureThreshold: 8 }
             { type: 'Readiness', httpGet: probe, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3 }
             { type: 'Liveness', httpGet: probe, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
           ]

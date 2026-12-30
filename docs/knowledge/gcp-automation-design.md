@@ -154,6 +154,11 @@ Operations performed:
     PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
     those vars are set in `.env.production.local` (blank by default). On Prisma
     Postgres STATEMENT_TIMEOUT_MS is always `0` (`prisma-postgres.md`)
+  - `--startup-probe` on the login page (`/ja/login`), so a new instance has rendered a page before it gets visitors; the
+    first render is the slow one (Issue #1587). Visitors notice it only together with a minimum of one instance: with
+    none, the default, they wait for the start itself. To keep one instance running, which costs money all the time:
+    `gcloud run services update <service> --region=<region> --min=1`. Use `--min`, not `--min-instances`: every deploy
+    sets the latter back to 0. The probe expects the app on port 8080, Cloud Run's default
   - `--max-instances=10` — this instance cap and the `lib/prisma.ts`
     PrismaPg/PrismaNeon pool cap (`lib/prisma-pool.ts`'s `resolvePrismaPoolMax`
     default, now `5`) were previously sized against the db-f1-micro Cloud SQL

@@ -62,8 +62,9 @@ Resources:
         Fn::ImportValue: !Sub '${FoundationStack}-TaskRoleArn'
       Cpu: !Ref Cpu
       Memory: !Ref Memory
-      # `/` redirects to a locale, so it is no health check.
-      HealthCheckPath: /api/auth/csrf
+      # A container gets visitors only after it has rendered a page once, because the first render is slow (Issue #1587).
+      # The load balancer repeats the check all the time; this page needs no session and no database query.
+      HealthCheckPath: /ja/login
       NetworkConfiguration:
         Subnets: !Ref SubnetIds
       ScalingTarget:

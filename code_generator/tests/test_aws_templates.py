@@ -64,7 +64,17 @@ def test_service_matches_the_dockerfile():
     dockerfile = (ROOT / 'code_generator' / 'templates' / 'Dockerfile.jinja2').read_text(encoding='utf-8')
     service = _load('service')['Service']['Properties']
     assert f"EXPOSE {service['PrimaryContainer']['ContainerPort']}" in dockerfile
-    assert service['HealthCheckPath'] in dockerfile
+
+
+def test_health_check_renders_a_page_that_needs_no_session():
+    path = _load('service')['Service']['Properties']['HealthCheckPath']
+    _, locale, page = path.split('/')
+    assert f"'{locale}'" in re.search(r'locales: \[(.*?)\]', (ROOT / 'i18n' / 'routing.ts').read_text(encoding='utf-8'))[1]
+    assert f"'/{page}'" in re.search(r'PUBLIC_PATHS = \[(.*?)\]', (ROOT / 'proxy.ts').read_text(encoding='utf-8'))[1]
+    assert (ROOT / 'app' / '[locale]' / page / 'page.tsx').exists()
+    # Every target starts a container with the same page.
+    assert f"var startupProbe = {{ path: '{path}'" in (ROOT / 'scripts' / 'azure' / 'service.bicep').read_text(encoding='utf-8')
+    assert f'--startup-probe="httpGet.path={path},' in (ROOT / 'scripts' / 'gcp-deploy.sh').read_text(encoding='utf-8')
 
 
 def test_the_service_role_cannot_read_the_owner_password():

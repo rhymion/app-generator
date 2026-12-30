@@ -39,6 +39,11 @@ Foundation, build and push, migration, service. When the migration task does not
 stays as it is. Write expand-then-contract migrations, because the old version serves on the new schema until the update is through.
 Express Mode shifts traffic gradually and rolls back when errors rise.
 
+The load balancer's health check is the login page (`/ja/login`), so a new container has rendered a page before it gets visitors; the first
+render is the slow one (#1587). The same check goes on for as long as the container runs, about every 30 seconds. The page needs no session
+and no database query, so keep it that way when you change it. The first render took up to 2.7 seconds with 1 vCPU, and the check gives up
+after 5; measure again before you set a smaller `AWS_TASK_CPU`.
+
 The address is known only after the first deployment, and Auth.js needs it (`AUTH_URL`), so the first run updates the service twice.
 
 ## Secrets and variables
