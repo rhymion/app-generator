@@ -43,6 +43,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   `docs/knowledge/schema-yaml-configuration.md` §3.2.
 
 ### Fixed
+- **The cross-entity search uses indexes on child tables too** (Issue #1590): embedded, `x-bridge` and flattened children searched
+  through their parent were read in full by every search. Terms of 3 or more characters are now fast; 2-character terms still scan
+  the table. Saving a parent with many children costs a little more. **Action:** run `generate-code`; the next deploy or server
+  start creates the indexes. See `docs/knowledge/search.md` ("Child tables searched through their parent").
 - **The list page shows the Invalidate button only to users with the delete permission** (Issue #1580). The server already
   refused the action without it.
 - **`audit_log_append_only.sql` runs on Prisma Postgres** (Issue #1557), which refuses its `REVOKE EXECUTE`; it now warns and goes on

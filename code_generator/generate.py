@@ -10,6 +10,7 @@ This is a drop-in replacement for:
     npx tsx code_generator/generate.ts <schema.yaml> .
 
 """
+import hashlib
 import json
 import re
 import sys
@@ -761,7 +762,61 @@ def _append_no_page_child(
         'similarity_where_sql':       sim_where,
         'bigm_where_sql':             bigm_where,
         'bigm_similarity_fields_sql': bigm_sim_exprs,
+        # The same expression without the `child.` prefix, for the index on the child's own table.
+        'index_ts_vector_fields_sql': " || ' ' || ".join(f"COALESCE({f}, '')" for f in text_fields),
     })
+
+
+def plan_search_indexes(
+    search_entities: list[dict], declared_trigram: dict[str, list[str]],
+) -> tuple[list[dict], list[dict]]:
+    """The GIN indexes of the cross-entity search and the list panel search box.
+
+    Both provisioning templates (create_gin_indexes.sql.jinja2, db_init.ts.jinja2) render this plan.
+    It covers every table a search subquery reads: the search entities and the child tables searched
+    through them (`no_page_children`: embedded, x-bridge and flattened children; Issue #1590). An
+    index expression must equal the predicate in search_helpers.ts.jinja2, apart from the `child.`
+    prefix, or the planner ignores the index (Issue #725).
+
+    Returns (gin_index_entities, tsv_indexes), each table once however many entities read it (a child
+    of several parents, a proxy view of the same model):
+      - gin_index_entities: `trgm_index_fields` get a `_v2` COALESCE trigram index, shared with the
+        list panel's `x-trigram-filter: true` columns (`declared_trigram`); `legacy_trgm_fields` keep
+        the old bare-column index, which no query uses, so a child table gets none.
+      - tsv_indexes: one entry per distinct full-text expression. The first expression of a table is
+        `idx_<model>_tsv_gin`. Another one (a child with its own page is searched by its
+        `x-search.text_fields` there, by all its text columns under its parent) needs another name:
+        `CREATE INDEX IF NOT EXISTS` skips a name that exists, whatever its expression.
+    """
+    by_model: dict[str, dict] = {}
+    tsv_by_model: dict[str, list[str]] = {}
+
+    def add(model: str, trgm_fields: list[str], legacy_fields: list[str] = (), ts_expr: str | None = None) -> None:
+        plan = by_model.setdefault(model, {'model': model, 'trgm_index_fields': [], 'legacy_trgm_fields': []})
+        for key, fields in (('trgm_index_fields', trgm_fields), ('legacy_trgm_fields', legacy_fields)):
+            plan[key] = list(dict.fromkeys([*plan[key], *fields]))
+        if ts_expr is not None and ts_expr not in tsv_by_model.setdefault(model, []):
+            tsv_by_model[model].append(ts_expr)
+
+    # Search entities first: their existing index names must not move to a child's expression.
+    for se in search_entities:
+        add(se['model'], se['trgm_index_fields'], se['text_fields'], se['ts_vector_fields_sql'])
+    for se in search_entities:
+        for child in se['no_page_children']:
+            add(child['child_name'], child['text_fields'], ts_expr=child['index_ts_vector_fields_sql'])
+    for model, declared in declared_trigram.items():
+        add(model, declared)
+
+    tsv_indexes = [
+        {
+            'name': f'idx_{model}_tsv_gin' if i == 0
+                    else f'idx_{model}_tsv_{hashlib.sha256(expr.encode()).hexdigest()[:8]}_gin',
+            'model': model,
+            'ts_vector_fields_sql': expr,
+        }
+        for model, exprs in tsv_by_model.items() for i, expr in enumerate(exprs)
+    ]
+    return list(by_model.values()), tsv_indexes
 
 
 def pool_relation_target(pool_entity: str, field_name: str, schema: dict) -> str | None:
@@ -3719,31 +3774,14 @@ def generate(schema_path: str, output_dir: str) -> None:
             'trgm_index_fields':         trgm_index_fields,
         })
 
-    # --- Trigram GIN index plan (one entry per Prisma model) ---
-    # A column gets one `idx_<model>_<field>_gin_trgm_v2` COALESCE index however many features
-    # name it: the cross-entity search (`trgm_index_fields` of a search entity) and the list
-    # panel's `x-trigram-filter: true` columns share it. An entity that is not a search target
-    # is indexed only for its `x-trigram-filter: true` columns. The legacy bare-column indexes
-    # are left as they are.
+    # --- GIN index plan (plan_search_indexes) ---
     declared_trigram: dict[str, list[str]] = {}
     for entity in entities:
         extra = _trigram_filter_true_fields(_raw_properties(entity, schema))
         if extra:
             declared_trigram[entity['model']] = list(dict.fromkeys(declared_trigram.get(entity['model'], []) + extra))
-
-    gin_index_entities: list[dict] = []
-    for se in search_entities:
-        gin_index_entities.append({
-            'model':             se['model'],
-            'trgm_index_fields': list(dict.fromkeys(se['trgm_index_fields'] + declared_trigram.get(se['model'], []))),
-        })
-    searched_models = {se['model'] for se in search_entities}
-    for model, declared in declared_trigram.items():
-        if model not in searched_models:
-            gin_index_entities.append({'model': model, 'trgm_index_fields': declared})
-    index_ctx_base = {
-        'search_entities': search_entities, 'gin_index_entities': gin_index_entities,
-    }
+    gin_index_entities, tsv_indexes = plan_search_indexes(search_entities, declared_trigram)
+    index_ctx_base = {'gin_index_entities': gin_index_entities, 'tsv_indexes': tsv_indexes}
 
     if search_entities:
         # getAssociatedOrganizations/associatedOrgIds are only referenced

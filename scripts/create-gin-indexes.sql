@@ -29,6 +29,16 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_organization_description_gin_trgm_v
   ON "organization" USING GIN ((COALESCE("description", '')) gin_trgm_ops);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_name_gin_trgm_v2"
   ON "dashboard" USING GIN ((COALESCE("name", '')) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_name_gin_trgm_v2"
+  ON "dashboard_widget" USING GIN ((COALESCE("name", '')) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_entity_name_gin_trgm_v2"
+  ON "dashboard_widget" USING GIN ((COALESCE("entity_name", '')) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_group_by_field_gin_trgm_v2"
+  ON "dashboard_widget" USING GIN ((COALESCE("group_by_field", '')) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_series_field_gin_trgm_v2"
+  ON "dashboard_widget" USING GIN ((COALESCE("series_field", '')) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_value_field_gin_trgm_v2"
+  ON "dashboard_widget" USING GIN ((COALESCE("value_field", '')) gin_trgm_ops);
 
 -- Issue #725 fix (c): GIN index on the to_tsvector(...) expression itself —
 -- the trigram indexes above only back the similarity()/% and ILIKE halves
@@ -41,3 +51,5 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_organization_tsv_gin"
   ON "organization" USING GIN (to_tsvector('simple', COALESCE(COALESCE(name, '') || ' ' || COALESCE(description, ''), '')));
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_tsv_gin"
   ON "dashboard" USING GIN (to_tsvector('simple', COALESCE(COALESCE(name, ''), '')));
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_dashboard_widget_tsv_gin"
+  ON "dashboard_widget" USING GIN (to_tsvector('simple', COALESCE(COALESCE(name, '') || ' ' || COALESCE(entity_name, '') || ' ' || COALESCE(group_by_field, '') || ' ' || COALESCE(series_field, '') || ' ' || COALESCE(value_field, ''), '')));
