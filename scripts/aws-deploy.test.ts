@@ -62,10 +62,19 @@ beforeEach(() => {
     old='e2\\tMigrateTask\\tUPDATE_FAILED\\tan old reason\\ne1\\tapp-migrate\\tUPDATE_IN_PROGRESS\\tUser Initiated\\n'
     if [[ "$*" == *--no-paginate* ]]; then [[ -z "\${FAKE_NEW_STACK:-}" ]] || exit 254; echo e2
     elif [[ -n "\${FAKE_REASON:-}" ]]; then
-      printf 'e6\\tapp-migrate\\tUPDATE_ROLLBACK_COMPLETE\\tNone\\ne5\\tOther\\tUPDATE_FAILED\\tResource update cancelled\\ne4\\tMigrateTask\\tUPDATE_FAILED\\t%s\\ne3\\tFirst\\tCREATE_FAILED\\tcause\\n' "$FAKE_REASON"
+      printf 'e6\\tapp-migrate\\tUPDATE_ROLLBACK_COMPLETE\\tNone\\ne5\\tOther\\tUPDATE_FAILED\\tResource update cancelled\\nr1\\tapp-migrate\\tUPDATE_ROLLBACK_IN_PROGRESS\\tThe following resource(s) failed to update: [MigrateTask]\\ne4\\tMigrateTask\\tUPDATE_FAILED\\t%s\\ne3\\tFirst\\tCREATE_FAILED\\tcause\\n' "$FAKE_REASON"
       [[ -n "\${FAKE_NEW_STACK:-}" ]] || printf "$old"
+    elif [[ -n "\${FAKE_ROLLBACK_REASON:-}" ]]; then
+      printf 'e5\\tapp-foundation\\tROLLBACK_COMPLETE\\tNone\\ne4\\tapp-foundation\\tROLLBACK_IN_PROGRESS\\t%s\\ne3\\tapp-foundation\\tCREATE_IN_PROGRESS\\tUser Initiated\\n' "$FAKE_ROLLBACK_REASON"
     else printf "$old"; fi ;;
   "cloudformation describe-stacks")
+    if [[ "$6" == *StackStatus* ]]; then
+      # FAKE_STUCK_STACK was left behind by an earlier run; FAKE_FAIL_STACK becomes so when its first creation fails.
+      if [[ "$4" == "\${FAKE_STUCK_STACK:-}" || ( -n "\${FAKE_NEW_STACK:-}" && "$4" == "\${FAKE_FAIL_STACK:-}" && -f "$STATE/$4.yaml" ) ]]; then echo ROLLBACK_COMPLETE
+      elif [[ -n "\${FAKE_NEW_STACK:-}" ]]; then echo "Stack with id $4 does not exist" >&2; exit 254
+      else echo UPDATE_ROLLBACK_COMPLETE; fi
+      exit 0
+    fi
     if [[ "$4" == *-service && ! -f "$STATE/$4.yaml" && -z "\${FAKE_SERVICE_EXISTS:-}" ]]; then
       echo "An error occurred (ValidationError): Stack with id $4 does not exist" >&2; exit 254
     fi
@@ -131,12 +140,35 @@ describe('aws-deploy.sh', () => {
     const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-migrate', FAKE_REASON: 'No such image', ...env } as unknown as Record<string, string>);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('what failed in the stack app-migrate:\n  First  CREATE_FAILED  cause\n  MigrateTask  UPDATE_FAILED  No such image\n');
-    expect(r.out).not.toMatch(/old reason|cancelled|aws login/);
+    expect(r.out).not.toMatch(/old reason|cancelled|aws login|ROLLBACK_IN_PROGRESS/);
+    expect(r.out.includes('delete-stack')).toBe('FAKE_NEW_STACK' in env);
   });
 
   it('advises a new sign-in when CloudFormation refuses the old one', () => {
     const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-migrate', FAKE_REASON: 'The security token included in the request is invalid. (Service: Ecs)' });
     expect(r.stderr).toContain('aws logout && aws login');
+  });
+
+  const DENIED = "AccessDenied. User doesn't have permission to call ec2:DescribeVpcs. Rollback requested by user.";
+  const DELETE = ['delete-stack', 'wait stack-delete-complete'].map((c) => `aws cloudformation ${c} --stack-name app-foundation --region ap-northeast-1\n`);
+
+  it('prints the reason of the stack itself when it failed before any resource, and how to continue', () => {
+    const r = run('aws-deploy.sh', { FAKE_FAIL_STACK: 'app-foundation', FAKE_NEW_STACK: '1', FAKE_ROLLBACK_REASON: DENIED });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`what failed in the stack app-foundation:\n  app-foundation  ROLLBACK_IN_PROGRESS  ${DENIED}\n`);
+    expect(r.stderr).toContain('aws logout && aws login');
+    expect(r.stderr).toContain('check the permissions of the role');
+    for (const line of DELETE) expect(r.stderr).toContain(line);
+    expect(r.calls.some((c) => c[2] === 'delete-stack')).toBe(false);
+  });
+
+  it('stops at a stack whose first creation failed in an earlier run, with the reason, and deletes nothing', () => {
+    const r = run('aws-deploy.sh', { FAKE_STUCK_STACK: 'app-foundation', FAKE_ROLLBACK_REASON: DENIED });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('the first creation of the stack app-foundation failed');
+    expect(r.stderr).toContain(DENIED);
+    for (const line of DELETE) expect(r.stderr).toContain(line);
+    expect(r.calls.some((c) => c[1] === 'cloudformation' && ['deploy', 'delete-stack'].includes(c[2]))).toBe(false);
   });
 
   it('prints no reason when the failed attempt left no event', () => {

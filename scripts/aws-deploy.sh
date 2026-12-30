@@ -35,6 +35,12 @@ trap 'rm -rf "$TMP"' EXIT
 # deploy_stack NAME TEMPLATE KEY=VALUE...
 deploy_stack() {
   local last=""
+  if [[ "$(stack_status "$1")" == "ROLLBACK_COMPLETE" ]]; then
+    echo "ERROR: the first creation of the stack $1 failed in an earlier run, and AWS cannot update what is left of it." >&2
+    print_stack_failures "$1" ""
+    print_delete_commands "$1"
+    return 1
+  fi
   # The newest event before this attempt, so that a failure of an earlier one is not reported again.
   if [[ "$DRY_RUN" != "true" ]]; then
     last="$(aws cloudformation describe-stack-events --stack-name "$1" --no-paginate --query 'StackEvents[0].EventId' --output text 2>/dev/null)" || last=""
@@ -42,25 +48,45 @@ deploy_stack() {
   run aws cloudformation deploy --stack-name "$1" --template-file "$2" --capabilities CAPABILITY_IAM \
     --no-fail-on-empty-changeset --parameter-overrides "${@:3}" && return 0
   print_stack_failures "$1" "$last"
+  [[ "$(stack_status "$1")" != "ROLLBACK_COMPLETE" ]] || print_delete_commands "$1"
   return 1
 }
 
+# stack_status STACK: nothing when the stack does not exist or cannot be read; the deploy command then reports the error.
+stack_status() {
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  aws cloudformation describe-stacks --stack-name "$1" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || true
+}
+
+# Only printed: the user should see the cause first, and this script deletes nothing.
+print_delete_commands() {
+  echo "  Once the cause is fixed, delete the stack $1, which has to be created anew, and then deploy again:" >&2
+  echo "    aws cloudformation delete-stack --stack-name $1 --region ${AWS_REGION}" >&2
+  echo "    aws cloudformation wait stack-delete-complete --stack-name $1 --region ${AWS_REGION}" >&2
+}
+
 # print_stack_failures STACK LAST_EVENT: the resources that failed after that event, with AWS's reason. The CLI itself only
-# says that the stack failed (Issue #1581).
+# says that the stack failed (Issue #1581). When no resource failed, the reason is on the stack's own rollback event
+# (Issue #1591); otherwise that event only repeats the names of the failed resources.
 print_stack_failures() {
   local events failed
   events="$(aws cloudformation describe-stack-events --stack-name "$1" --output text \
     --query 'StackEvents[].[EventId, LogicalResourceId, ResourceStatus, ResourceStatusReason]' 2>/dev/null)" || return 0
   # Newest first; printed oldest first, because the first failure is the cause. A cancelled resource is only a consequence.
-  failed="$(awk -F'\t' -v last="$2" '
+  failed="$(awk -F'\t' -v last="$2" -v stack="$1" '
     last != "" && $1 == last { exit }
     $3 ~ /_FAILED$/ && tolower($4) !~ /cancelled/ { line[++n] = "  " $2 "  " $3 "  " $4 }
-    END { for (i = n; i > 0; i--) print line[i] }' <<<"$events")"
+    $2 == stack && $3 ~ /^(UPDATE_)?ROLLBACK_IN_PROGRESS$/ && $4 != "" && $4 != "None" { rollback = "  " $2 "  " $3 "  " $4 }
+    END { if (!n && rollback) print rollback; for (i = n; i > 0; i--) print line[i] }' <<<"$events")"
   [[ -n "$failed" ]] || return 0
   printf 'ERROR: what failed in the stack %s:\n%s\n' "$1" "$failed" >&2
   if [[ "$failed" == *"security token included in the request is invalid"* ]]; then
     echo "  The sign-in is probably too old for CloudFormation, although other calls still work. Sign in again, then deploy again:" >&2
     echo "    aws logout && aws login" >&2
+  elif [[ "$failed" == *AccessDenied* || "$failed" == *"doesn't have permission"* ]]; then
+    echo "  If you signed in hours ago, CloudFormation may no longer accept that sign-in. Sign in again, then deploy again:" >&2
+    echo "    aws logout && aws login" >&2
+    echo "  If it still fails, check the permissions of the role you are signed in with." >&2
   fi
 }
 

@@ -89,9 +89,10 @@ aws s3api create-bucket --bucket <name> --region <region> --object-lock-enabled-
 
 | Symptom | Cause and action |
 |---|---|
-| `Failed to create/update the stack` | The script prints the failed resources and AWS's reasons below it, the first failure first |
+| `Failed to create/update the stack` | The script prints the failed resources and AWS's reasons below it, the first failure first. When no resource failed, it prints the reason of the stack itself (`ROLLBACK_IN_PROGRESS`) |
+| `AccessDenied` or "User doesn't have permission to call ..." in that reason | Either an old sign-in or a missing permission; the message is the same. If you signed in hours ago: `aws logout`, `aws login`, deploy again (seen once with a sign-in 31 hours old). If it still fails, check the permissions of the role you are signed in with |
 | "The security token included in the request is invalid" for a resource, although other calls work | Seen about a day after `aws login`: CloudFormation could not use the old sign-in for its own calls (AWS documents no limit). `aws logout`, `aws login`, deploy again. The stack was rolled back; nothing needs to be deleted |
-| `ROLLBACK_COMPLETE` stops the next run | The stack's first creation failed. Delete the stack and deploy again |
+| "the first creation of the stack ... failed in an earlier run" (`ROLLBACK_COMPLETE`) | AWS cannot update such a stack. The script stops before it changes the stack and prints the reason and the two commands that delete it. Fix the cause, run them, deploy again. The script deletes nothing itself |
 | "Unable to assume the service linked role" when the cluster is created | The first use of ECS in the account. `aws-deploy.sh` creates the role `AWSServiceRoleForECS` and waits a minute (`AWS_IAM_WAIT_SECONDS`). If it still fails, delete the failed stack and run again. Without the permission `iam:CreateServiceLinkedRole`, ask an administrator to run `aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com` once |
 | "Unable to assume" another role on the first run | New IAM roles take about a minute to spread; delete the failed stack and run again |
 | `error storing credentials ... The stub received bad data` | Windows Credential Manager (Docker Desktop on WSL) refuses a password as long as ECR's. `aws-deploy.sh` keeps the password in its own temporary directory instead, for login and push only; for a `docker login` by hand, set `DOCKER_CONFIG` to an empty directory |
