@@ -1,10 +1,10 @@
 # Deploying to Azure (Container Apps, Bicep)
 
-One command, `scripts/azure-deploy.sh`, creates and updates everything except the database and Redis. It works like the AWS scripts
+One command, `scripts/azure-deploy.sh`, creates and updates everything except the database. It works like the AWS scripts
 ([aws-deployment.md](aws-deployment.md)); the shared steps are in `scripts/container-deploy-common.sh`.
 
 Deployed to a real subscription in December 2026 (Issues #1587, #1599). **Not yet confirmed there:** that audit-log copies are written with the
-role from Issue #1599 (see "Audit-log copies"). Also checked: the templates with the Bicep compiler and linter against Azure's
+role from Issue #1599 (see "Audit-log copies"), and that Azure Managed Redis is created and used (Issue #1601). Also checked: the templates with the Bicep compiler and linter against Azure's
 resource types, the scripts against a fake `az` (`scripts/azure-deploy.test.ts`), and the arguments of every `az` command with the real
 CLI (2.94) without signing in. The images are the ones used on AWS.
 
@@ -13,8 +13,8 @@ CLI (2.94) without signing in. The images are the ones used on AWS.
 1. Set `x-cloud` in `code_generator/json_schema.yaml` (`enabled: true`, `provider: azure`) and run `npm run generate-code`, which writes the
    `Dockerfile`. Commit your migrations (`prisma/migrations/`).
 2. Copy `.env.azure.production.local.example` to `.env.production.local`. Required: `AZURE_SUBSCRIPTION_ID`, `DATABASE_URL`, `DIRECT_URL`
-   (both with `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Set `REDIS_URL` too: without it every container counts rate
-   limits on its own. Choose the `AZURE_LOCATION` nearest to the database, which is in another cloud
+   (both with `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Leave `REDIS_URL` blank to have an Azure Managed
+   Redis created, which costs money all the time ([cloud-providers.md](cloud-providers.md#redis)). Choose the `AZURE_LOCATION` nearest to the database, which is in another cloud
    ([cloud-providers.md](cloud-providers.md)).
 3. Install the [deployment tools](../../README.md#deployment-tools) and sign in with `az login`. The account must be allowed
    to assign roles: `Owner`, or `Contributor` with `Role Based Access Control Administrator`, on the resource group. With audit-log copies
@@ -33,7 +33,7 @@ Everything is in one resource group (`AZURE_RESOURCE_GROUP`, default `<service>-
 
 | Template | Contents |
 |---|---|
-| `foundation.bicep`, `roles.bicep` | Container registry, storage account with the container `attachments`, two key vaults, log workspace, Container Apps environment, two managed identities and their roles; optionally the storage for audit-log copies |
+| `foundation.bicep`, `roles.bicep` | Container registry, storage account with the container `attachments`, two key vaults, Azure Managed Redis (unless `REDIS_URL` is set), log workspace, Container Apps environment, two managed identities and their roles; optionally the storage for audit-log copies |
 | `migrate.bicep` | The job `<service>-migrate` that runs `npm run db:deploy`, and its secrets; `azure-seed.sh` uses the job too |
 | `service.bicep`, `task-runner.bicep` | The app and its secrets; with `AZURE_TASK_SCHEDULE`, the job `<service>-tasks` |
 
@@ -49,7 +49,7 @@ is. Write expand-then-contract migrations, because the old version serves on the
 serves until the new one passes its health check; the script waits for that and fails when it does not happen.
 
 Azure's deployments never delete a resource that a template no longer contains. The script itself deletes the task job when
-`AZURE_TASK_SCHEDULE` is blank. The secret of a variable you no longer set stays in the vault, but the app does not get it any more.
+`AZURE_TASK_SCHEDULE` is blank, and its Azure Managed Redis when `REDIS_URL` names another one. The secret of a variable you no longer set stays in the vault, but the app does not get it any more.
 
 ## Secrets and variables
 
@@ -135,7 +135,7 @@ Run the script again after fixing the cause; unlike on AWS, nothing has to be de
 | "the job is still in state" | `AZURE_JOB_TIMEOUT_MINUTES` (default 60) is the limit after which Azure ends a job |
 
 `scripts/azure-teardown.sh` deletes what has the tag `generatorApp=<service>` and purges the key vaults. The storage accounts with the
-attachments and the audit-log copies, the resource group, the database and Redis stay. A later deployment to the same group uses the same
+attachments and the audit-log copies, the resource group, the database and a Redis that `REDIS_URL` names stay. A later deployment to the same group uses the same
 accounts again. The audit-log account can be deleted only when its container is empty, so after every retention has ended.
 
 ## Changing the templates

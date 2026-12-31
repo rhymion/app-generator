@@ -132,11 +132,17 @@ status checks have no bypass at all:
 
 A required check must come from a workflow with no trigger-level `paths:`
 filter. Otherwise a PR that does not touch those paths waits forever for a
-check that never starts. `Workflow Lint` and `OSV-Scanner` are path-filtered
+check that never starts. `Workflow Lint`, `OSV-Scanner` and the mobile package versions check are path-filtered
 and must stay out of the list. Renaming a job in `ci.yml`,
 `security-checks.yml` or `codeql.yml` changes its check name, so update the
 ruleset in the same change. Read the current list with
 `gh api repos/rhymion/app-generator/rulesets`.
+
+## Mobile package versions workflow
+
+`.github/workflows/mobile-dependencies.yml` runs weekly, on demand and on a pull request that touches the mobile package template. It
+generates `mobile/` and asks Expo whether the pinned versions belong together (`npm run check:mobile-dependencies`). It is path-filtered,
+so it must stay out of the required checks. See `mobile-app.md` ("Package versions").
 
 ## Dynamic Scans workflow
 

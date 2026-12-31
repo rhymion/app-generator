@@ -3,7 +3,7 @@ import TableSkeleton from '@/components/_standard/TableSkeleton';
 import { getTranslations } from 'next-intl/server';
 import ResponsiveListClient from '@/components/_standard/ResponsiveListClient';
 import { getAuditLogPagedData, fetchAuditLogPage } from '@/lib/audit_log/getters';
-import { DEFAULT_PAGE_SIZE, type PageOpts } from '@/lib/_pagination';
+import { listPageOpts, type PageOpts } from '@/lib/_pagination';
 import AppListToolbar from '@/components/ui/layout/AppListToolbar';
 
 type SearchParamsRecord = Record<string, string | string[] | undefined>;
@@ -25,20 +25,13 @@ async function AuditLogListContent({
 }: {
   searchParams: Promise<SearchParamsRecord>;
 }) {
-  const sp = await searchParams;
-  const rawPage = Array.isArray(sp.page) ? sp.page[0] : sp.page;
-  const rawPageSize = Array.isArray(sp.pageSize) ? sp.pageSize[0] : sp.pageSize;
-  const pageNum = Number(rawPage ?? 0);
-  const pageSizeNum = Number(rawPageSize ?? DEFAULT_PAGE_SIZE);
+  const pageOpts = listPageOpts(await searchParams);
 
   const [t, tf] = await Promise.all([
     getTranslations('EntityLabel'),
     getTranslations('Fields'),
   ]);
-  const { auditLogPage, userPermissions } = await getAuditLogPagedData({
-    page: Number.isFinite(pageNum) ? pageNum : 0,
-    pageSize: Number.isFinite(pageSizeNum) ? pageSizeNum : DEFAULT_PAGE_SIZE,
-  });
+  const { auditLogPage, userPermissions } = await getAuditLogPagedData(pageOpts);
   const formattedAuditLogs = auditLogPage.rows.map(item => ({
     ...item,
     actor_user: (item.actor_user?.name ?? ''),

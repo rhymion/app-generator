@@ -40,7 +40,7 @@ export type SearchTab = {
   icon: IconRef;
 };
 
-/** The app's display name: app.config.js sets it from NEXT_PUBLIC_APP_TITLE, else app.json's name. */
+/** The app's display name: app.json's name (the Web app's NEXT_PUBLIC_APP_TITLE), which app.config.js can replace. */
 export const APP_TITLE: string = Constants.expoConfig?.name || {{ app_title_json }};
 
 /** Footer tabs: the desktop sidebar's root level, in the same order. */

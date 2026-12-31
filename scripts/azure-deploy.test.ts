@@ -80,12 +80,14 @@ case "$1 $2 $3 $4" in
       properties.outputs) echo '{"registryServer": {"type": "String", "value": "${REGISTRY}"}, "appDomain": {"type": "String", "value": "x.azurecontainerapps.io"}}' ;;
       *registryServer*) echo ${REGISTRY} ;;
       *registryName*) echo crx ;;
+      *redisId*) echo /subscriptions/sub-1/redis-1 ;;
+      *redisHost*) echo redis-1.japaneast.redis.azure.net ;;
       *url*) echo https://app.x.azurecontainerapps.io ;;
     esac ;;
   "resource list "*)
     if [[ "$query" == *tags* ]]; then
       type="$(arg --resource-type "$@")"
-      [[ -n "\${FAKE_EMPTY:-}" || "$type" == Microsoft.App/jobs ]] || echo "/subscriptions/sub-1/resourceGroups/app-rg/providers/$type/x"
+      [[ -n "\${FAKE_EMPTY:-}" || "$type" == Microsoft.App/jobs || ( "$type" == Microsoft.Cache/* && -z "\${FAKE_REDIS:-}" ) ]] || echo "/subscriptions/sub-1/resourceGroups/app-rg/providers/$type/x"
     elif [[ "$query" == *"'app-migrate'"* || -n "\${FAKE_EXISTS:-}" ]]; then echo /id; fi ;;
   "containerapp show "*)
     if [[ "$query" == *customDomains* ]]; then echo '[{"name": "app.example.com", "bindingType": "SniEnabled", "certificateId": "/c"}]'
@@ -93,7 +95,8 @@ case "$1 $2 $3 $4" in
   "containerapp job show "*) echo '[{"name": "migrate", "image": "i", "command": ["npm", "run", "db:deploy"], "env": [{"name": "DATABASE_URL", "secretRef": "database-url"}, {"name": "DRY_RUN", "value": "x"}], "resources": {"cpu": 1.0, "memory": "2Gi", "ephemeralStorage": "4Gi"}, "probes": []}]' ;;
   "containerapp job execution "*)
     if [[ ! -f "$STATE/polled" ]]; then touch "$STATE/polled"; echo "\${FAKE_FIRST:-Running}"; else echo "\${FAKE_STATUS:-Succeeded}"; fi ;;
-  "rest --method post "*) [[ -n "\${FAKE_NO_START:-}" ]] || echo app-migrate-1 ;;
+  "rest --method post "*) if [[ "$*" == */listKeys* ]]; then echo 'hunter2+a/b='; exit 0; fi
+    [[ -n "\${FAKE_NO_START:-}" ]] || echo app-migrate-1 ;;
 esac
 exit 0`);
 });
@@ -106,7 +109,7 @@ describe('azure-deploy.sh', () => {
     expect(r.out).toContain('Login page: https://app.x.azurecontainerapps.io/en/login');
     expect(r.status).toBe(0);
     const order = ['az group create', 'az deployment group create --name app-foundation', 'docker login', 'docker build',
-      'docker push', 'az deployment group create --name app-migrate', 'az rest --method post', 'az deployment group create --name app-service'].map((s) => index(r.calls, s));
+      'docker push', 'az deployment group create --name app-migrate', 'az rest --method post --url', 'az deployment group create --name app-service'].map((s) => index(r.calls, s));
     expect(order.every((n) => n >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     for (const c of r.calls.filter((x) => x[0] === 'az' && x[1] !== 'bicep')) expect(c[c.indexOf('--subscription') + 1]).toBe('sub-1');
@@ -121,9 +124,9 @@ describe('azure-deploy.sh', () => {
     const r = run('azure-deploy.sh', { FAKE_PROVIDER: 'NotRegistered', FAKE_GROUP: 'true' });
     expect(r.status).toBe(0);
     const registered = r.calls.filter((c) => c[1] === 'provider' && c[2] === 'register');
-    expect(registered).toHaveLength(6);
+    expect(registered).toHaveLength(7);
     for (const c of registered) expect(c).toContain('--wait');
-    expect(r.calls.lastIndexOf(registered[5])).toBeLessThan(index(r.calls, 'az deployment'));
+    expect(r.calls.lastIndexOf(registered[6])).toBeLessThan(index(r.calls, 'az deployment'));
     expect(index(r.calls, 'az group create')).toBe(-1);
   });
 
@@ -173,6 +176,34 @@ describe('azure-deploy.sh', () => {
       expect(text).not.toContain('hunter2');
       expect(text).not.toContain(service.secretValues.DATABASE_URL.split(':')[2].split('@')[0]);
     }
+  });
+
+  describe('Redis (Issue #1601)', () => {
+    const deleted = (calls: string[][]) => calls.filter((c) => c.slice(1, 3).join(' ') === 'resource delete');
+    const OTHER = 'REDIS_URL=rediss://:x@r.example.com:6379';
+
+    it('creates Azure Managed Redis when REDIS_URL is blank and gives the app its address, without printing the key', () => {
+      const r = run('azure-deploy.sh', { FAKE_REDIS: '1' });
+      expect(r.status).toBe(0);
+      expect(r.parameters('foundation').managedRedis).toBe(true);
+      const url = r.parameters('service').secretValues.REDIS_URL;
+      expect(url).toBe('rediss://:hunter2%2Ba%2Fb%3D@redis-1.japaneast.redis.azure.net:10000');
+      expect(decodeURIComponent(new URL(url).password)).toBe('hunter2+a/b=');
+      expect(r.out + r.read('calls')).not.toContain('hunter2');
+      expect(deleted(r.calls)).toEqual([]);
+    });
+
+    it('creates none when REDIS_URL names another one, and deletes its own after the app has moved', () => {
+      writeEnv([...BASE, ...NEON, OTHER]);
+      const r = run('azure-deploy.sh', { FAKE_REDIS: '1', FAKE_PROVIDER: 'NotRegistered' });
+      expect(r.status).toBe(0);
+      expect(r.parameters('foundation').managedRedis).toBe(false);
+      expect(r.parameters('service').secretValues.REDIS_URL).toBe('rediss://:x@r.example.com:6379');
+      expect(r.calls.some((c) => c.includes('register') && c.includes('Microsoft.Cache'))).toBe(false);
+      expect(deleted(r.calls).map((c) => c[4])).toEqual(['/subscriptions/sub-1/resourceGroups/app-rg/providers/Microsoft.Cache/redisEnterprise/x']);
+      expect(r.calls.indexOf(deleted(r.calls)[0])).toBeGreaterThan(index(r.calls, 'az deployment group create --name app-service'));
+      expect(deleted(run('azure-deploy.sh').calls)).toEqual([]);
+    });
   });
 
   it('uses the owner on Prisma Postgres', () => {
@@ -279,10 +310,10 @@ describe('azure-teardown.sh', () => {
     const no = run('azure-teardown.sh', {}, 'yes\n');
     expect(no.status).toBe(1);
     expect(removed(no.calls)).toEqual([]);
-    const yes = run('azure-teardown.sh', {}, 'app\n');
+    const yes = run('azure-teardown.sh', { FAKE_REDIS: '1' }, 'app\n');
     expect(yes.status).toBe(0);
     expect(removed(yes.calls)).toEqual(['Microsoft.App/containerApps/x', 'Microsoft.App/managedEnvironments/x', 'Microsoft.ContainerRegistry/registries/x',
-      'Microsoft.KeyVault/vaults/x', 'purge', 'Microsoft.OperationalInsights/workspaces/x', 'Microsoft.ManagedIdentity/userAssignedIdentities/x']);
+      'Microsoft.Cache/redisEnterprise/x', 'Microsoft.KeyVault/vaults/x', 'purge', 'Microsoft.OperationalInsights/workspaces/x', 'Microsoft.ManagedIdentity/userAssignedIdentities/x']);
     expect(yes.calls.some((c) => c.join(' ').includes('Microsoft.Storage'))).toBe(false);
     expect(run('azure-teardown.sh', { FAKE_EMPTY: '1' }).out).toContain('Nothing to delete');
     expect(run('azure-teardown.sh', { DRY_RUN: 'true' }).calls).toEqual([]);

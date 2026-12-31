@@ -1,7 +1,10 @@
 import { labelFilterWhere, nestPath, type LabelPart } from '@/lib/_label_parts';
 
 export const DEFAULT_PAGE_SIZE = 50;
+/** The most rows one REST or Server Action request returns. */
 export const MAX_PAGE_SIZE = 200;
+/** The most rows one list page shows: the MIT MUI DataGrid throws above 100 (Issue #1606). */
+export const MAX_LIST_PAGE_SIZE = 100;
 
 export type SortItem = { field: string; dir: 'asc' | 'desc' };
 export type FilterValue = string | number | boolean | null;
@@ -124,6 +127,25 @@ export function clampPage(opts: PageOpts | undefined): {
   const raw = opts?.pageSize ?? DEFAULT_PAGE_SIZE;
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(raw)));
   return { page, pageSize, skip: page * pageSize, take: pageSize };
+}
+
+/**
+ * `page` and `pageSize` of a list page's URL. A missing or non-numeric value
+ * takes the default; a page size above MAX_LIST_PAGE_SIZE is lowered to it, so
+ * a URL cannot ask the DataGrid for a page it refuses to render (Issue #1606).
+ */
+export function listPageOpts(
+  searchParams: Record<string, string | string[] | undefined>,
+): { page: number; pageSize: number } {
+  const numberOf = (name: string, fallback: number): number => {
+    const raw = searchParams[name];
+    const value = Number((Array.isArray(raw) ? raw[0] : raw) ?? fallback);
+    return Number.isFinite(value) ? value : fallback;
+  };
+  return {
+    page: numberOf('page', 0),
+    pageSize: Math.min(MAX_LIST_PAGE_SIZE, numberOf('pageSize', DEFAULT_PAGE_SIZE)),
+  };
 }
 
 /**

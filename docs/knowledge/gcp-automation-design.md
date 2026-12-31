@@ -7,7 +7,7 @@ eliminating manual dependencies to establish sustainable operation.
 
 - Environment differences are absorbed by `.env.production.local` (per-project)
 - PoC's `db push` is switched to `prisma migrate deploy` in production
-- Automate Upstash / Prisma via API/CLI to the extent possible
+- Automate Redis (Memorystore, or Upstash) and Prisma via API/CLI to the extent possible
 
 ---
 
@@ -54,7 +54,10 @@ exist in the tree beforehand. This step is a hard requirement of Step 3
 ```bash
 cp .env.gcp.production.local.example .env.production.local
 # Fill in required values: PROJECT_ID / DATABASE_URL / DIRECT_URL / AUTH_SECRET /
-#   UPSTASH_EMAIL / UPSTASH_API_KEY / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+#   SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+# Redis: leave REDIS_URL, UPSTASH_EMAIL and UPSTASH_API_KEY blank to have
+#   Memorystore created, or set one of them (docs/knowledge/cloud-providers.md, "Redis")
+# TASK_RUNNER_SCHEDULE: when to run the scheduled tasks; blank = never
 # DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
 #   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
 #   comment is about neon.
@@ -92,7 +95,8 @@ Operations performed (idempotent — safe to re-run):
 - Enable GCP APIs
 - Create Artifact Registry
 - Create service account + IAM bindings
-- Automatically create Redis DB via Upstash Management API → obtain REDIS_URL
+- Create Redis: Memorystore, or an Upstash DB via its Management API when `UPSTASH_EMAIL` and `UPSTASH_API_KEY` are
+  set; neither when `REDIS_URL` is set
 - Register the following in Secret Manager:
   - app-database-url (`DATABASE_URL`, pooled)
   - app-direct-database-url (`DIRECT_URL`, unpooled — used only by the
@@ -100,7 +104,7 @@ Operations performed (idempotent — safe to re-run):
   - app-runtime-database-url (`DATABASE_URL_APP`: the restricted database role, generated here on the first run)
   - app-nextauth-secret (AUTH_SECRET)
   - app-gcs-bucket-name (read by the app as `GCS_BUCKET_NAME`)
-  - app-redis-url (REDIS_URL)
+  - app-redis-url (REDIS_URL), and app-redis-ca-cert (REDIS_CA_CERT) for Memorystore
 - Create GCS bucket (uniform bucket-level access, Public Access Prevention) + IAM binding (`roles/storage.objectUser`)
 
 There is no longer a Cloud SQL instance/DB/user to create, no public IP to
@@ -149,7 +153,8 @@ Operations performed:
   fails, the script stops and nothing is rolled out. See Step 5 below.
 - Cloud Run Service deploy:
   - `--set-secrets`: DATABASE_URL (from `app-database-url` or `app-runtime-database-url`, see Step 5) / AUTH_SECRET /
-    GCS_BUCKET_NAME / REDIS_URL
+    GCS_BUCKET_NAME / REDIS_URL, and REDIS_CA_CERT for Memorystore
+  - `--network` / `--subnet` / `--vpc-egress=private-ranges-only`: only for Memorystore
   - `--set-env-vars`: AUTH_TRUST_HOST=true / NODE_ENV=production, plus
     PRISMA_POOL_MAX=<value> (see below) and STATEMENT_TIMEOUT_MS=<value> when
     those vars are set in `.env.production.local` (blank by default). On Prisma
@@ -246,10 +251,14 @@ secrets exist (`docs/knowledge/deployed-config-verification.md`).
 
 ### Nightly scheduled tasks (optional)
 
-`bash scripts/gcp-task-runner.sh` provisions a Cloud Scheduler job and a
-minimal Cloud Run Job that runs `npm run task:run-all`, independent of where
-the app itself is hosted. It has its own secrets file and does not use the
-`app-*` secrets above. See `docs/knowledge/scheduled-task-operations.md`
+Set `TASK_RUNNER_SCHEDULE="0 2 * * *"` in `.env.production.local`, and `gcp-deploy.sh` ends with a Cloud
+Scheduler job and a Cloud Run Job that runs `npm run task:run-all` (Issue #1602). The Job uses the image, the service
+account and the `app-*` secrets of the deployment, with the owner's direct database connection. List further secrets
+your handlers read in `.env.task-runner.production.local` (optional here). With a blank schedule the next deploy deletes
+both jobs, if a deploy created them.
+
+`bash scripts/gcp-task-runner.sh` by itself is for an app hosted elsewhere (for example Vercel): it has its own
+secrets file and does not use the `app-*` secrets. See `docs/knowledge/scheduled-task-operations.md`
 ("Nightly trigger: Cloud Scheduler + a minimal Cloud Run Job").
 `bash scripts/gcp-task-runner-teardown.sh` removes exactly what that script
 created and never the project; see `docs/knowledge/gcp-task-runner-operations.md`.
@@ -260,7 +269,8 @@ created and never the project; see `docs/knowledge/gcp-task-runner-operations.md
 bash scripts/gcp-teardown.sh  # 2-step confirmation safety guard
 ```
 
-Teardown: delete Upstash Redis (API) + delete GCP project (soft-delete). Does
+Teardown: delete the Memorystore instance, then delete the GCP project (soft-delete). An Upstash database stays, because
+other deployments share it (`vercel-setup.sh` uses the same one), and so does a Redis that `REDIS_URL` names. Does
 not touch the Neon project (Neon lifecycle is managed separately, outside
 these scripts). Delete the Prisma Console/Accelerate project manually if the
 revival procedure in `docs/knowledge/manual-ops.md §1` was ever used.
@@ -277,6 +287,6 @@ revival procedure in `docs/knowledge/manual-ops.md §1` was ever used.
 | `scripts/gcp-deploy.sh` | Redeploy (image build + deploy) | DP-1=B, DP-2 |
 | `.env.gcp.production.local.example` | Secrets template | DP-1=B |
 | `docs/knowledge/migration-guide.md` | Migration baseline procedure | DP-3 |
-| (Upstash API section in gcp-setup.sh) | Auto-create Redis DB | DP-4=A |
+| (Step 4.5 in gcp-setup.sh) | Create Memorystore, or the Upstash DB | DP-4=A, Issue #1601 |
 
 ---

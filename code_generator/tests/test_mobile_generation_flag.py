@@ -68,8 +68,9 @@ def test_flag_false_or_absent_generates_no_mobile_directory(out_name, request, o
     out = request.getfixturevalue(out_name)
     assert not (out / 'mobile').exists()
     assert (out / 'lib' / 'mobile_note').is_dir()
-    # Only mobile/ differs: every other generated file is the same in both modes.
-    web_only = {f for f in _files(out_true) if not f.startswith('mobile/')}
+    assert not (out / '.easignore').exists()
+    # Only mobile/ and .easignore (what EAS Build uploads of it) differ: every other generated file is the same in both modes.
+    web_only = {f for f in _files(out_true) if not f.startswith('mobile/') and f != '.easignore'}
     assert web_only <= _files(out)
     assert {f for f in _files(out) if f not in web_only and not f.startswith('.')} == set()
 

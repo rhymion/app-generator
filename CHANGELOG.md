@@ -4,7 +4,37 @@ The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
-Regenerate after upgrading. The Prisma schema is unchanged.
+Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
+entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a
+Redis that costs money; read the **Action** notes first.
+
+### Added
+- **The GCP, AWS and Azure scripts create Redis** (Issue #1601): Memorystore, ElastiCache or Azure Managed Redis, deleted again by the
+  teardown scripts. Not yet confirmed on a real account. **Action:** on AWS and Azure a blank `REDIS_URL` used to mean no shared Redis; it now creates one that costs
+  money all the time. To use another Redis, set `REDIS_URL`. On GCP, `UPSTASH_EMAIL` and `UPSTASH_API_KEY` still select Upstash, and
+  a set `REDIS_URL` now wins over them; `gcp-teardown.sh` no longer deletes the Upstash database, which other deployments can share. See `docs/knowledge/cloud-providers.md` ("Redis").
+- **The mobile app has the name and icon of the Web app** (Issue #1600), from `NEXT_PUBLIC_APP_TITLE` and `NEXT_PUBLIC_APP_ICON`. See
+  `docs/knowledge/mobile-executable.md` ("Name and icon").
+- **`generate-code` writes `.easignore`** (Issue #1604), so that `eas build` uploads all of the generated `mobile/`; the rules documented before
+  dropped files. **Action:** move your own lines to `prj/.easignore.consumer` and delete a hand-written `.easignore`. `mobile/.env` is no
+  longer uploaded: set the API URL with `api_base_url` or an EAS environment variable. See `docs/knowledge/mobile-executable.md`
+  ("EAS Build uploads").
+- **`npm run check:mobile-dependencies`** and a weekly workflow check that the mobile package versions fit together (Issue #1603).
+
+### Changed
+- **`gcp-deploy.sh` sets up the scheduled tasks** (Issue #1602) when `TASK_RUNNER_SCHEDULE` is set. **Action:** set it instead of running
+  `gcp-task-runner.sh`, which is now only for an app hosted elsewhere. See `docs/knowledge/gcp-task-runner-operations.md`.
+- **The mobile app's package versions are exact** (Issue #1603), not ranges. See `docs/knowledge/mobile-app.md` ("Package versions").
+
+### Removed
+- **The unused dependency `@vercel/postgres`** (Issue #1609). **Action:** an app whose own code imports it must add it to its dependencies.
+
+### Fixed
+- **The iOS app no longer closes at launch** because React Native 0.88.0 did not fit the newer Expo packages (Issue #1603). Not confirmed
+  on a device. **Action:** run `generate-code`, `npm install` in `mobile/`, and build again.
+- **A list page with `pageSize` above 100 no longer crashes** (Issue #1606); it shows 100 rows.
+- **Generated specs work with more than 50 permissions** (Issue #1605). See `docs/knowledge/testing-cypress.md` ("Rows beyond the
+  first page of a list").
 
 ### Security
 - **An entity whose `x-generate.fields` leaves out `organization_id` is isolated by organization** (GHSA-79r9-g59g-76f2). It was
@@ -17,6 +47,8 @@ Regenerate after upgrading. The Prisma schema is unchanged.
 - **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
   search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
   model").
+- **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
+- **`ws` 7.5.16, `js-yaml` 4.3.3 and `minimatch` 11.0.31** (Issue #1608) fix the findings in the development tools.
 
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a

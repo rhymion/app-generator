@@ -1,4 +1,4 @@
-// What the app needs before it can run on Azure: registry, attachment storage, two key vaults, log workspace, Container
+// What the app needs before it can run on Azure: registry, attachment storage, two key vaults, Redis, log workspace, Container
 // Apps environment and identities. Deployed by scripts/azure-deploy.sh. See docs/knowledge/azure-deployment.md.
 
 @maxLength(20)
@@ -9,6 +9,8 @@ param location string = resourceGroup().location
 param logRetentionDays int = 90
 @description('Storage for write-once copies of the audit log. Turning it off again does not delete it.')
 param auditLog bool = false
+@description('Azure Managed Redis for the rate limits. false when REDIS_URL names another Redis; azure-deploy.sh then deletes it.')
+param managedRedis bool
 
 // Registry, storage and vault names are unique across all of Azure.
 var unique = uniqueString(resourceGroup().id, serviceName)
@@ -83,6 +85,30 @@ resource vaults 'Microsoft.KeyVault/vaults@2023-07-01' = [for kind in ['app', 'j
   }
 }]
 
+// Rate-limit counters only, so the smallest size without a replica: while it is unavailable, each container counts on its own.
+// Reached over the public endpoint, because the Container Apps environment has no network of its own: TLS and access key.
+resource redis 'Microsoft.Cache/redisEnterprise@2025-04-01' = if (managedRedis) {
+  name: 'redis-${unique}'
+  location: location
+  tags: tags
+  sku: { name: 'Balanced_B0' }
+  properties: {
+    minimumTlsVersion: '1.2'
+    highAvailability: 'Disabled'
+  }
+  resource database 'databases' = {
+    name: 'default'
+    properties: {
+      clientProtocol: 'Encrypted'
+      port: 10000
+      // One endpoint for a client that does not know Redis Cluster.
+      clusteringPolicy: 'EnterpriseCluster'
+      evictionPolicy: 'VolatileLRU'
+      accessKeysAuthentication: 'Enabled'
+    }
+  }
+}
+
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: '${serviceName}-logs'
   location: location
@@ -140,6 +166,8 @@ output auditStorageName string = auditLog ? auditStorage.name : ''
 output auditBlobEndpoint string = auditLog ? auditStorage!.properties.primaryEndpoints.blob : ''
 output appVaultName string = vaults[0].name
 output jobVaultName string = vaults[1].name
+output redisId string = managedRedis ? redis.id : ''
+output redisHost string = managedRedis ? redis!.properties.hostName : ''
 output environmentId string = environment.id
 output appDomain string = environment.properties.defaultDomain
 output appIdentityId string = identities[0].id

@@ -26,7 +26,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import BlockIcon from '@mui/icons-material/Block';
 import type { ModelPermissions } from '@/lib/authz';
-import type { PageOpts, PageResult } from '@/lib/_pagination';
+import { DEFAULT_PAGE_SIZE, MAX_LIST_PAGE_SIZE, type PageOpts, type PageResult } from '@/lib/_pagination';
 import type { ActionFailure } from '@/lib/_errors';
 import { errorMessageKey } from '@/lib/_errors';
 import { AppAlert } from '@/components/ui';
@@ -136,7 +136,7 @@ export default function DataGridClient<T extends BaseEntity>({
   );
   const [isPending, startTransition] = useTransition();
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
-    pageSize: serverMode ? (initialPageSize ?? 50) : 10,
+    pageSize: serverMode ? Math.min(initialPageSize ?? DEFAULT_PAGE_SIZE, MAX_LIST_PAGE_SIZE) : 10,
     page: serverMode ? (initialPage ?? 0) : 0,
   });
   const [sortModel, setSortModel] = useState<GridSortModel>([]);

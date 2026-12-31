@@ -249,6 +249,22 @@ describe('DataGridClient', () => {
       });
       expect(fetchPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, pageSize: PAGE_SIZE }));
     });
+
+    it('renders with an initial page size above the 100 rows the MIT DataGrid allows (Issue #1606)', async () => {
+      renderWithIntl(
+        <DataGridClient
+          primaryField="name"
+          initialRows={all.slice(0, PAGE_SIZE)}
+          initialRowCount={PAGE_SIZE}
+          initialPage={0}
+          initialPageSize={200}
+          fetchPage={makeFetchPage()}
+          basePath="/test"
+          entityLabel="Test"
+        />
+      );
+      expect(await screen.findByText('Item 1')).toBeInTheDocument();
+    });
   });
 
   describe('Filtering and Sorting', () => {

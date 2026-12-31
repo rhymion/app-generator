@@ -17,7 +17,7 @@ CONTRACTS = KNOWLEDGE / 'external-service-security-contracts.md'
 # A new outbound row with no entry here fails test_every_outbound_service_is_mapped.
 CONTRACT_ROW = {
     'PostgreSQL': 'Database and connection pooler',
-    'Redis (rate limiting)': 'Redis / Upstash',
+    'Redis (rate limiting)': 'Redis: Memorystore',
     'Google Cloud Storage (attachments)': 'Google Cloud Storage (attachments',
     'Amazon S3 (attachments)': 'Amazon S3 (attachments',
     'Azure Blob Storage (attachments)': 'Azure Blob Storage (attachments',

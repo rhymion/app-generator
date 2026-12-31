@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issues #1551, #1552, #1558, #1559) against fake `gcloud` and `docker`
+// Runs scripts/gcp-seed.sh (Issue #1540) and scripts/gcp-deploy.sh (Issues #1551, #1552, #1558, #1559, #1601, #1602) against fake `gcloud` and `docker`
 // placed first on PATH. Nothing here contacts GCP or a database. The scripts are copied into a temp project root
 // so no real .env.production.local is read.
 
@@ -19,12 +19,14 @@ function fake(name: string, body: string) {
 // One call per line, arguments separated by tabs.
 const LOG_CALL = `(IFS=$'\\t'; printf '%s\\n' "$*") >> "$CALLS"`;
 
-function run(script: string, env: Record<string, string> = {}) {
+function run(script: string, env: Record<string, string> = {}, input = '') {
   const callsFile = path.join(root, 'calls.log');
   rmSync(callsFile, { force: true });
+  rmSync(`${callsFile}.secrets`, { force: true });
   const result = spawnSync('bash', [path.join(root, 'scripts', script)], {
     env: { PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, HOME: root, CALLS: callsFile, ...env } as unknown as NodeJS.ProcessEnv,
     encoding: 'utf8',
+    input,
   });
   const calls = existsSync(callsFile)
     ? readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t'))
@@ -36,7 +38,8 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'gcp-seed-deploy-'));
   mkdirSync(path.join(root, 'scripts'));
   mkdirSync(path.join(root, 'bin'));
-  for (const f of ['gcp-env.sh', 'db-provider-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh']) {
+  for (const f of ['gcp-env.sh', 'db-provider-env.sh', 'gcp-seed.sh', 'gcp-deploy.sh', 'gcp-setup.sh', 'gcp-teardown.sh', 'db-app-role.sh',
+    'gcp-task-runner.sh', 'gcp-task-runner-config.sh']) {
     copyFileSync(path.resolve(__dirname, f), path.join(root, 'scripts', f));
   }
   writeFileSync(
@@ -49,6 +52,15 @@ beforeEach(() => {
   );
   fake('gcloud', `${LOG_CALL}
 [[ "$*" == "run jobs describe"* && -n "\${FAKE_NO_JOB:-}" ]] && exit 1
+[[ "$*" == "run jobs describe task-runner"* ]] && { echo "\${FAKE_TASK_LABEL:-}"; exit 0; }
+case "$*" in
+  "redis instances list"*) echo "\${FAKE_REDIS_STATE:-}" ;;
+  "redis instances get-auth-string"*) echo auth-hunter2 ;;
+  "redis instances describe"*"--format=json") echo '{"host": "10.1.2.3", "port": 6378, "serverCaCerts": [{"cert": "CERT-A"}, {"cert": "CERT-B\\n"}]}' ;;
+  "redis instances describe"*) echo "\${FAKE_REDIS:-}" ;;
+  "compute networks subnets describe"*) exit "\${FAKE_SUBNET_STATUS:-0}" ;;
+  "secrets versions add"*|"secrets create"*) printf '%s=%s\\n' "\${*##* add }" "$(cat)" >> "$CALLS.secrets" ;;
+esac
 [[ "$*" == "run jobs execute"* ]] && exit "\${FAKE_EXECUTE_STATUS:-0}"
 [[ "$*" == "secrets describe"* && -n "\${FAKE_NO_SECRET:-}" ]] && exit 1
 if [[ "$*" == "run services describe"*"--format=json" ]]; then
@@ -220,7 +232,7 @@ describe('gcp-deploy.sh branding (Issue #1561)', () => {
 
 describe('gcp-deploy.sh DRY_RUN', () => {
   // Every gcloud call a dry run may make; anything else would change something.
-  const READ_ONLY = /^(config set project|secrets describe|run services describe|run jobs describe) /;
+  const READ_ONLY = /^(config set project|secrets describe|run services describe|run jobs describe|redis instances describe) /;
 
   it('finishes for a service that does not exist yet, with a placeholder URL', () => {
     const r = run('gcp-deploy.sh', { DRY_RUN: 'true', FAKE_NO_SERVICE: 'Cannot find service [app]', FAKE_NO_URL: '1', FAKE_NO_JOB: '1' });
@@ -246,6 +258,170 @@ describe('gcp-deploy.sh DRY_RUN', () => {
     expect(r.status).not.toBe(0);
     expect(r.stdout).not.toContain('complete (');
     expect(r.stdout).not.toContain('Deploy complete');
+  });
+});
+
+// Replaces settings of .env.production.local; an empty value removes the line.
+function setEnv(values: Record<string, string>) {
+  const file = path.join(root, '.env.production.local');
+  const kept = readFileSync(file, 'utf8').split('\n').filter((l) => l && !(l.split('=')[0] in values));
+  writeFileSync(file, [...kept, ...Object.entries(values).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`), ''].join('\n'));
+}
+const NO_UPSTASH = { UPSTASH_EMAIL: '', UPSTASH_API_KEY: '' };
+const lines = (calls: string[][]) => calls.map((c) => c.join(' '));
+const serviceDeploy = (calls: string[][]) => calls.find((c) => c.slice(0, 2).join(' ') === 'run deploy');
+
+describe('Redis on GCP (Issue #1601)', () => {
+  const secrets = () => readFileSync(path.join(root, 'calls.log.secrets'), 'utf8');
+
+  it('gcp-setup.sh creates Memorystore with a password and TLS and stores its address and CA, printing neither', () => {
+    setEnv(NO_UPSTASH);
+    const r = run('gcp-setup.sh');
+    expect(r.status).toBe(0);
+    const create = r.calls.find((c) => c.slice(0, 3).join(' ') === 'redis instances create')!;
+    expect(create).toEqual(expect.arrayContaining(['app-redis', '--region=r1', '--network=default', '--enable-auth', '--transit-encryption-mode=server-authentication', '--labels=generator-app=app']));
+    expect(r.calls.find((c) => c[0] === 'services')).toContain('redis.googleapis.com');
+    expect(secrets()).toContain('app-redis-url --data-file=-=rediss://:auth-hunter2@10.1.2.3:6378\n');
+    expect(secrets()).toContain('app-redis-ca-cert --data-file=-=CERT-A\nCERT-B\n');
+    expect(r.stdout + lines(r.calls).join('\n')).not.toContain('auth-hunter2');
+  });
+
+  it('gcp-setup.sh reuses a ready instance and stops at one that is not ready or without a subnet', () => {
+    setEnv(NO_UPSTASH);
+    const created = (r: ReturnType<typeof run>) => lines(r.calls).some((c) => c.startsWith('redis instances create'));
+    const ready = run('gcp-setup.sh', { FAKE_REDIS_STATE: 'READY' });
+    expect([ready.status, created(ready)]).toEqual([0, false]);
+    const creating = run('gcp-setup.sh', { FAKE_REDIS_STATE: 'CREATING' });
+    expect([creating.status, created(creating)]).toEqual([1, false]);
+    expect(creating.stderr).toContain('is in state CREATING');
+    const subnet = run('gcp-setup.sh', { FAKE_SUBNET_STATUS: '1' });
+    expect([subnet.status, created(subnet)]).toEqual([1, false]);
+    expect(subnet.stderr).toContain('GCP_SUBNET');
+  });
+
+  it('gcp-setup.sh uses the Redis that REDIS_URL names, even next to Upstash credentials', () => {
+    setEnv({ REDIS_URL: 'rediss://:x-hunter2@r.example.com:6379' });
+    const r = run('gcp-setup.sh');
+    expect(r.status).toBe(0);
+    expect(lines(r.calls).join('\n')).not.toMatch(/redis instances|redis\.googleapis/);
+    expect(secrets()).toContain('=rediss://:x-hunter2@r.example.com:6379\n');
+    expect(r.stdout).not.toContain('hunter2');
+  });
+
+  it('gcp-setup.sh DRY_RUN prints the instance and creates nothing', () => {
+    setEnv(NO_UPSTASH);
+    const r = run('gcp-setup.sh', { DRY_RUN: 'true' });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('[DRY-RUN] gcloud redis instances create app-redis');
+    expect(lines(r.calls).filter((c) => /^(redis|compute)/.test(c))).toEqual([]);
+  });
+
+  it.each([
+    [{ REDIS_URL: 'redis://r.example.com:6379' }, 'REDIS_URL must start with rediss://'],
+    [{ UPSTASH_API_KEY: '' }, 'set both UPSTASH_EMAIL and UPSTASH_API_KEY'],
+  ])('refuses %j', (values, message) => {
+    setEnv(values as unknown as Record<string, string>);
+    const r = run('gcp-setup.sh');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(message);
+  });
+
+  it('gcp-deploy.sh connects the service to the network of Memorystore and gives it the CA; other Redis need neither', () => {
+    const upstash = serviceDeploy(run('gcp-deploy.sh').calls)!.join(' ');
+    expect(upstash).toContain('REDIS_URL=app-redis-url:latest');
+    expect(upstash).not.toMatch(/REDIS_CA_CERT|--network/);
+    setEnv({ ...NO_UPSTASH, GCP_NETWORK: 'net', GCP_SUBNET: 'sub' });
+    const r = run('gcp-deploy.sh');
+    expect(r.status).toBe(0);
+    const deploy = serviceDeploy(r.calls)!;
+    expect(deploy).toEqual(expect.arrayContaining(['--network=net', '--subnet=sub', '--vpc-egress=private-ranges-only']));
+    expect(deploy.find((a) => a.startsWith('--set-secrets='))).toContain(',REDIS_URL=app-redis-url:latest,REDIS_CA_CERT=app-redis-ca-cert:latest');
+  });
+
+  it('gcp-deploy.sh stops before the build when Memorystore was not set up', () => {
+    setEnv(NO_UPSTASH);
+    const r = run('gcp-deploy.sh', { FAKE_NO_SECRET: '1' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Run scripts/gcp-setup.sh first');
+    expect(executeCall(r.calls)).toEqual([]);
+  });
+
+  it('gcp-deploy.sh deletes its own Memorystore instance after the service has moved to another Redis', () => {
+    const r = run('gcp-deploy.sh', { FAKE_REDIS: 'app' });
+    const all = lines(r.calls);
+    const at = all.findIndex((c) => c.startsWith('redis instances delete app-redis'));
+    expect(at).toBeGreaterThan(all.findIndex((c) => c.startsWith('run deploy')));
+    // Not one with another label or none, and not while it is in use.
+    expect(lines(run('gcp-deploy.sh', { FAKE_REDIS: 'other' }).calls).join()).not.toContain('redis instances delete');
+    setEnv(NO_UPSTASH);
+    expect(lines(run('gcp-deploy.sh', { FAKE_REDIS: 'app' }).calls).join()).not.toContain('redis instances delete');
+  });
+
+  it('gcp-teardown.sh deletes Memorystore before the project, after both confirmations', () => {
+    setEnv(NO_UPSTASH);
+    const deletes = (input: string, env = {}) => lines(run('gcp-teardown.sh', env, input).calls).filter((c) => c.includes(' delete '));
+    expect(deletes('yes\nproj-1\n', { FAKE_REDIS: 'x' })).toEqual(['redis instances delete app-redis --region=r1 --quiet', 'projects delete proj-1 --quiet']);
+    expect(deletes('yes\nproj-1\n')).toEqual(['projects delete proj-1 --quiet']);
+    expect(deletes('yes\nother\n', { FAKE_REDIS: 'x' })).toEqual([]);
+  });
+
+  it('gcp-teardown.sh leaves the Upstash database, which other deployments share', () => {
+    fake('curl', LOG_CALL);
+    const r = run('gcp-teardown.sh', {}, 'yes\nproj-1\n');
+    expect(r.status).toBe(0);
+    expect(r.calls.filter((c) => c[0] === 'curl')).toEqual([]);
+    expect(r.stdout).toContain('Upstash database app-redis is not deleted');
+    expect(lines(r.calls)).toContain('projects delete proj-1 --quiet');
+  });
+});
+
+describe('gcp-deploy.sh scheduled tasks (Issue #1602)', () => {
+  const SCHEDULE = { TASK_RUNNER_SCHEDULE: '"0 2 * * *"' };
+  const taskJob = (calls: string[][]) => calls.find((c) => /^run jobs (create|update) task-runner$/.test(c.slice(0, 4).join(' ')));
+
+  it('creates the Job and its schedule with the image, identity and secrets of the deployment', () => {
+    fake('docker', LOG_CALL);
+    setEnv({ ...SCHEDULE, ...NO_UPSTASH, STATEMENT_TIMEOUT_MS: '0' });
+    const r = run('gcp-deploy.sh');
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    const job = taskJob(r.calls)!;
+    const image = r.calls.find((c) => c.slice(0, 4).join(' ') === 'run jobs update app-migrate')!.find((a) => a.startsWith('--image='))!;
+    expect(job).toEqual(expect.arrayContaining([
+      image, '--service-account=app-cloud-run-sa@proj-1.iam.gserviceaccount.com', '--args=run,task:run-all', '--labels=managed-by=gcp-deploy',
+      '--set-secrets=DATABASE_URL=app-direct-database-url:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest,REDIS_CA_CERT=app-redis-ca-cert:latest',
+      '--set-env-vars=DEPLOY_PLATFORM=gcp,AUTH_URL=https://app.example.run.app,STATEMENT_TIMEOUT_MS=0', '--network=default', '--vpc-egress=private-ranges-only',
+    ]));
+    expect(r.calls.filter((c) => c[0] === 'build')).toHaveLength(2);
+    const all = lines(r.calls);
+    expect(all.some((c) => c.startsWith('scheduler jobs update http task-runner-nightly') && c.includes('--schedule=0 2 * * *'))).toBe(true);
+    expect(r.calls.indexOf(job)).toBeGreaterThan(all.findIndex((c) => c.startsWith('run services update')));
+    // The app's account is used, not one of its own.
+    expect(all.join('\n')).not.toContain('task-runner-sa');
+  });
+
+  it('adds the secrets of .env.task-runner.production.local, which win over the ones of the app', () => {
+    setEnv({ ...SCHEDULE, STATEMENT_TIMEOUT_MS: '5000' });
+    writeFileSync(path.join(root, '.env.task-runner.production.local'), 'DATABASE_URL=\nMY_API_KEY=k\nAUTH_SECRET=other\nSTATEMENT_TIMEOUT_MS=0\n');
+    const job = taskJob(run('gcp-deploy.sh').calls)!;
+    const flag = (name: string) => job.find((a) => a.startsWith(`--${name}=`));
+    expect(flag('set-secrets')).toBe('--set-secrets=MY_API_KEY=task-runner-my-api-key:latest,AUTH_SECRET=task-runner-auth-secret:latest,STATEMENT_TIMEOUT_MS=task-runner-statement-timeout-ms:latest,DATABASE_URL=app-direct-database-url:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest');
+    expect(flag('set-env-vars')).not.toContain('STATEMENT_TIMEOUT_MS');
+  });
+
+  it('without a schedule creates none, and deletes only what an earlier deploy created', () => {
+    const touched = (env: Record<string, string>) => lines(run('gcp-deploy.sh', env).calls).filter((c) => /task-runner/.test(c) && !c.includes('describe'));
+    expect(touched({})).toEqual([]);
+    expect(touched({ FAKE_TASK_LABEL: 'gcp-deploy' })).toEqual([
+      'scheduler jobs delete task-runner-nightly --location=r1 --quiet', 'run jobs delete task-runner --region=r1 --quiet']);
+  });
+
+  it('DRY_RUN prints the Job and changes nothing', () => {
+    setEnv({ ...SCHEDULE, ...NO_UPSTASH });
+    const r = run('gcp-deploy.sh', { DRY_RUN: 'true' });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/\[DRY-RUN\] gcloud run jobs create task-runner /);
+    expect(lines(r.calls).filter((c) => !/^(config set project|secrets describe|run services describe|run jobs describe) /.test(c))).toEqual([]);
   });
 });
 

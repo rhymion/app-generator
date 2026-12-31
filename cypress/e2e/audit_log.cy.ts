@@ -49,5 +49,12 @@ describe('Testing Audit Log pages and their behavior', () => {
       // Use aria-rowcount for the total (getDataGridRowCount counts only virtualised DOM rows)
       getDataGridTotalRowCount().should('eq', 4);
     });
+
+    it('1.4 opens with a pageSize above the 100 rows the DataGrid can show (Issue #1606)', () => {
+      cy.visit('/en/audit_log?pageSize=200');
+      getDataGridTotalRowCount().should('eq', 1);
+      cy.visit('/en/user?pageSize=101');
+      getDataGridTotalRowCount().should('eq', 1);
+    });
   });
 });

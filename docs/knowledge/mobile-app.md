@@ -540,10 +540,7 @@ contexts into `mobile/`, so each copy is identical to its Web counterpart:
 `lib/_errors.ts` and `lib/authz.ts` in `mobile/` hold only the types those modules import.
 
 The hooks need React 19: `use_entity_form.ts` passes an async function to `startTransition`, which the React
-18 typings reject. The app therefore runs one Expo SDK's bundled set (Expo SDK 58: React 19.3,
-React Native 0.88, `expo-router` 58, `@expo/vector-icons` 15). The versions are pinned together in
-`templates/mobile/package.json.jinja2`; bump the whole set with `npx expo install --fix`, not one package.
-`@playwright/test` is not part of the SDK and is pinned separately. The screens' own saving flag wraps the
+18 typings reject. The app therefore runs one Expo SDK's bundled set (see [Package versions](#package-versions)). The screens' own saving flag wraps the
 transport call, so a save in flight is visible even where a transition does not track async work.
 
 ### Data access
@@ -991,6 +988,20 @@ Most findings sit in Expo tooling that never reaches the app bundle, which is wh
 a blocking rule would have to be limited to packages in the `expo export` bundle or use an allowlist, and neither
 exists yet. Whether the generated app should commit a lock file and whether Dependabot should watch it are also
 undecided. See [dependency-and-resource-controls.md](dependency-and-resource-controls.md).
+
+## Package versions
+
+React Native, Expo and the native modules work only as one tested set; Expo publishes which versions belong together. Issue #1603 showed
+what happens otherwise: `react-native` was fixed at 0.88.0 while `~` ranges let the Expo packages move on, and every iOS build crashed at
+start. The generator pins **exact** versions in `templates/mobile/package.json.jinja2` (Expo SDK 58: React 19.3, React Native 0.88.2,
+`expo-router` 58.1), so nothing moves by itself. `code_generator/tests/test_mobile_dependency_versions.py` refuses a range.
+
+- **Check:** `npm run check:mobile-dependencies` generates `mobile/` in a temporary copy and runs `npx expo install --check`, which asks
+  Expo for the current set. `.github/workflows/mobile-dependencies.yml` does the same every week, and on a pull request that changes
+  the versions. A failure means that Expo has published newer matching versions, or that one package does not fit.
+- **Raise:** run `npx expo install --fix` in a generated `mobile/`, copy the versions of all packages into the template, run the check
+  again, and build the app for iOS and Android. Never raise one package alone.
+- `@playwright/test` is not part of the SDK and is pinned separately.
 
 ## Not implemented yet
 

@@ -37,7 +37,7 @@ describe('API: {{ title }}', () => {
 
   describe('GET {{ api_path }}', () => {
     it('1.1 returns{% if seed_count == 0 %} empty page when no items{% else %} {{ seed_count }} seed-only item(s){% endif %}', () => {
-      cy.request({ url: API_BASE, headers: { 'X-API-Key': TEST_API_KEY } })
+      cy.request({ url: `${API_BASE}?pageSize=200`, headers: { 'X-API-Key': TEST_API_KEY } })
         .then((res) => {
           expect(res.status).to.eq(200);
 {% if seed_count == 0 %}
@@ -45,8 +45,9 @@ describe('API: {{ title }}', () => {
           expect(res.body.total).to.eq(0);
 {% else %}
           // db:seed + db:grantAllPermissions pre-populate {{ seed_count }} {{ parent }} record(s) before any user data
-          expect(res.body.rows).to.have.length({{ seed_count }});
+          // `total` counts every row; `rows` holds at most one page (200 rows).
           expect(res.body.total).to.eq({{ seed_count }});
+          expect(res.body.rows).to.have.length({{ [seed_count, 200] | min }});
 {% endif %}
           expect(res.body.page).to.eq(0);
           expect(res.body.pageSize).to.be.a('number');
@@ -55,11 +56,11 @@ describe('API: {{ title }}', () => {
 
     it('1.2 returns page with items', () => {
       cy.task('db:populate{{ pascal }}', 1);
-      cy.request({ url: API_BASE, headers: { 'X-API-Key': TEST_API_KEY } })
+      cy.request({ url: `${API_BASE}?pageSize=200`, headers: { 'X-API-Key': TEST_API_KEY } })
         .then((res) => {
           expect(res.status).to.eq(200);
-          expect(res.body.rows).to.have.length({{ seed_count + 1 }});
           expect(res.body.total).to.eq({{ seed_count + 1 }});
+          expect(res.body.rows).to.have.length({{ [seed_count + 1, 200] | min }});
         });
     });
   });

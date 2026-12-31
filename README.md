@@ -529,9 +529,11 @@ They are fixed at build time, so a changed value needs a rebuild. The same docum
 
 **GCP Cloud Run** is opt-in via the `x-cloud` annotation in `code_generator/json_schema.yaml` (commented out by default). It only activates when both `enabled: true` and `provider: gcp` are set explicitly; without it, generated output is unaffected.
 
-**AWS** (ECS Express Mode) is opt-in with `provider: aws`. `scripts/aws-deploy.sh` creates and updates everything with CloudFormation, except the database and Redis; `aws-seed.sh`, `aws-verify.sh` and `aws-teardown.sh` go with it. See [docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md).
+**AWS** (ECS Express Mode) is opt-in with `provider: aws`. `scripts/aws-deploy.sh` creates and updates everything with CloudFormation, except the database; `aws-seed.sh`, `aws-verify.sh` and `aws-teardown.sh` go with it. See [docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md).
 
-**Azure** (Container Apps) is opt-in with `provider: azure`. `scripts/azure-deploy.sh` creates and updates everything with Bicep, except the database and Redis; `azure-seed.sh`, `azure-verify.sh` and `azure-teardown.sh` go with it. Writing audit-log copies is not confirmed on a real subscription yet. See [docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md).
+**Azure** (Container Apps) is opt-in with `provider: azure`. `scripts/azure-deploy.sh` creates and updates everything with Bicep, except the database; `azure-seed.sh`, `azure-verify.sh` and `azure-teardown.sh` go with it. Writing audit-log copies is not confirmed on a real subscription yet. See [docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md).
+
+**Redis** for the rate limits is created by the scripts of all three clouds (Memorystore, ElastiCache, Azure Managed Redis), which costs money, unless `REDIS_URL` names another one. See [docs/knowledge/cloud-providers.md](docs/knowledge/cloud-providers.md#redis).
 
 When GCP is enabled, `generate-code` additionally emits:
 - A multi-stage, non-root `Dockerfile` with a `HEALTHCHECK`, plus `.dockerignore`
@@ -546,11 +548,11 @@ order — `x-cloud` enable → `generate-code` → `gcp-setup.sh` → `gcp-deplo
 | Script | Purpose |
 |---|---|
 | `gcp-env.sh` | Source environment variables; generate-once-persist secrets |
-| `gcp-setup.sh` | Idempotently provision GCP infrastructure (Cloud SQL, service account, Upstash, Secret Manager, GCS) |
-| `gcp-deploy.sh` | Build the image, run migrations, deploy to Cloud Run |
+| `gcp-setup.sh` | Idempotently provision GCP infrastructure (service account, Redis, Secret Manager, GCS) |
+| `gcp-deploy.sh` | Build the image, run migrations, deploy to Cloud Run, and set up the scheduled tasks when `TASK_RUNNER_SCHEDULE` is set |
 | `gcp-seed.sh` | Seed the database |
 | `gcp-teardown.sh` | Tear down GCP resources (two-step confirmation) |
-| `gcp-task-runner.sh` | Provision a nightly Cloud Run Job + Cloud Scheduler job that runs `task:run-all` (`DRY_RUN=true` previews) |
+| `gcp-task-runner.sh` | Only for an app hosted elsewhere, for example on Vercel: provision a nightly Cloud Run Job + Cloud Scheduler job that runs `task:run-all` (`DRY_RUN=true` previews) |
 | `gcp-task-runner-teardown.sh` | Delete exactly what `gcp-task-runner.sh` created, never the project; the audit-log bucket only with `DELETE_AUDIT_LOG_BUCKET=true` (`DRY_RUN=true` previews). See `docs/knowledge/gcp-task-runner-operations.md` |
 
 `gcp-deploy.sh` needs the `Dockerfile` that `generate-code` emits — run

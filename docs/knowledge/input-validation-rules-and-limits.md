@@ -56,6 +56,7 @@ Every limit in the generated app is global (the same for every user and every en
 | Limit | Value | Configuration | Where |
 |-------|-------|---------------|-------|
 | REST list page size | 200 maximum; a larger `pageSize` is refused | none | `lib/_pagination.ts` |
+| List page size (`?pageSize=` of a page) | 100 maximum, the largest size the grid offers; a larger value shows 100 (Issue #1606) | none | `lib/_pagination.ts` (`listPageOpts`) |
 | Search page size | 100 maximum (clamped) | none | `search_route.ts.jinja2`, `search_actions.ts.jinja2` |
 | CSV import rows | 5000 | `IMPORT_MAX_ROWS` | `api_import_route.ts.jinja2` |
 | CSV import size | 10 MiB | `IMPORT_MAX_BYTES` | `api_import_route.ts.jinja2` |
