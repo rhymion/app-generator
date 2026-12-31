@@ -1,0 +1,41 @@
+name: Mobile Dependencies
+
+# Compares the package versions of the generated Expo app with the set Expo recommends
+# (`npx expo install --check`), so that a mismatch is seen before a device build: one of them made the iOS
+# app close at launch (Issue #1603). Expo's recommendation changes without a change in this repository,
+# so the job runs weekly and on demand; on a pull request it runs only when the versions themselves change.
+# See docs/knowledge/mobile-app.md ("Package versions").
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'code_generator/templates/mobile/package.json.jinja2'
+      - 'scripts/check_mobile_dependencies.sh'
+      - '.github/workflows/mobile-dependencies.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Expo version check (generated mobile app)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.18.0'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/check_mobile_dependencies.sh

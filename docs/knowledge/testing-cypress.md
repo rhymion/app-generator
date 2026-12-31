@@ -946,3 +946,14 @@ read from `.env.test`) instead, so the branch survives the production build.
 MUI DataGrid shows the raw value (the cuid) when no matching `valueOptions` entry is
 found. Always ensure the parent list is passed from the page; use `valueGetter` as a
 separate fallback for view mode.
+
+## Rows beyond the first page of a list (Issue #1605)
+
+A list page shows 50 rows. The `permission` entity has one row per role and entity, so an app with many entities already has more than
+that before a spec adds its own, and a new row is then not on the page.
+
+- Generated specs then open the list page that holds the new rows, for example `?page=1&pageSize=99`. `seed_list_window()` in
+  `code_generator/generators_test.py` works it out from the number of seeded rows; other entities keep the plain address.
+- A save or delete returns to the plain list, so these specs open it again before they look for a row.
+- API specs ask for `?pageSize=200` and compare `total`, not the number of rows on the page.
+- In a hand-written spec, search for the row (`?f.name=...`) instead of expecting it on the first page.

@@ -9,7 +9,8 @@ An app is deployed to Vercel (default) or, as a container, to GCP, AWS or Azure 
 | `aws` | `ecs_express` | S3 | `scripts/aws-*.sh` with CloudFormation ([aws-deployment.md](aws-deployment.md)) |
 | `azure` | `container_apps` | Azure Blob Storage | `scripts/azure-*.sh` with Bicep ([azure-deployment.md](azure-deployment.md)) |
 
-AWS and Azure were tried on real accounts; what is not confirmed on Azure yet is in [azure-deployment.md](azure-deployment.md).
+AWS and Azure were tried on real accounts; what is not confirmed on Azure yet is in [azure-deployment.md](azure-deployment.md). The
+managed Redis below has not been created on a real account of any of the three yet.
 
 ## The schema block
 
@@ -62,6 +63,47 @@ What the storage must allow (`aws-deploy.sh` and `azure-deploy.sh` set this up):
 No key is stored in either case: the SDKs use the identity attached to the container.
 
 Audit-log copies go to the same cloud's storage: GCS, S3 or Azure Blob Storage ([audit-log-append-only.md](audit-log-append-only.md)).
+
+## Redis
+
+The app counts rate limits in Redis (`lib/rate-limit/redis.ts`), so that all containers share one count. On GCP, AWS and Azure the
+scripts create the cloud's own service (Issue #1601) unless `.env.production.local` names another Redis:
+
+| Cloud | Created when `REDIS_URL` is blank | Created by | Another Redis |
+|---|---|---|---|
+| GCP | Memorystore for Redis, basic tier, 1 GB: `<service>-redis` | `gcp-setup.sh` | `REDIS_URL`, or `UPSTASH_EMAIL` and `UPSTASH_API_KEY` for an Upstash database that `gcp-setup.sh` creates |
+| AWS | ElastiCache (Valkey), one `cache.t4g.micro` | `aws-deploy.sh` | `REDIS_URL` |
+| Azure | Azure Managed Redis, `Balanced_B0`, no replica | `azure-deploy.sh` | `REDIS_URL` |
+
+- **It costs money for as long as it exists**, whether or not the app has visitors, and the first creation takes about 10 minutes. The
+  sizes are the smallest ones; the counters need very little.
+- All three use TLS and a password. The address reaches the app as the secret `REDIS_URL`; no script prints it.
+- There is no replica or backup. While Redis is unavailable, each container counts on its own (`[rate-limit:fail_open]` in the log).
+- **Moving to another Redis:** set `REDIS_URL` and deploy again (on GCP first run `gcp-setup.sh`, which stores the address). The
+  deployment then deletes the instance it had created. Moving back works the same way.
+- The teardown scripts delete the created instance, never one that `REDIS_URL` names and never an Upstash database, which other
+  deployments can share.
+
+**GCP** needs two more things, which the scripts set up. Memorystore has only a private address, so Cloud Run is connected to a VPC network
+(Direct VPC egress, private addresses only): `GCP_NETWORK` and `GCP_SUBNET`, by default the network `default`. And each instance has a
+certificate authority of its own: the app gets it as `REDIS_CA_CERT` and trusts only that one. For a Redis reached by IP address, the name in
+the certificate is not checked, because it cannot match; do not set `REDIS_CA_CERT` to an authority that others can get certificates from.
+Google replaces the authority years ahead of its end and lists both meanwhile: run `gcp-setup.sh` and `gcp-deploy.sh` again then.
+
+**AWS**: the cache accepts connections from the VPC's primary address range. Subnets in a secondary range (`AWS_SUBNET_IDS`) cannot reach it.
+
+**Azure**: the public endpoint is used, protected by TLS and the access key, because the Container Apps environment has no network of its own.
+
+## Scheduled tasks
+
+`npm run task:run-all` runs from a schedule that the deploy script creates when one is set, with the image, identity and secrets of
+the same deployment (Issue #1602). A blank schedule deletes it again.
+
+| Cloud | Setting | Format |
+|---|---|---|
+| GCP | `TASK_RUNNER_SCHEDULE`, `TASK_RUNNER_TIME_ZONE` | five fields, `0 2 * * *` |
+| AWS | `AWS_TASK_SCHEDULE`, `AWS_TASK_TIME_ZONE` | `cron(0 2 * * ? *)` |
+| Azure | `AZURE_TASK_SCHEDULE` | five fields, in UTC |
 
 ## Database: Neon or Prisma Postgres on every cloud
 

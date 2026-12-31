@@ -71,8 +71,18 @@ def test_attachments_are_private_and_survive_the_teardown():
         assert line in storage
     # azure-teardown.sh deletes what has the tag.
     assert 'tags' not in storage
-    for symbol in ('registry', 'vaults', 'logs', 'environment', 'identities'):
+    for symbol in ('registry', 'vaults', 'redis', 'logs', 'environment', 'identities'):
         assert 'tags: tags' in _resource('foundation', symbol)
+
+
+def test_the_cache_is_optional_and_needs_tls_and_a_key():
+    redis = _resource('foundation', 'redis')
+    for line in ('= if (managedRedis) {', "minimumTlsVersion: '1.2'", "clientProtocol: 'Encrypted'", "accessKeysAuthentication: 'Enabled'"):
+        assert line in redis
+    # ioredis is not in cluster mode, and azure-deploy.sh builds the address with this port.
+    assert "clusteringPolicy: 'OSSCluster'" not in redis and 'port: 10000' in redis
+    assert ':10000"' in (ROOT / 'scripts' / 'azure-deploy.sh').read_text(encoding='utf-8')
+    assert not re.search(r'^output .*[kK]eys', _text('foundation'), re.M)
 
 
 def test_audit_log_copies_are_optional_and_have_an_account_of_their_own():

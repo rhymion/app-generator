@@ -509,9 +509,11 @@ preview デプロイと異なり自動的なクローラー保護を受けませ
 
 **GCP Cloud Run** は `code_generator/json_schema.yaml` の `x-cloud` アノテーションによるオプトインです（デフォルトでコメントアウト）。`enabled: true` と `provider: gcp` の両方を明示指定した場合のみ有効化され、未指定であれば生成物に影響はありません。
 
-**AWS**（ECS Express Mode）は `provider: aws` でオプトインします。`scripts/aws-deploy.sh` が、データベースと Redis を除くすべてを CloudFormation で作成・更新します。`aws-seed.sh`、`aws-verify.sh`、`aws-teardown.sh` も付属します。[docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md) を参照してください。
+**AWS**（ECS Express Mode）は `provider: aws` でオプトインします。`scripts/aws-deploy.sh` が、データベースを除くすべてを CloudFormation で作成・更新します。`aws-seed.sh`、`aws-verify.sh`、`aws-teardown.sh` も付属します。[docs/knowledge/aws-deployment.md](docs/knowledge/aws-deployment.md) を参照してください。
 
-**Azure**（Container Apps）は `provider: azure` でオプトインします。`scripts/azure-deploy.sh` が、データベースと Redis を除くすべてを Bicep で作成・更新します。`azure-seed.sh`、`azure-verify.sh`、`azure-teardown.sh` も付属します。監査ログのコピーの書き込みは、実際のサブスクリプションではまだ確認していません。[docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md) を参照してください。
+**Azure**（Container Apps）は `provider: azure` でオプトインします。`scripts/azure-deploy.sh` が、データベースを除くすべてを Bicep で作成・更新します。`azure-seed.sh`、`azure-verify.sh`、`azure-teardown.sh` も付属します。監査ログのコピーの書き込みは、実際のサブスクリプションではまだ確認していません。[docs/knowledge/azure-deployment.md](docs/knowledge/azure-deployment.md) を参照してください。
+
+レート制限用の **Redis** は、3 つのクラウドのどれでもスクリプトが作成します（Memorystore、ElastiCache、Azure Managed Redis。料金がかかります）。`REDIS_URL` で別の Redis を指定した場合は作成しません。[docs/knowledge/cloud-providers.md](docs/knowledge/cloud-providers.md#redis) を参照してください。
 
 GCP を有効化すると、`generate-code` は追加で以下を生成します:
 - `HEALTHCHECK` 付きのマルチステージ・non-root `Dockerfile` および `.dockerignore`
@@ -526,11 +528,11 @@ GCP を有効化すると、`generate-code` は追加で以下を生成します
 | スクリプト | 用途 |
 |---|---|
 | `gcp-env.sh` | 環境変数の読み込み；シークレットの一度きり生成・永続化 |
-| `gcp-setup.sh` | GCP インフラ（Cloud SQL、サービスアカウント、Upstash、Secret Manager、GCS）の冪等プロビジョニング |
-| `gcp-deploy.sh` | イメージビルド・マイグレーション実行・Cloud Run へのデプロイ |
+| `gcp-setup.sh` | GCP インフラ（サービスアカウント、Redis、Secret Manager、GCS）の冪等プロビジョニング |
+| `gcp-deploy.sh` | イメージビルド・マイグレーション実行・Cloud Run へのデプロイ。`TASK_RUNNER_SCHEDULE` を設定した場合は、スケジュールタスクの設定も行う |
 | `gcp-seed.sh` | データベースのシード |
 | `gcp-teardown.sh` | GCP リソースの削除（2段階確認付き） |
-| `gcp-task-runner.sh` | `task:run-all` を実行する夜間 Cloud Run Job + Cloud Scheduler ジョブのプロビジョニング（`DRY_RUN=true` でプレビュー） |
+| `gcp-task-runner.sh` | アプリを別の場所（Vercel など）でホストする場合のみ使用：`task:run-all` を実行する夜間 Cloud Run Job + Cloud Scheduler ジョブのプロビジョニング（`DRY_RUN=true` でプレビュー） |
 | `gcp-task-runner-teardown.sh` | `gcp-task-runner.sh` が作成したリソースのみを削除（プロジェクトは削除しない）。監査ログ用バケットは `DELETE_AUDIT_LOG_BUCKET=true` の場合のみ（`DRY_RUN=true` でプレビュー）。`docs/knowledge/gcp-task-runner-operations.md` を参照 |
 
 `gcp-deploy.sh` は `generate-code` が生成する `Dockerfile` を要します —

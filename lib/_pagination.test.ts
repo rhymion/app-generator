@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_PAGE_SIZE,
+  MAX_LIST_PAGE_SIZE,
   MAX_PAGE_SIZE,
   buildFilter,
   buildOrderBy,
   clampPage,
+  listPageOpts,
   parsePageOpts,
   type RelationFilterMap,
 } from './_pagination';
@@ -508,5 +510,25 @@ describe('clampPage page-size ceiling (ASVS V4.3.1)', () => {
   it('falls back to the default page size when none is given and never goes below page zero', () => {
     expect(clampPage(undefined)).toEqual({ page: 0, pageSize: DEFAULT_PAGE_SIZE, skip: 0, take: DEFAULT_PAGE_SIZE });
     expect(clampPage({ page: -4 }).page).toBe(0);
+  });
+});
+
+describe('listPageOpts (Issue #1606)', () => {
+  it('lowers a page size above the DataGrid limit of 100, which the REST ceiling still allows', () => {
+    expect(MAX_LIST_PAGE_SIZE).toBe(100);
+    expect(MAX_PAGE_SIZE).toBeGreaterThan(MAX_LIST_PAGE_SIZE);
+    expect(listPageOpts({ pageSize: '101' }).pageSize).toBe(100);
+    expect(listPageOpts({ pageSize: '200' }).pageSize).toBe(100);
+    expect(listPageOpts({ pageSize: '1e9' }).pageSize).toBe(100);
+  });
+
+  it('keeps a page size up to the limit, the page and the first of repeated values', () => {
+    expect(listPageOpts({ page: '2', pageSize: '100' })).toEqual({ page: 2, pageSize: 100 });
+    expect(listPageOpts({ page: ['3', '4'], pageSize: ['20', '500'] })).toEqual({ page: 3, pageSize: 20 });
+  });
+
+  it('takes the defaults for a missing or non-numeric value', () => {
+    expect(listPageOpts({})).toEqual({ page: 0, pageSize: DEFAULT_PAGE_SIZE });
+    expect(listPageOpts({ page: 'x', pageSize: 'Infinity' })).toEqual({ page: 0, pageSize: DEFAULT_PAGE_SIZE });
   });
 });

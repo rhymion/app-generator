@@ -16,6 +16,7 @@ PATHS=(
   'code_generator/mobile_entities.py'                       # which entities get native screens
   'code_generator/mobile_nav.py'                            # footer tabs and drill-down
   'code_generator/mobile_release.py'                        # app.json / eas.json of x-generator.mobile
+  'scripts/render_app_icon.mjs'                             # draws the app icon from NEXT_PUBLIC_APP_ICON
   'code_generator/generate.py'                              # renders the Expo project (the mobile target)
   'code_generator/validate.py'                              # x-generator.mobile validation
   'code_generator/tests/fixtures/mobile_entity_e2e_gate'    # fixture schema of the fixture mode

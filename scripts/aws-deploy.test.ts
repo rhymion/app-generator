@@ -49,7 +49,8 @@ beforeEach(() => {
   // Keeps the templates and secrets it is given, so that the tests can read them. A stack exists once it was deployed.
   fake('aws', `case "$1 $2" in
   "sts get-caller-identity") echo "\${FAKE_ACCOUNT:-123456789012}" ;;
-  "ec2 describe-vpcs") echo "\${FAKE_VPC:-vpc-1}" ;;
+  "ec2 describe-vpcs") [[ "$*" == *CidrBlock* ]] && echo 172.31.0.0/16 || echo "\${FAKE_VPC:-vpc-1}" ;;
+  "secretsmanager get-secret-value") echo cachehunter2 ;;
   "ec2 describe-subnets") [[ "$*" == *VpcId* ]] && printf 'vpc-1\\tvpc-1\\n' || printf 'subnet-b\\tsubnet-a\\n' ;;
   "iam get-role")
     [[ -z "\${FAKE_ROLE_ERROR:-}" ]] || { echo "An error occurred (\$FAKE_ROLE_ERROR) when calling the GetRole operation" >&2; exit 254; }
@@ -227,6 +228,34 @@ describe('aws-deploy.sh', () => {
       expect(text).not.toContain('hunter2');
       expect(text).not.toContain(app.DATABASE_URL.split(':')[2].split('@')[0]);
     }
+  });
+
+  describe('Redis (Issue #1601)', () => {
+    const foundation = (calls: string[][]) => deploys(calls, 'app-foundation')[0];
+
+    it('creates a cache when REDIS_URL is blank and gives the app its address, without printing the password', () => {
+      const r = run('aws-deploy.sh');
+      expect(r.status).toBe(0);
+      expect(foundation(r.calls)).toEqual(expect.arrayContaining(['ManagedRedis=true', 'VpcCidr=172.31.0.0/16', 'SubnetIds=subnet-a,subnet-b']));
+      expect(JSON.parse(r.read('AppSecretArn.json')).REDIS_URL).toBe('rediss://:cachehunter2@RedisHost:6379');
+      expect(r.out + r.read('calls')).not.toContain('cachehunter2');
+      expect(r.out).not.toContain('REDIS_URL is not set, so every container');
+    });
+
+    it('creates none when REDIS_URL names another Redis', () => {
+      writeEnv([...BASE, ...NEON, 'REDIS_URL=rediss://:x@r.example.com:6379']);
+      const r = run('aws-deploy.sh');
+      expect(foundation(r.calls)).toContain('ManagedRedis=false');
+      expect(JSON.parse(r.read('AppSecretArn.json')).REDIS_URL).toBe('rediss://:x@r.example.com:6379');
+      expect(r.calls.some((c) => c[2] === 'get-secret-value' || c.join(' ').includes('ElastiCache'))).toBe(false);
+    });
+
+    it('creates the service-linked role of ElastiCache when it is missing', () => {
+      const r = run('aws-deploy.sh', { FAKE_ROLE_ERROR: 'NoSuchEntity' });
+      const at = index(r.calls, 'aws iam create-service-linked-role --aws-service-name elasticache.amazonaws.com');
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(index(r.calls, 'aws cloudformation deploy'));
+    });
   });
 
   it('uses the owner on Prisma Postgres, without a statement timeout', () => {

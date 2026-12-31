@@ -56,41 +56,21 @@ if [[ "${confirm_id}" != "${PROJECT_ID}" ]]; then
   exit 1
 fi
 
-# ─── Upstash Redis cleanup ────────────────────────────────────────────────────
+# ─── Redis cleanup ────────────────────────────────────────────────────────────
 echo ""
-echo "[5/5] Upstash Redis cleanup..."
-if [[ -n "${UPSTASH_EMAIL:-}" && -n "${UPSTASH_API_KEY:-}" ]]; then
-  echo "  Fetching Upstash Redis database list..."
-  AUTH_HEADER="Authorization: Basic $(echo -n "${UPSTASH_EMAIL}:${UPSTASH_API_KEY}" | base64 -w 0)"
-  DB_LIST=$(curl -s -H "${AUTH_HEADER}" https://api.upstash.com/v2/redis/database)
-  REDIS_DB_NAME="${SERVICE_NAME}-redis"
-  # Get Upstash DB ID via python3
-  DB_ID=$(echo "${DB_LIST}" | python3 -c "
-import sys, json
-try:
-    data = json.load(sys.stdin)
-    target = '${SERVICE_NAME}-redis'
-    for db in (data if isinstance(data, list) else []):
-        if db.get('database_name') == target:
-            print(db.get('database_id', ''))
-            break
-except Exception:
-    pass
-")
-
-  if [[ -n "${DB_ID}" ]]; then
-    echo "  INFO: Deleting ${REDIS_DB_NAME} (id=${DB_ID})."
-    run curl -s -X DELETE \
-      -H "${AUTH_HEADER}" \
-      "https://api.upstash.com/v2/redis/database/${DB_ID}"
-    echo "  INFO: Upstash Redis DB '${REDIS_DB_NAME}' deleted."
-  else
-    echo "  INFO: Upstash Redis DB '${REDIS_DB_NAME}' not found. Assumed already deleted."
-  fi
+echo "[5/5] Redis cleanup..."
+# A Memorystore instance would go with the project, but only after the 30 days in which the project can be restored.
+if [[ -n "$(gcloud redis instances describe "$REDIS_INSTANCE" --region="$REGION" --format='value(name)' --quiet 2>/dev/null || true)" ]]; then
+  echo "  Deleting the Memorystore instance ${REDIS_INSTANCE} (takes some minutes)..."
+  run gcloud redis instances delete "$REDIS_INSTANCE" --region="$REGION" --quiet
 else
-  echo "  WARN: UPSTASH_EMAIL / UPSTASH_API_KEY is not set."
-  echo "  Manually log in to https://console.upstash.com and"
-  echo "  delete the '${SERVICE_NAME}-redis' database."
+  echo "  No Memorystore instance ${REDIS_INSTANCE}."
+fi
+# An Upstash database is shared with other deployments (vercel-setup.sh uses the same one), so it always stays.
+if [[ "$REDIS_PROVIDER" == "upstash" ]]; then
+  echo "  The Upstash database ${SERVICE_NAME}-redis is not deleted: other deployments can share it. If nothing else uses it, delete it in the Upstash console."
+elif [[ -n "${REDIS_URL:-}" ]]; then
+  echo "  The Redis that REDIS_URL names is not deleted: it was not created by these scripts."
 fi
 
 # ─── GCP project deletion ─────────────────────────────────────────────────────

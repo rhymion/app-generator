@@ -22,7 +22,7 @@ set). The output names settings, never values, so it can be pasted into an Issue
 | | It uses uniform bucket-level access | `gcloud storage buckets describe` |
 | | Its IAM policy has no `allUsers` / `allAuthenticatedUsers` binding | `gcloud storage buckets get-iam-policy` |
 | | The same three for the audit-log bucket, when `AUDIT_LOG_GCS_BUCKET` is set | as above |
-| | Secrets the service needs exist: `app-database-url`, `app-direct-database-url`, `app-auth-secret`, `app-nextauth-secret`, `app-gcs-bucket-name` (`app-runtime-database-url`, `app-cron-secret`, `app-redis-url` reported when present) | `gcloud secrets list` (names only) |
+| | Secrets the service needs exist: `app-database-url`, `app-direct-database-url`, `app-auth-secret`, `app-nextauth-secret`, `app-gcs-bucket-name` (`app-runtime-database-url`, `app-cron-secret`, `app-redis-url`, `app-redis-ca-cert` reported when present) | `gcloud secrets list` (names only) |
 | `aws-verify.sh` | The three stacks are in a completed state | `aws cloudformation describe-stacks` |
 | | The attachment bucket has all four Block Public Access settings on; the same for the audit-log bucket, when `AUDIT_LOG_S3_BUCKET` is set | `aws s3api get-public-access-block` |
 | | The audit-log bucket has Object Lock | `aws s3api get-object-lock-configuration` |

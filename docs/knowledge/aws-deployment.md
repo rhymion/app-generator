@@ -1,6 +1,6 @@
 # Deploying to AWS (ECS Express Mode, CloudFormation)
 
-One command, `scripts/aws-deploy.sh`, creates and updates everything except the database and Redis. The design follows the GCP
+One command, `scripts/aws-deploy.sh`, creates and updates everything except the database. The design follows the GCP
 scripts ([gcp-automation-design.md](gcp-automation-design.md)); the differences are below.
 
 A consumer app was deployed with it to a real AWS account in 2026-12; that showed two problems on a first deployment, both fixed since
@@ -12,8 +12,8 @@ A consumer app was deployed with it to a real AWS account in 2026-12; that showe
 1. Set `x-cloud` in `code_generator/json_schema.yaml` (`enabled: true`, `provider: aws`) and run `npm run generate-code`, which writes the
    `Dockerfile`. Commit your migrations (`prisma/migrations/`).
 2. Copy `.env.aws.production.local.example` to `.env.production.local`. Required: `AWS_ACCOUNT_ID`, `DATABASE_URL`, `DIRECT_URL` (both with
-   `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Set `REDIS_URL` too: without it every container counts rate limits on its
-   own. Choose the `AWS_REGION` nearest to the database. Neon has no Tokyo region; Prisma Postgres has one.
+   `sslmode=require`), `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`. Leave `REDIS_URL`
+   blank to have an ElastiCache cache created, which costs money all the time ([cloud-providers.md](cloud-providers.md#redis)). Choose the `AWS_REGION` nearest to the database. Neon has no Tokyo region; Prisma Postgres has one.
 3. Install the [deployment tools](../../README.md#deployment-tools) and sign in with the AWS CLI.
 4. `DRY_RUN=true ./scripts/aws-deploy.sh` prints the plan without calling AWS. `./scripts/aws-deploy.sh` deploys.
 5. `./scripts/aws-seed.sh` once, for the first administrator. It prints the administrator's API key, so the key is also in the CloudWatch
@@ -26,7 +26,7 @@ For Google sign-in, register `<address>/api/auth/callback/google` with Google af
 
 | Stack | Contents |
 |---|---|
-| `<service>-foundation` | ECR repository, attachment bucket, two secrets, ECS cluster, log group, IAM roles, a security group for the jobs |
+| `<service>-foundation` | ECR repository, attachment bucket, two secrets, the ElastiCache cache with its password (unless `REDIS_URL` is set), ECS cluster, log group, IAM roles, a security group for the jobs |
 | `<service>-migrate` | The task that runs `npm run db:deploy`; `aws-seed.sh` uses it too |
 | `<service>-service` | The app as an `AWS::ECS::ExpressGatewayService`; with `AWS_TASK_SCHEDULE`, the scheduled-task runner and its schedule |
 
@@ -52,6 +52,7 @@ Values go from `.env.production.local` to Secrets Manager; none is in a template
 
 - `AppSecret`: what the app reads. The service's role can read only this one. On Neon its `DATABASE_URL` is the restricted role
   ([audit-log-append-only.md](audit-log-append-only.md)); `AWS_USE_APP_ROLE=false` uses the owner. Prisma Postgres always uses the owner.
+- `RedisSecret`: the password of the cache, made by CloudFormation. The script reads it to put `REDIS_URL` into `AppSecret`.
 - `JobSecret`: the owner's connection strings and the seed login, for the migration and the scheduled tasks.
 
 The script passes the common optional variables (Google, SMTP, Stripe, `CRON_SECRET`, ...) when they are set. For any other variable your code
@@ -93,13 +94,14 @@ aws s3api create-bucket --bucket <name> --region <region> --object-lock-enabled-
 | `AccessDenied` or "User doesn't have permission to call ..." in that reason | Either an old sign-in or a missing permission; the message is the same. If you signed in hours ago: `aws logout`, `aws login`, deploy again (seen once with a sign-in 31 hours old). If it still fails, check the permissions of the role you are signed in with |
 | "The security token included in the request is invalid" for a resource, although other calls work | Seen about a day after `aws login`: CloudFormation could not use the old sign-in for its own calls (AWS documents no limit). `aws logout`, `aws login`, deploy again. The stack was rolled back; nothing needs to be deleted |
 | "the first creation of the stack ... failed in an earlier run" (`ROLLBACK_COMPLETE`) | AWS cannot update such a stack. The script stops before it changes the stack and prints the reason and the two commands that delete it. Fix the cause, run them, deploy again. The script deletes nothing itself |
-| "Unable to assume the service linked role" when the cluster is created | The first use of ECS in the account. `aws-deploy.sh` creates the role `AWSServiceRoleForECS` and waits a minute (`AWS_IAM_WAIT_SECONDS`). If it still fails, delete the failed stack and run again. Without the permission `iam:CreateServiceLinkedRole`, ask an administrator to run `aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com` once |
+| "Unable to assume the service linked role" when the cluster is created | The first use of ECS in the account. `aws-deploy.sh` creates the role `AWSServiceRoleForECS` and waits a minute (`AWS_IAM_WAIT_SECONDS`). If it still fails, delete the failed stack and run again. Without the permission `iam:CreateServiceLinkedRole`, ask an administrator to run `aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com` once. The same goes for ElastiCache: `AWSServiceRoleForElastiCache`, `elasticache.amazonaws.com` |
 | "Unable to assume" another role on the first run | New IAM roles take about a minute to spread; delete the failed stack and run again |
 | `error storing credentials ... The stub received bad data` | Windows Credential Manager (Docker Desktop on WSL) refuses a password as long as ECR's. `aws-deploy.sh` keeps the password in its own temporary directory instead, for login and push only; for a `docker login` by hand, set `DOCKER_CONFIG` to an empty directory |
 | The migration fails | The script prints the `aws logs tail` command for its log |
 | "is still running after 60 minutes" | A long migration goes on by itself; wait for it. `AWS_JOB_TIMEOUT_MINUTES` sets the limit |
 
-`scripts/aws-teardown.sh` deletes the three stacks. The attachment bucket, the audit-log bucket, the database and Redis stay.
+`scripts/aws-teardown.sh` deletes the three stacks, with them the cache. The attachment bucket, the audit-log bucket, the database and a
+Redis that `REDIS_URL` names stay.
 
 ## Changing the templates
 
@@ -108,5 +110,6 @@ dependency of this repository:
 
 ```bash
 pipx install cfn-lint
+cfn-lint -t scripts/aws/foundation.yaml
 python3 scripts/aws_config.py render scripts/aws/service.yaml DATABASE_URL > /tmp/service.yaml && cfn-lint -t /tmp/service.yaml
 ```

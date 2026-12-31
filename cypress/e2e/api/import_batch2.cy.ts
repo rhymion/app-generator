@@ -194,7 +194,7 @@ describe('API: CSV Import batch2 (cmd_328) — dotted FK + Tier2/Tier3 authoriza
           expect(commitRes.body.summary.succeeded).to.eq(1);
         });
       });
-      cy.request({ url: PERMISSION_API_BASE, headers: { 'X-API-Key': TEST_API_KEY } }).then((res) => {
+      cy.request({ url: PERMISSION_API_BASE, qs: { 'f.name': 'Global Read' }, headers: { 'X-API-Key': TEST_API_KEY } }).then((res) => {
         const row = (res.body.rows as Array<{ name: string; role_id: string | null }>).find((r) => r.name === 'Global Read');
         expect(row).to.exist;
         expect(row!.role_id).to.eq(null);
@@ -245,7 +245,7 @@ describe('API: CSV Import batch2 (cmd_328) — dotted FK + Tier2/Tier3 authoriza
               expect(commitRes.body.errors).to.have.length(0);
             });
           });
-          cy.request({ url: PERMISSION_API_BASE, headers: { 'X-API-Key': TEST_API_KEY } }).then((res) => {
+          cy.request({ url: PERMISSION_API_BASE, qs: { 'f.name': '__perm_p4_test__' }, headers: { 'X-API-Key': TEST_API_KEY } }).then((res) => {
             const row = (res.body.rows as Array<{ name: string; role_id: string | null }>).find(
               (r) => r.name === '__perm_p4_test__',
             );

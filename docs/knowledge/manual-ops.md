@@ -43,7 +43,7 @@ gcloud beta billing projects link $PROJECT_ID \
 # BILLING_ACCOUNT_ID: check with gcloud beta billing accounts list
 ```
 
-### 3. Obtain Upstash Management API Key
+### 3. Obtain Upstash Management API Key (only to use Upstash instead of Memorystore)
 
 1. Go to https://console.upstash.com
 2. Account → Management API → Generate API Key

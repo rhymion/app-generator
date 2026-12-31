@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Delete what aws-deploy.sh created, in reverse order. Kept: the attachment bucket with its files, the audit-log bucket,
-# the database and Redis. DRY_RUN=true prints the commands.
+# the database and a Redis that REDIS_URL names. DRY_RUN=true prints the commands.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,8 +9,8 @@ source "${SCRIPT_DIR}/aws-env.sh"
 aws_require_account
 
 BUCKET="$(stack_output "$FOUNDATION_STACK" AttachmentBucket)"
-echo "This deletes the app '${SERVICE_NAME}' in account ${AWS_ACCOUNT_ID}, ${AWS_REGION}: service, schedule, images, secrets and logs."
-echo "Kept: the attachment bucket ${BUCKET:-(none)}, the audit-log bucket, the database and Redis."
+echo "This deletes the app '${SERVICE_NAME}' in account ${AWS_ACCOUNT_ID}, ${AWS_REGION}: service, schedule, images, secrets, logs and the ElastiCache cache, if there is one."
+echo "Kept: the attachment bucket ${BUCKET:-(none)}, the audit-log bucket, the database and a Redis that REDIS_URL names."
 if [[ "$DRY_RUN" != "true" ]]; then
   read -rp "Enter the service name to confirm: " _confirm
   if [[ "$_confirm" != "$SERVICE_NAME" ]]; then
