@@ -25,6 +25,9 @@ Redis that costs money; read the **Action** notes first.
   `gcp-task-runner.sh`, which is now only for an app hosted elsewhere. See `docs/knowledge/gcp-task-runner-operations.md`.
 - **The mobile app's package versions are exact** (Issue #1603), not ranges. See `docs/knowledge/mobile-app.md` ("Package versions").
 
+### Removed
+- **The unused dependency `@vercel/postgres`** (Issue #1609). **Action:** an app whose own code imports it must add it to its dependencies.
+
 ### Fixed
 - **The iOS app no longer closes at launch** because React Native 0.88.0 did not fit the newer Expo packages (Issue #1603). Not confirmed
   on a device. **Action:** run `generate-code`, `npm install` in `mobile/`, and build again.

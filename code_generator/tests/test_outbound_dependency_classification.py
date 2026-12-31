@@ -44,7 +44,6 @@ OUTBOUND = {
     'expo-updates': 'EAS Update (mobile over-the-air updates)',
     '@prisma/client': 'PostgreSQL',
     '@prisma/adapter-neon': 'PostgreSQL',
-    '@vercel/postgres': 'PostgreSQL',
 }
 
 # Dependency -> why it is not an outbound integration of its own.
