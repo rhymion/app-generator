@@ -51,7 +51,7 @@ Check before choosing:
    | `OK statement_timeout: 30000 ms (source: user)` | None |
 
 4. Set the statement limit on the database role, see "Statement timeout" below. Then repeat step 3.
-5. Continue with [gcp-automation-design.md](gcp-automation-design.md). For the nightly task runner, put the direct URL
+5. Continue with [gcp-automation-design.md](gcp-automation-design.md). For the nightly task runner of an app hosted elsewhere, put the direct URL
    (`db.prisma.io`) and `STATEMENT_TIMEOUT_MS=0` in `.env.task-runner.production.local`. Whether the direct host accepts the
    parameter has not been tried.
 

@@ -706,6 +706,10 @@ For a nightly run of every task, use the task-runner Job below instead.
 
 ### Nightly trigger: Cloud Scheduler + a minimal Cloud Run Job
 
+**An app that `gcp-deploy.sh` deploys needs none of the steps below** (Issue #1602): set `TASK_RUNNER_SCHEDULE` in
+`.env.production.local` and deploy. See `gcp-task-runner-operations.md` for the difference. The rest of this section is about running
+`gcp-task-runner.sh` by itself, for an app hosted elsewhere, for example on Vercel.
+
 `scripts/gcp-task-runner.sh` provisions a small executor on GCP that runs
 `npm run task:run-all` every night. The app itself can stay on Vercel; only
 the trigger lives on GCP. It creates:

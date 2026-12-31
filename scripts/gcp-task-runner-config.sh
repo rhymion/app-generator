@@ -14,7 +14,9 @@
 DRY_RUN=${DRY_RUN:-false}
 
 _ENV_FILE="${PROJECT_ROOT}/.env.production.local"
-if [[ -f "$_ENV_FILE" ]]; then
+# TASK_RUNNER_FROM_DEPLOY=true is set by gcp-deploy.sh, which has read the file already and passes its settings on.
+TASK_RUNNER_FROM_DEPLOY="${TASK_RUNNER_FROM_DEPLOY:-false}"
+if [[ "$TASK_RUNNER_FROM_DEPLOY" != "true" && -f "$_ENV_FILE" ]]; then
   # The file holds secrets; keep it readable by the owner only.
   chmod 600 "$_ENV_FILE"
   set -a
@@ -64,6 +66,8 @@ if [[ -z "${PROJECT_ID:-}" ]]; then
 fi
 
 RUNTIME_SA_EMAIL="${TASK_RUNNER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+# As a part of a GCP deployment the Job has the identity of the app, like the task runners on AWS and Azure.
+if [[ "$TASK_RUNNER_FROM_DEPLOY" == "true" ]]; then RUNTIME_SA_EMAIL="$SA_EMAIL"; fi
 INVOKER_SA_EMAIL="${TASK_RUNNER_INVOKER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 JOB_RUN_URI="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${TASK_RUNNER_JOB_NAME}:run"
 IMAGE_REPO="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE_NAME}-task-runner"
@@ -77,7 +81,7 @@ secret_name() {
 # Reads the secrets env file (KEY=VALUE lines; parsed, never sourced) into
 # SECRET_KEYS and SECRET_VALUES. With ENV_FILE_OPTIONAL=true a missing file is
 # not an error: the required keys alone are listed (the teardown needs names,
-# never values).
+# never values). As a part of gcp-deploy.sh the file is optional too, and only adds to what the app has.
 SECRET_KEYS=()
 declare -A SECRET_VALUES=()
 read_task_runner_env_file() {
@@ -102,6 +106,8 @@ read_task_runner_env_file() {
       fi
       SECRET_VALUES[$_key]="$_val"
     done < "$TASK_RUNNER_ENV_FILE"
+  elif [[ "$TASK_RUNNER_FROM_DEPLOY" == "true" ]]; then
+    return 0
   elif [[ "$DRY_RUN" == "true" || "${ENV_FILE_OPTIONAL:-false}" == "true" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
       echo "[DRY-RUN] ${TASK_RUNNER_ENV_FILE} not found; showing the required keys only." >&2
@@ -119,7 +125,7 @@ read_task_runner_env_file() {
     exit 1
   fi
 
-  if [[ "${ENV_FILE_OPTIONAL:-false}" != "true" ]]; then
+  if [[ "${ENV_FILE_OPTIONAL:-false}" != "true" && "$TASK_RUNNER_FROM_DEPLOY" != "true" ]]; then
     for _key in $TASK_RUNNER_REQUIRED_KEYS; do
       if [[ -z "${SECRET_VALUES[$_key]+x}" ]]; then
         echo "ERROR: required key ${_key} is missing or empty in ${TASK_RUNNER_ENV_FILE}." >&2

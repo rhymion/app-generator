@@ -117,8 +117,7 @@ PRISMA_ACCELERATE_API_KEY="${PRISMA_ACCELERATE_API_KEY:-}"
 PRISMA_POOL_MAX="${PRISMA_POOL_MAX:-}"
 
 # Optional: CRON_SECRET, registered by gcp-setup.sh Step 5 as app-cron-secret
-# when set (the nightly Cloud Run Job path has its own env file; see
-# scripts/gcp-task-runner.sh).
+# when set (the nightly Cloud Run Job does not need it).
 CRON_SECRET="${CRON_SECRET:-}"
 
 # Upstash global DB primary region (Step 4.5). AWS-style region name; the DB is

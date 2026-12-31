@@ -21,6 +21,8 @@ Redis that costs money; read the **Action** notes first.
 - **`npm run check:mobile-dependencies`** and a weekly workflow check that the mobile package versions fit together (Issue #1603).
 
 ### Changed
+- **`gcp-deploy.sh` sets up the scheduled tasks** (Issue #1602) when `TASK_RUNNER_SCHEDULE` is set. **Action:** set it instead of running
+  `gcp-task-runner.sh`, which is now only for an app hosted elsewhere. See `docs/knowledge/gcp-task-runner-operations.md`.
 - **The mobile app's package versions are exact** (Issue #1603), not ranges. See `docs/knowledge/mobile-app.md` ("Package versions").
 
 ### Fixed

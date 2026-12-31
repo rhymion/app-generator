@@ -7,6 +7,21 @@ project is never used), so a name set once addresses the same resource in both. 
 settings of the create script are in `scheduled-task-operations.md` ("Nightly trigger: Cloud Scheduler + a
 minimal Cloud Run Job").
 
+**For an app that `gcp-deploy.sh` deploys, do not run the create script** (Issue #1602). Set `TASK_RUNNER_SCHEDULE` in
+`.env.production.local`; every deploy then updates the Job. This page is about running the scripts by themselves, for an app hosted
+elsewhere, for example on Vercel. In a deployment by `gcp-deploy.sh`:
+
+| | By itself | From `gcp-deploy.sh` |
+|---|---|---|
+| Image | its own (`task-runner` stage) | the migrate image of the deploy |
+| Runtime identity | `task-runner-sa` | the app's service account |
+| Secrets | `.env.task-runner.production.local`, required | the app's; the file is optional, and its keys win |
+| Removal | `gcp-task-runner-teardown.sh` | a blank `TASK_RUNNER_SCHEDULE` and a deploy, or `gcp-teardown.sh` |
+
+`gcp-deploy.sh` marks its Job with the label `managed-by=gcp-deploy` and deletes only a Job with that label. If you ran the script by
+itself before, the first deploy with a schedule takes over the Job of the same name; the account `task-runner-sa` and the secrets
+that are no longer listed can then be deleted by hand.
+
 ## What the create script owns
 
 | Resource | Name (default) | Created | Re-run |

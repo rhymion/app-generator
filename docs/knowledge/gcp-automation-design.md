@@ -57,6 +57,7 @@ cp .env.gcp.production.local.example .env.production.local
 #   SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
 # Redis: leave REDIS_URL, UPSTASH_EMAIL and UPSTASH_API_KEY blank to have
 #   Memorystore created, or set one of them (docs/knowledge/cloud-providers.md, "Redis")
+# TASK_RUNNER_SCHEDULE: when to run the scheduled tasks; blank = never
 # DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
 #   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
 #   comment is about neon.
@@ -250,10 +251,14 @@ secrets exist (`docs/knowledge/deployed-config-verification.md`).
 
 ### Nightly scheduled tasks (optional)
 
-`bash scripts/gcp-task-runner.sh` provisions a Cloud Scheduler job and a
-minimal Cloud Run Job that runs `npm run task:run-all`, independent of where
-the app itself is hosted. It has its own secrets file and does not use the
-`app-*` secrets above. See `docs/knowledge/scheduled-task-operations.md`
+Set `TASK_RUNNER_SCHEDULE="0 2 * * *"` in `.env.production.local`, and `gcp-deploy.sh` ends with a Cloud
+Scheduler job and a Cloud Run Job that runs `npm run task:run-all` (Issue #1602). The Job uses the image, the service
+account and the `app-*` secrets of the deployment, with the owner's direct database connection. List further secrets
+your handlers read in `.env.task-runner.production.local` (optional here). With a blank schedule the next deploy deletes
+both jobs, if a deploy created them.
+
+`bash scripts/gcp-task-runner.sh` by itself is for an app hosted elsewhere (for example Vercel): it has its own
+secrets file and does not use the `app-*` secrets. See `docs/knowledge/scheduled-task-operations.md`
 ("Nightly trigger: Cloud Scheduler + a minimal Cloud Run Job").
 `bash scripts/gcp-task-runner-teardown.sh` removes exactly what that script
 created and never the project; see `docs/knowledge/gcp-task-runner-operations.md`.

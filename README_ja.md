@@ -529,10 +529,10 @@ GCP を有効化すると、`generate-code` は追加で以下を生成します
 |---|---|
 | `gcp-env.sh` | 環境変数の読み込み；シークレットの一度きり生成・永続化 |
 | `gcp-setup.sh` | GCP インフラ（サービスアカウント、Redis、Secret Manager、GCS）の冪等プロビジョニング |
-| `gcp-deploy.sh` | イメージビルド・マイグレーション実行・Cloud Run へのデプロイ |
+| `gcp-deploy.sh` | イメージビルド・マイグレーション実行・Cloud Run へのデプロイ。`TASK_RUNNER_SCHEDULE` を設定した場合は、スケジュールタスクの設定も行う |
 | `gcp-seed.sh` | データベースのシード |
 | `gcp-teardown.sh` | GCP リソースの削除（2段階確認付き） |
-| `gcp-task-runner.sh` | `task:run-all` を実行する夜間 Cloud Run Job + Cloud Scheduler ジョブのプロビジョニング（`DRY_RUN=true` でプレビュー） |
+| `gcp-task-runner.sh` | アプリを別の場所（Vercel など）でホストする場合のみ使用：`task:run-all` を実行する夜間 Cloud Run Job + Cloud Scheduler ジョブのプロビジョニング（`DRY_RUN=true` でプレビュー） |
 | `gcp-task-runner-teardown.sh` | `gcp-task-runner.sh` が作成したリソースのみを削除（プロジェクトは削除しない）。監査ログ用バケットは `DELETE_AUDIT_LOG_BUCKET=true` の場合のみ（`DRY_RUN=true` でプレビュー）。`docs/knowledge/gcp-task-runner-operations.md` を参照 |
 
 `gcp-deploy.sh` は `generate-code` が生成する `Dockerfile` を要します —

@@ -549,10 +549,10 @@ order — `x-cloud` enable → `generate-code` → `gcp-setup.sh` → `gcp-deplo
 |---|---|
 | `gcp-env.sh` | Source environment variables; generate-once-persist secrets |
 | `gcp-setup.sh` | Idempotently provision GCP infrastructure (service account, Redis, Secret Manager, GCS) |
-| `gcp-deploy.sh` | Build the image, run migrations, deploy to Cloud Run |
+| `gcp-deploy.sh` | Build the image, run migrations, deploy to Cloud Run, and set up the scheduled tasks when `TASK_RUNNER_SCHEDULE` is set |
 | `gcp-seed.sh` | Seed the database |
 | `gcp-teardown.sh` | Tear down GCP resources (two-step confirmation) |
-| `gcp-task-runner.sh` | Provision a nightly Cloud Run Job + Cloud Scheduler job that runs `task:run-all` (`DRY_RUN=true` previews) |
+| `gcp-task-runner.sh` | Only for an app hosted elsewhere, for example on Vercel: provision a nightly Cloud Run Job + Cloud Scheduler job that runs `task:run-all` (`DRY_RUN=true` previews) |
 | `gcp-task-runner-teardown.sh` | Delete exactly what `gcp-task-runner.sh` created, never the project; the audit-log bucket only with `DELETE_AUDIT_LOG_BUCKET=true` (`DRY_RUN=true` previews). See `docs/knowledge/gcp-task-runner-operations.md` |
 
 `gcp-deploy.sh` needs the `Dockerfile` that `generate-code` emits — run

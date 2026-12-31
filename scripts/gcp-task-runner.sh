@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Provision a nightly trigger for `npm run task:run-all` on GCP: a minimal
 # Cloud Run Job ("task-runner") plus a Cloud Scheduler job that starts it.
-# The app itself stays wherever it is hosted (for example Vercel); only this
-# small executor lives on GCP.
+# Run it yourself only when the app is hosted elsewhere (for example Vercel) and
+# just this small executor lives on GCP. For an app on Cloud Run, gcp-deploy.sh
+# runs it when TASK_RUNNER_SCHEDULE is set: with the image, the identity, the
+# secrets and the network of that deployment (TASK_RUNNER_FROM_DEPLOY and the
+# TASK_RUNNER_APP_* variables, which are not settings).
 #
 # What it creates (each step idempotent):
 #   1. GCP APIs (Cloud Run, Cloud Scheduler, Secret Manager, Artifact Registry)
@@ -103,6 +106,20 @@ SET_SECRETS=""
 for _key in "${SECRET_KEYS[@]}"; do
   SET_SECRETS+="${SET_SECRETS:+,}${_key}=$(secret_name "$_key"):latest"
 done
+# What the app has, from gcp-deploy.sh. A key of the env file wins; a variable cannot be both a secret and a plain value.
+_ENV_FLAGS=()
+if [[ "$TASK_RUNNER_FROM_DEPLOY" == "true" ]]; then
+  for _pair in $TASK_RUNNER_APP_SECRETS; do
+    [[ -n "${SECRET_VALUES[${_pair%%=*}]+x}" ]] || SET_SECRETS+="${SET_SECRETS:+,}${_pair}"
+  done
+  _env=""
+  for _pair in $TASK_RUNNER_APP_ENV; do
+    [[ -n "${SECRET_VALUES[${_pair%%=*}]+x}" ]] || _env+="${_env:+,}${_pair}"
+  done
+  _ENV_FLAGS=(--set-env-vars="$_env" --labels=managed-by=gcp-deploy)
+  # shellcheck disable=SC2206 # flags without spaces, separated by spaces
+  _ENV_FLAGS+=($TASK_RUNNER_VPC_FLAGS)
+fi
 
 echo "=== GCP task-runner provisioning: ${PROJECT_ID} / ${REGION} ==="
 [[ "$DRY_RUN" == "true" ]] && echo "[DRY-RUN mode: commands are printed, nothing is executed]"
@@ -145,8 +162,11 @@ fi
 # ── Step 3: Service accounts ─────────────────────────────────────────────────
 echo ""
 echo "=== Step 3: Service accounts ==="
-for _pair in "${TASK_RUNNER_SA_NAME}|${RUNTIME_SA_EMAIL}|Task runner Cloud Run Job (runtime)" \
-             "${TASK_RUNNER_INVOKER_SA_NAME}|${INVOKER_SA_EMAIL}|Task runner Cloud Scheduler invoker"; do
+_ACCOUNTS=("${TASK_RUNNER_INVOKER_SA_NAME}|${INVOKER_SA_EMAIL}|Task runner Cloud Scheduler invoker")
+if [[ "$TASK_RUNNER_FROM_DEPLOY" != "true" ]]; then
+  _ACCOUNTS=("${TASK_RUNNER_SA_NAME}|${RUNTIME_SA_EMAIL}|Task runner Cloud Run Job (runtime)" "${_ACCOUNTS[@]}")
+fi
+for _pair in "${_ACCOUNTS[@]}"; do
   IFS='|' read -r _name _email _display <<<"$_pair"
   if exists gcloud iam service-accounts describe "$_email" --project="$PROJECT_ID"; then
     echo "[SKIP] Service account ${_email} already exists"
@@ -231,6 +251,7 @@ _JOB_FLAGS=(
   --parallelism=1
   --max-retries=0
   --task-timeout="$TASK_RUNNER_TASK_TIMEOUT"
+  "${_ENV_FLAGS[@]}"
 )
 if exists gcloud run jobs describe "$TASK_RUNNER_JOB_NAME" --region="$REGION" --project="$PROJECT_ID"; then
   run gcloud run jobs update "$TASK_RUNNER_JOB_NAME" "${_JOB_FLAGS[@]}"

@@ -94,6 +94,17 @@ Google replaces the authority years ahead of its end and lists both meanwhile: r
 
 **Azure**: the public endpoint is used, protected by TLS and the access key, because the Container Apps environment has no network of its own.
 
+## Scheduled tasks
+
+`npm run task:run-all` runs from a schedule that the deploy script creates when one is set, with the image, identity and secrets of
+the same deployment (Issue #1602). A blank schedule deletes it again.
+
+| Cloud | Setting | Format |
+|---|---|---|
+| GCP | `TASK_RUNNER_SCHEDULE`, `TASK_RUNNER_TIME_ZONE` | five fields, `0 2 * * *` |
+| AWS | `AWS_TASK_SCHEDULE`, `AWS_TASK_TIME_ZONE` | `cron(0 2 * * ? *)` |
+| Azure | `AZURE_TASK_SCHEDULE` | five fields, in UTC |
+
 ## Database: Neon or Prisma Postgres on every cloud
 
 The database stays Neon or Prisma Postgres ([prisma-postgres.md](prisma-postgres.md)) whichever cloud runs the app. Put the app in the
