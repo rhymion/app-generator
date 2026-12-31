@@ -216,7 +216,7 @@ React Native and the Expo packages do not fit together (Issue #1603): run `npx e
 
 `eas build --platform android --profile preview` builds on Expo's servers and needs an Expo account. The
 generated `mobile/eas.json` has the profile (see [Release settings](#release-settings-x-generatormobile)); the
-upload needs a repository-root `.easignore`, see [EAS Build uploads](#eas-build-uploads-gitignored-mobile). `distribution: "internal"` makes the build an APK instead of an
+upload uses the generated `.easignore`, see [EAS Build uploads](#eas-build-uploads-gitignored-mobile). `distribution: "internal"` makes the build an APK instead of an
 AAB (read: <https://docs.expo.dev/build/internal-distribution/>). `eas build --local` runs the same build on
 the host.
 
@@ -476,19 +476,20 @@ supported.
 EAS CLI uploads what Git tracks: by default it applies `.gitignore`, and `mobile/*` is gitignored here, so the
 generated app would not reach the build server. A `.easignore` replaces every `.gitignore` for the upload and is
 read only from the **repository root**, even when `eas.json` sits in `mobile/` (read:
-<https://docs.expo.dev/build-reference/easignore/>). Copy `.gitignore` to `.easignore`, then add after its rules:
+<https://docs.expo.dev/build-reference/easignore/>). `generate-code` writes that file (Issue #1604): the rules of `.gitignore`, then
+rules that bring back `mobile/` with every folder below it and leave out what is installed, built or secret.
 
-```gitignore
-!/mobile/*
-/mobile/node_modules/
-/mobile/android/
-/mobile/ios/
-.git
-```
+- **Your own lines** go in `.easignore.consumer`, in a consumer app `prj/.easignore.consumer`. They come last, so they win. Example: a
+  hand-written mobile component imports a gitignored module: `!/lib/<name>/`, `!/lib/<name>/*`.
+- **A `.easignore` you wrote yourself is kept**, with a warning. Move your lines to `.easignore.consumer` and delete the file to get the
+  generated one. The earlier version of this page gave rules that dropped files: `custom/` and `memory/` in `.gitignore` also match
+  folders in `mobile/`.
+- **No `.env` file is uploaded, `mobile/.env` included**, because it may hold secrets. Set the API URL with `api_base_url` or as an EAS
+  environment variable.
 
 Run `generate-code` before `eas build`, and check the archive with
-`eas build:inspect --platform android --stage archive --output ./eas-archive`. The generator does not write
-`.easignore`: it would have to copy the consumer's `.gitignore` on every run. Not run yet.
+`eas build:inspect --platform android --stage archive --output ./eas-archive`. The rules are tested with the package EAS CLI uses
+(`code_generator/tests/test_mobile_easignore.py`); a real upload was not run.
 
 ### Checklist before a store release
 
@@ -497,6 +498,7 @@ Run `generate-code` before `eas build`, and check the archive with
    `eas init` in `mobile/` (or create the project on expo.dev) and copy the project id and owner into `eas`;
    run `generate-code` again.
 3. Set `NEXT_PUBLIC_APP_TITLE` and the production API URL (`api_base_url.production` or an EAS environment variable).
-4. Add the repository-root `.easignore` above.
+4. `npm install` and `npx expo install --check` in `mobile/`: it must report that the dependencies are up to date
+   ([Package versions](mobile-app.md#package-versions)).
 5. `eas build --platform all --profile production`, then `eas submit` (see
    [App Store and TestFlight with EAS](#app-store-and-testflight-with-eas-not-run)). Not run end to end.

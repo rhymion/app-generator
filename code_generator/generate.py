@@ -1370,6 +1370,28 @@ def generate_mobile_native_e2e(mobile_specs: list[dict], tabs: list[dict], mobil
     print(f'  Mobile native E2E: {len(flows)} Maestro flow(s) -> mobile/{MOBILE_E2E_FLOW_DIR}/')
 
 
+def write_easignore(output_dir: Path, enabled: bool) -> None:
+    """Write the repository-root .easignore of a schema with the mobile app, or remove the one an earlier run wrote.
+
+    A file without the generator's marker was written by hand and is left alone.
+    """
+    path = output_dir / mobile_release.EASIGNORE
+    if path.exists() and not path.read_text(encoding='utf-8').startswith(mobile_release.EASIGNORE_MARKER):
+        if enabled:
+            print(f'  WARNING: {path} was written by hand and is kept, so `eas build` may leave out files the app needs. '
+                  f'Move your own lines to prj/{mobile_release.EASIGNORE_CONSUMER}, delete it and run generate-code again.',
+                  file=sys.stderr)
+        return
+    if not enabled:
+        path.unlink(missing_ok=True)
+        return
+    consumer = output_dir / mobile_release.EASIGNORE_CONSUMER
+    _write(path, mobile_release.build_easignore(
+        (Path(__file__).resolve().parent.parent / '.gitignore').read_text(encoding='utf-8'),
+        consumer.read_text(encoding='utf-8') if consumer.is_file() else '',
+    ))
+
+
 def generate_mobile_target(
     entities: list, schema: dict, output_dir: Path, env: Environment, has_search: bool,
     mobile_specs: list | None = None, has_mention: bool = False, search_entity_types: list | None = None,
@@ -4019,6 +4041,7 @@ def generate(schema_path: str, output_dir: str) -> None:
     update_i18n_and_config(entities, schema, out, has_search=bool(search_entities))
 
     # --- Expo mobile app (footer tabs + drill-down from the same nav source) ---
+    write_easignore(out, mobile_enabled)
     if mobile_enabled:
         print('\nGenerating mobile app...')
         resolve_mobile_create_forms(mobile_specs)

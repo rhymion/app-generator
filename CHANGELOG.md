@@ -7,6 +7,10 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 Regenerate after upgrading. Neither a migration nor a schema change is required.
 
 ### Added
+- **`generate-code` writes `.easignore`** (Issue #1604), so that `eas build` uploads all of the generated `mobile/`; the rules documented before
+  dropped files. **Action:** move your own lines to `prj/.easignore.consumer` and delete a hand-written `.easignore`. `mobile/.env` is no
+  longer uploaded: set the API URL with `api_base_url` or an EAS environment variable. See `docs/knowledge/mobile-executable.md`
+  ("EAS Build uploads").
 - **`npm run check:mobile-dependencies`** and a weekly workflow check that the mobile package versions fit together (Issue #1603).
 
 ### Changed
