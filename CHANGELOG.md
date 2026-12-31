@@ -6,7 +6,15 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 ## [Unreleased]
 Regenerate after upgrading. Neither a migration nor a schema change is required.
 
+### Added
+- **`npm run check:mobile-dependencies`** and a weekly workflow check that the mobile package versions fit together (Issue #1603).
+
+### Changed
+- **The mobile app's package versions are exact** (Issue #1603), not ranges. See `docs/knowledge/mobile-app.md` ("Package versions").
+
 ### Fixed
+- **The iOS app no longer closes at launch** because React Native 0.88.0 did not fit the newer Expo packages (Issue #1603). Not confirmed
+  on a device. **Action:** run `generate-code`, `npm install` in `mobile/`, and build again.
 - **A list page with `pageSize` above 100 no longer crashes** (Issue #1606); it shows 100 rows.
 - **Generated specs work with more than 50 permissions** (Issue #1605). See `docs/knowledge/testing-cypress.md` ("Rows beyond the
   first page of a list").

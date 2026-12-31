@@ -207,6 +207,11 @@ Text input:
 When the app closes right after it starts, read the reason with `adb logcat -d -b crash`. A JavaScript error is
 reported as `com.facebook.react.common.JavascriptException: Error: <message>`.
 
+On an iPhone, the crash report is under Settings > Privacy & Security > Analytics & Improvements > Analytics Data; look for the app's
+name and the time, and share the file. A crash in native code right at the start, before any screen, often means that the versions of
+React Native and the Expo packages do not fit together (Issue #1603): run `npx expo install --check` in `mobile/`
+([Package versions](mobile-app.md#package-versions)).
+
 ### EAS Build instead of a local build (not run)
 
 `eas build --platform android --profile preview` builds on Expo's servers and needs an Expo account. The

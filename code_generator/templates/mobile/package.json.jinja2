@@ -1,8 +1,13 @@
-{# Versions are one Expo SDK's bundled set (`expo/bundledNativeModules.json` of expo 58). They are
+{# Versions are one Expo SDK's bundled set (`npx expo install --check` with expo 58.1.5). They are
    pinned together because the entity screens call hooks that Web shares and that need React 19
    (lib/<entity>/use_entity_form.ts starts an async transition, which React 18 types reject);
-   Expo SDK 51 shipped React 18.2. Bump the whole set with `npx expo install --fix`, never one
-   package alone. expo-dev-client, expo-splash-screen and expo-updates are added only when
+   Expo SDK 51 shipped React 18.2. Every one is exact: `expo` used to float next to an exact
+   react-native, a fresh install then took an Expo patch that needed a newer React Native, and the iOS
+   app closed at launch (Issue #1603). mobile/ is generated and gitignored, so it has no tracked lock
+   file that would hold the set still. Raise the whole set with `npx expo install --fix`, never one
+   package alone, and write the versions back here without a range;
+   .github/workflows/mobile-dependencies.yml reports when Expo recommends another set.
+   expo-dev-client, expo-splash-screen and expo-updates are added only when
    x-generator.mobile asks for them (mobile_release.mobile_dependency_flags, Issue #987).
    @playwright/test is not part of the SDK and is pinned for mobile/e2e. #}
 {
@@ -20,37 +25,37 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~58.0.14",
-    "@expo/vector-icons": "^15.0.2",
-    "expo": "~58.0.16",
-    "expo-constants": "~58.0.12",
+    "@expo/metro-runtime": "58.0.19",
+    "@expo/vector-icons": "15.1.1",
+    "expo": "58.1.5",
+    "expo-constants": "58.0.16",
 {% if has_dev_client %}
-    "expo-dev-client": "~58.0.21",
+    "expo-dev-client": "58.0.23",
 {% endif %}
 {% if has_attachment or has_bridge_attachment %}
-    "expo-document-picker": "~58.0.4",
+    "expo-document-picker": "58.0.5",
 {% endif %}
-    "expo-font": "~58.0.9",
-    "expo-linking": "~58.0.13",
-    "expo-local-authentication": "~58.0.2",
-    "expo-router": "~58.0.24",
-    "expo-secure-store": "~58.0.2",
+    "expo-font": "58.0.12",
+    "expo-linking": "58.0.18",
+    "expo-local-authentication": "58.0.3",
+    "expo-router": "58.1.2",
+    "expo-secure-store": "58.0.4",
 {% if has_splash %}
-    "expo-splash-screen": "~58.0.14",
+    "expo-splash-screen": "58.0.16",
 {% endif %}
-    "expo-status-bar": "~58.0.3",
+    "expo-status-bar": "58.0.6",
 {% if has_updates %}
-    "expo-updates": "~58.0.22",
+    "expo-updates": "58.0.25",
 {% endif %}
 {% if has_payment %}
-    "expo-web-browser": "~58.0.6",
+    "expo-web-browser": "58.1.0",
 {% endif %}
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-native": "0.88.0",
-    "react-native-safe-area-context": "~5.10.1",
-    "react-native-screens": "~4.30.0",
-    "react-native-web": "~0.21.4"
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-screens": "4.31.0",
+    "react-native-web": "0.21.4"
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
