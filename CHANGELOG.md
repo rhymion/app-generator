@@ -3,6 +3,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+Regenerate after upgrading. Neither a migration nor a schema change is required.
+
+### Security
+- **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
+
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a
 migration nor a schema change is required. Every deploy now sets up the audit log, search indexes and database role by itself; read
