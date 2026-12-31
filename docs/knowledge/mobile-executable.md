@@ -428,7 +428,7 @@ x-generator:
 | `version` | `app.json` `version` | `1.0.0`. Raise it for a store release: App Store Connect accepts no new build for a version already released |
 | `android_package` | `app.json` `android.package` | `expo prebuild` writes `com.anonymous.generatedapp` (verified); every generated app gets the same id. Play does not let the id change after the first upload |
 | `ios_bundle_identifier` | `app.json` `ios.bundleIdentifier` | An iOS build cannot be signed |
-| `icon` | `mobile/assets/icon.png`, `app.json` `icon` | The default Expo launcher icon (verified: `ic_launcher.webp`) |
+| `icon` | `mobile/assets/icon.png`, `app.json` `icon` | The Web app's icon, `NEXT_PUBLIC_APP_ICON` ([below](#name-and-icon)); without that too, the default Expo launcher icon (verified: `ic_launcher.webp`) |
 | `splash` | `mobile/assets/splash.png`, the `expo-splash-screen` plugin entry, the `expo-splash-screen` dependency | The default splash screen |
 | `eas.project_id` | `app.json` `extra.eas.projectId` | `eas build` asks to link a project and writes `app.json`, which the next `generate-code` overwrites |
 | `eas.owner` | `app.json` `owner` | The logged-in Expo account |
@@ -442,15 +442,21 @@ removes them, and dropping the key removes the copy on the next run. `api_base_u
 [Pointing the app at an API](#pointing-the-app-at-an-api): no trailing `/`, and `https://` for `preview` and
 `production`, which are not development builds.
 
+### Name and icon
+
+The mobile app has the name and the icon of the Web app (Issue #1600). `generate-code` reads `NEXT_PUBLIC_APP_TITLE` and
+`NEXT_PUBLIC_APP_ICON` from its environment, else from the first of `.env.production.local`, `.env.local`, `.env.production` and `.env`
+that sets them. Run it again after a change, before `eas build` or `expo prebuild`.
+
+- **Name:** written to `app.json` `name`; unset, it is `Generated App`. The header, the home screen and the login screen show the same
+  name (`APP_TITLE` in `lib/nav.ts`). `NEXT_PUBLIC_APP_TITLE` in the environment of the build itself (an EAS environment variable, a
+  profile's `env`) still wins, through `mobile/app.config.js`. The slug does not follow the name, because it identifies the EAS project.
+- **Icon:** a PNG is copied; SVG, WebP and JPEG are drawn as a 1024 x 1024 PNG on white by `scripts/render_app_icon.mjs`, because iOS
+  accepts neither another format nor transparency. An `.ico` or a missing file gives a warning and the default icon.
+  `x-generator.mobile.icon` wins when it is set: use it for artwork made for the home screen.
+
 ### What is never in the schema
 
-- **The display name.** `mobile/app.config.js` sets `name` from `NEXT_PUBLIC_APP_TITLE`, the variable that titles
-  the Web app (`lib/site-config.ts`); unset, `app.json`'s `Generated App` stays. The header, the home screen and the
-  login screen read the same name (`APP_TITLE` in `lib/nav.ts`, from `Constants.expoConfig.name`). The value is read
-  when the app is bundled or prebuilt, so set it where that happens: `mobile/.env` for a local build (Expo CLI loads
-  it; the repository-root `.env` is not read), the build profile's `env` or an EAS environment variable for EAS
-  Build. Whether `mobile/.env` reaches `app.config.js` is read from Expo's docs, not run; check with
-  `npx expo config` in `mobile/`.
 - **Build numbers.** `eas.json` sets `cli.appVersionSource: remote` and `autoIncrement: true` on the `production`
   profile, so EAS keeps `ios.buildNumber` / `android.versionCode` and raises them on every production build
   (read: <https://docs.expo.dev/build-reference/app-versions/>). Values in `app.json` would be ignored, so none are
@@ -497,7 +503,8 @@ Run `generate-code` before `eas build`, and check the archive with
 2. Install EAS CLI and sign in (`npm i -g eas-cli`, `eas login`; read: <https://docs.expo.dev/build/setup/>), then
    `eas init` in `mobile/` (or create the project on expo.dev) and copy the project id and owner into `eas`;
    run `generate-code` again.
-3. Set `NEXT_PUBLIC_APP_TITLE` and the production API URL (`api_base_url.production` or an EAS environment variable).
+3. Set `NEXT_PUBLIC_APP_TITLE`, `NEXT_PUBLIC_APP_ICON` ([Name and icon](#name-and-icon)) and the production API URL
+   (`api_base_url.production` or an EAS environment variable), then `generate-code` again.
 4. `npm install` and `npx expo install --check` in `mobile/`: it must report that the dependencies are up to date
    ([Package versions](mobile-app.md#package-versions)).
 5. `eas build --platform all --profile production`, then `eas submit` (see

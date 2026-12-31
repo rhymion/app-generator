@@ -211,7 +211,7 @@ out of the generated files when absent. An absent block means off.
 
 | Block | Default | Effect |
 |---|---|---|
-| `mobile` | off | Generates the Expo app under `mobile/` (see `mobile-app.md`). Optional release settings: `slug`, `version`, `android_package`, `ios_bundle_identifier`, `icon`, `splash`, `eas` (`project_id`, `owner`), `updates.enabled`, `development_client`, `api_base_url` per EAS build profile; they shape `mobile/app.json` and `mobile/eas.json` (see `mobile-executable.md` "Release settings"). The app's display name comes from `NEXT_PUBLIC_APP_TITLE`, not the schema |
+| `mobile` | off | Generates the Expo app under `mobile/` (see `mobile-app.md`). Optional release settings: `slug`, `version`, `android_package`, `ios_bundle_identifier`, `icon`, `splash`, `eas` (`project_id`, `owner`), `updates.enabled`, `development_client`, `api_base_url` per EAS build profile; they shape `mobile/app.json` and `mobile/eas.json` (see `mobile-executable.md` "Release settings"). The app's display name comes from `NEXT_PUBLIC_APP_TITLE`, not the schema; without `icon`, the icon is `NEXT_PUBLIC_APP_ICON` |
 | `audit-log-storage` | off | Generates the audit-log object-storage copy and its jobs (see `audit-log-append-only.md`) |
 | `email-verification` | off | Self-registration confirms the address by email before an account exists (Issue #1092). generate-code writes the value into `siteConfig.auth.registration.emailVerification` in the tracked `lib/site-config.ts`, which the hand-written register routes and pages read; edit the schema, not that line. Needs `SMTP_URL` in production. See `authentication.md` ("Self-registration") |
 | `search` | - | `default_scope` for the search index (see `search.md`) |

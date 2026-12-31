@@ -7,6 +7,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 Regenerate after upgrading. Neither a migration nor a schema change is required.
 
 ### Added
+- **The mobile app has the name and icon of the Web app** (Issue #1600), from `NEXT_PUBLIC_APP_TITLE` and `NEXT_PUBLIC_APP_ICON`. See
+  `docs/knowledge/mobile-executable.md` ("Name and icon").
 - **`generate-code` writes `.easignore`** (Issue #1604), so that `eas build` uploads all of the generated `mobile/`; the rules documented before
   dropped files. **Action:** move your own lines to `prj/.easignore.consumer` and delete a hand-written `.easignore`. `mobile/.env` is no
   longer uploaded: set the API URL with `api_base_url` or an EAS environment variable. See `docs/knowledge/mobile-executable.md`

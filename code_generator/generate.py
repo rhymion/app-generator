@@ -1370,6 +1370,30 @@ def generate_mobile_native_e2e(mobile_specs: list[dict], tabs: list[dict], mobil
     print(f'  Mobile native E2E: {len(flows)} Maestro flow(s) -> mobile/{MOBILE_E2E_FLOW_DIR}/')
 
 
+def _mobile_image(source: str, output_dir: Path) -> bytes:
+    """The image x-generator.mobile names, a path relative to the repository root."""
+    src = output_dir / source
+    if not src.is_file():
+        raise SchemaValidationError(
+            f"x-generator.mobile names the image {source!r}, but {src} does not exist "
+            "(paths are relative to the repository root)."
+        )
+    return src.read_bytes()
+
+
+def _mobile_icon(release: dict, web_icon: str, output_dir: Path) -> bytes | None:
+    """The app icon: `x-generator.mobile.icon`, else the Web app's NEXT_PUBLIC_APP_ICON, else None (Expo's default)."""
+    if release.get('icon'):
+        return _mobile_image(release['icon'], output_dir)
+    if not web_icon:
+        return None
+    content, problem = mobile_release.branding_icon(output_dir, web_icon)
+    if problem:
+        print(f'  WARNING: the mobile app keeps the default icon: NEXT_PUBLIC_APP_ICON={web_icon!r}: {problem}. '
+              'Set x-generator.mobile.icon to a PNG to choose another one.', file=sys.stderr)
+    return content
+
+
 def write_easignore(output_dir: Path, enabled: bool) -> None:
     """Write the repository-root .easignore of a schema with the mobile app, or remove the one an earlier run wrote.
 
@@ -1398,7 +1422,9 @@ def generate_mobile_target(
 ) -> None:
     """Render the Expo Router mobile/ project (footer tabs + drill-down)."""
     release = mobile_settings(schema)
-    app_name = mobile_release.DEFAULT_APP_NAME
+    branding = mobile_release.read_branding(output_dir, os.environ)
+    app_name = branding['title'] or mobile_release.DEFAULT_APP_NAME
+    icon_bytes = _mobile_icon(release, branding['icon'], output_dir)
     messages = _read_messages(output_dir)
     has_scheduled_tasks = schema_declares_scheduled_tasks(schema)
     nav = build_mobile_nav(
@@ -1413,7 +1439,8 @@ def generate_mobile_target(
         'app_name': app_name,
         'app_slug': mobile_release.mobile_slug(release),
         # Release settings of x-generator.mobile (Issue #987); see mobile_release.py.
-        'app_json': mobile_release.dump(mobile_release.build_app_json(release)).rstrip('\n'),
+        'app_json': mobile_release.dump(
+            mobile_release.build_app_json(release, app_name, has_icon=icon_bytes is not None)).rstrip('\n'),
         'eas_json': mobile_release.dump(mobile_release.build_eas_json(release)).rstrip('\n'),
         **mobile_release.mobile_dependency_flags(release),
         'app_title_json': json.dumps(app_name),
@@ -1458,19 +1485,13 @@ def generate_mobile_target(
             target.unlink()
     for tmpl_name, rel_out in _MOBILE_STATIC_TEMPLATES:
         _write(mobile_dir / rel_out, _render(env, f'mobile/{tmpl_name}', ctx))
-    # Icon and splash images: copied from the repository path x-generator.mobile names, else removed.
-    splash = release.get('splash') or {}
-    for source, rel_out in ((release.get('icon'), mobile_release.ICON_ASSET),
-                            (splash.get('image'), mobile_release.SPLASH_ASSET)):
+    # Icon and splash images: written when there is one, else a copy left by an earlier run is removed.
+    splash = (release.get('splash') or {}).get('image')
+    for content, rel_out in ((icon_bytes, mobile_release.ICON_ASSET),
+                             (_mobile_image(splash, output_dir) if splash else None, mobile_release.SPLASH_ASSET)):
         target = mobile_dir / rel_out
-        if source:
-            src = output_dir / source
-            if not src.is_file():
-                raise SchemaValidationError(
-                    f"x-generator.mobile names the image {source!r}, but {src} does not exist "
-                    "(paths are relative to the repository root)."
-                )
-            _write_bytes(target, src.read_bytes())
+        if content is not None:
+            _write_bytes(target, content)
         elif target.exists():
             target.unlink()
     # The list panel's state and query logic is the Web's own module, copied unchanged so the
