@@ -4168,6 +4168,33 @@ def helper_context(
     }
 
 
+# Rows a list page shows without `?pageSize=` and at most (DEFAULT_PAGE_SIZE / MAX_LIST_PAGE_SIZE in
+# lib/_pagination.ts; test_seed_list_window.py keeps them in step), and the most rows one generated list
+# example adds on top of the seed.
+_LIST_DEFAULT_PAGE_SIZE = 50
+_LIST_MAX_PAGE_SIZE = 100
+_LIST_MAX_POPULATED = 3
+
+
+def seed_list_window(seed_count: int) -> dict:
+    """The list page a generated spec opens to see the rows it adds after `seed_count` seed rows (Issue #1605).
+
+    The list is ordered by id and the seed rows come first, so rows a test adds are at the end. While they
+    fit on the default first page the spec opens the plain list (`list_query` is empty). Beyond that,
+    `list_query` names the page that holds all of them, whatever the number of seed rows, and
+    `list_offset` is the number of rows on the pages before it.
+    """
+    if seed_count + _LIST_MAX_POPULATED <= _LIST_DEFAULT_PAGE_SIZE:
+        return {'list_query': '', 'list_offset': 0}
+    for size in range(_LIST_MAX_PAGE_SIZE, _LIST_DEFAULT_PAGE_SIZE, -1):
+        page, on_page = divmod(seed_count, size)
+        # At least one seed row on the page, and room for every populated row after it.
+        if on_page >= 1 and on_page + _LIST_MAX_POPULATED <= size:
+            page_param = f'page={page}&' if page else ''
+            return {'list_query': f'?{page_param}pageSize={size}', 'list_offset': page * size}
+    raise ValueError(f'no list page size shows {_LIST_MAX_POPULATED} rows after {seed_count} seed rows')
+
+
 def spec_context(
     parent: str,
     children: list,
@@ -5215,6 +5242,7 @@ def spec_context(
         'has_approvable': any(d['target'] == 'approvable' for d in get_internal_one_to_one_fks(model_name, schema)),
         'flatten_test_rels': _compute_flatten_test_rels(parent, pascal, definition_key, schema),
         'seed_count': seed_count,
+        **seed_list_window(seed_count),
         # The 7.1/7.2 Approval tests log in as setup.requestorUser/setup.noRoleUser
         # (not the default actor) before creating the record — when the primary
         # display FK is itself x-server-value:actor, the server overwrites it with

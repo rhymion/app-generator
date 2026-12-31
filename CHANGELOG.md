@@ -8,6 +8,8 @@ Regenerate after upgrading. Neither a migration nor a schema change is required.
 
 ### Fixed
 - **A list page with `pageSize` above 100 no longer crashes** (Issue #1606); it shows 100 rows.
+- **Generated specs work with more than 50 permissions** (Issue #1605). See `docs/knowledge/testing-cypress.md` ("Rows beyond the
+  first page of a list").
 
 ### Security
 - **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
