@@ -40,7 +40,7 @@ SKIP_BUILD=${SKIP_BUILD:-false}
 
 # Configuration loading and name derivation are shared with
 # gcp-task-runner-teardown.sh through this file, so both scripts address the
-# same resources. It does not source gcp-env.sh: that file requires Upstash and
+# same resources. It does not source gcp-env.sh: that file requires database and
 # seed admin values this Job never uses, and it runs `gcloud config set
 # project`, which DRY_RUN must not do.
 # shellcheck source=scripts/gcp-task-runner-config.sh

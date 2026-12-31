@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  What the app needs before it can run on AWS: image repository, attachment bucket, secrets (created empty), ECS cluster,
-  log group, IAM roles. Deployed by scripts/aws-deploy.sh. See docs/knowledge/aws-deployment.md.
+  What the app needs before it can run on AWS: image repository, attachment bucket, secrets (created empty), Redis,
+  ECS cluster, log group, IAM roles. Deployed by scripts/aws-deploy.sh. See docs/knowledge/aws-deployment.md.
 
 Parameters:
   ServiceName:
@@ -16,9 +16,19 @@ Parameters:
   LogRetentionDays:
     Type: Number
     Default: 90
+  ManagedRedis:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Description: Whether to create the ElastiCache cache for the rate limits. false when REDIS_URL names another Redis.
+  VpcCidr:
+    Type: String
+    Description: Addresses that may connect to the cache; its password and TLS protect it further.
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
 
 Conditions:
   HasAuditLogBucket: !Not [!Equals [!Ref AuditLogBucket, '']]
+  HasManagedRedis: !Equals [!Ref ManagedRedis, 'true']
 
 Resources:
   Repository:
@@ -85,6 +95,49 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Properties:
       Description: !Sub 'Variables of the ${ServiceName} jobs, database owner included (JSON object)'
+
+  # Rate-limit counters only, so one small node without a replica or a backup: while it is replaced, each container counts
+  # on its own. Letters and digits only, because the password becomes a part of a URL.
+  RedisSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: HasManagedRedis
+    Properties:
+      Description: !Sub 'Password of the ${ServiceName} cache'
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+  # The containers of the service have a security group that ECS Express Mode makes, so the network's addresses are allowed.
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: HasManagedRedis
+    Properties:
+      GroupDescription: !Sub '${ServiceName} cache: from the VPC only'
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          CidrIp: !Ref VpcCidr
+  RedisSubnets:
+    Type: AWS::ElastiCache::SubnetGroup
+    Condition: HasManagedRedis
+    Properties:
+      Description: !Sub 'Subnets of the ${ServiceName} cache'
+      SubnetIds: !Ref SubnetIds
+  Redis:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Condition: HasManagedRedis
+    Properties:
+      ReplicationGroupDescription: !Sub 'Rate limits of ${ServiceName}'
+      Engine: valkey
+      CacheNodeType: cache.t4g.micro
+      NumCacheClusters: 1
+      AutomaticFailoverEnabled: false
+      CacheSubnetGroupName: !Ref RedisSubnets
+      SecurityGroupIds: [!GetAtt RedisSecurityGroup.GroupId]
+      AtRestEncryptionEnabled: true
+      TransitEncryptionEnabled: true
+      AuthToken: !Sub '{{resolve:secretsmanager:${RedisSecret}}}'
 
   Cluster:
     Type: AWS::ECS::Cluster
@@ -209,6 +262,12 @@ Outputs:
   JobSecretArn:
     Value: !Ref JobSecret
     Export: {Name: !Sub '${AWS::StackName}-JobSecretArn'}
+  RedisHost:
+    Condition: HasManagedRedis
+    Value: !GetAtt Redis.PrimaryEndPoint.Address
+  RedisSecretArn:
+    Condition: HasManagedRedis
+    Value: !Ref RedisSecret
   ClusterName:
     Value: !Ref Cluster
     Export: {Name: !Sub '${AWS::StackName}-ClusterName'}

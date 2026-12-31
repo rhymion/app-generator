@@ -21,7 +21,7 @@ upload components load their URLs in the browser and never reach the optimizer.
 | Service | When it is used | Selected by | Endpoint |
 |---------|-----------------|-------------|----------|
 | PostgreSQL | always | `DATABASE_URL` | the host in the URL |
-| Redis (rate limiting) | when `REDIS_URL` is set; otherwise an in-memory limiter is used | `REDIS_URL` | the host in the URL |
+| Redis (rate limiting) | when `REDIS_URL` is set; otherwise an in-memory limiter is used | `REDIS_URL`, `REDIS_CA_CERT` | the host in the URL |
 | Google Cloud Storage (attachments) | when `GCS_BUCKET_NAME` is set | `GCS_BUCKET_NAME` | the `@google-cloud/storage` SDK default (`storage.googleapis.com`) |
 | Amazon S3 (attachments) | when `ATTACHMENT_S3_BUCKET` is set and `GCS_BUCKET_NAME` is not | `ATTACHMENT_S3_*` | the `@aws-sdk/client-s3` default for the region; the container's credential endpoint |
 | Azure Blob Storage (attachments) | when `ATTACHMENT_AZURE_CONTAINER` is set and neither bucket above is | `ATTACHMENT_AZURE_*` | the host in `ATTACHMENT_AZURE_ACCOUNT_URL`; the managed identity endpoint, through `@azure/identity` |
@@ -52,7 +52,7 @@ These run on the operator's machine or in a CI job, not in the application:
 | Script | Destination |
 |--------|-------------|
 | `scripts/vercel-setup.sh` | `api.vercel.com`, `api.upstash.com`, and whatever the Vercel CLI contacts |
-| `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | `api.upstash.com`, Google Cloud APIs through `gcloud` |
+| `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | Google Cloud APIs through `gcloud`; `gcp-setup.sh` also `api.upstash.com`, only with `UPSTASH_EMAIL` and `UPSTASH_API_KEY` |
 | `scripts/gcp-task-runner-config.sh` | `run.googleapis.com` (Cloud Run Jobs) |
 | `scripts/aws-*.sh` | AWS APIs through the `aws` CLI, and the ECR registry through `docker` |
 | `scripts/azure-*.sh` | Azure Resource Manager and the sign-in service through the `az` CLI (which downloads the Bicep compiler on first use), and the container registry through `docker` |

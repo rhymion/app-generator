@@ -69,13 +69,35 @@ if [[ -z "${AUTH_SECRET:-}" ]]; then
   fi
   export AUTH_SECRET
 fi
-: "${UPSTASH_EMAIL:?UPSTASH_EMAIL is required — set in .env.production.local}"
-: "${UPSTASH_API_KEY:?UPSTASH_API_KEY is required — set in .env.production.local}"
+# Redis, for the rate limits. Memorystore (created by gcp-setup.sh) unless another service is named explicitly:
+#   REDIS_URL                          any Redis with a rediss:// address, used as it is
+#   UPSTASH_EMAIL and UPSTASH_API_KEY  an Upstash database, created by gcp-setup.sh
+# See docs/knowledge/cloud-providers.md, "Redis".
+REDIS_URL="${REDIS_URL:-}"
+UPSTASH_EMAIL="${UPSTASH_EMAIL:-}"
+UPSTASH_API_KEY="${UPSTASH_API_KEY:-}"
+if [[ -n "$REDIS_URL" ]]; then
+  if [[ "$REDIS_URL" != rediss://* ]]; then
+    echo "ERROR: REDIS_URL must start with rediss:// (TLS). Leave it blank to have Memorystore created." >&2
+    exit 1
+  fi
+  REDIS_PROVIDER=external
+elif [[ -n "$UPSTASH_EMAIL" && -n "$UPSTASH_API_KEY" ]]; then
+  REDIS_PROVIDER=upstash
+elif [[ -n "$UPSTASH_EMAIL$UPSTASH_API_KEY" ]]; then
+  echo "ERROR: set both UPSTASH_EMAIL and UPSTASH_API_KEY to use Upstash, or neither to use Memorystore." >&2
+  exit 1
+else
+  REDIS_PROVIDER=memorystore
+fi
+REDIS_INSTANCE="${SERVICE_NAME}-redis"
+# The VPC network through which Cloud Run reaches Memorystore, and its subnet in REGION (/26 or larger).
+GCP_NETWORK="${GCP_NETWORK:-default}"
+GCP_SUBNET="${GCP_SUBNET:-$GCP_NETWORK}"
 # SEED_ADMIN_EMAIL/PASSWORD: the bootstrap admin login scripts/gcp-seed.sh's
 # app-migrate Job creates via `npm run db:seed-baseline` (NODE_ENV=production,
 # baked into the Dockerfile). Required, not generated — these represent an
-# operator's actual admin login, not a random secret — same as
-# UPSTASH_EMAIL/UPSTASH_API_KEY above. Without this, seed-baseline.ts's own
+# operator's actual admin login, not a random secret. Without this, seed-baseline.ts's own
 # fail-fast guard (scripts/seed-baseline-credentials.ts) would reject every
 # `gcp-seed.sh` run. See docs/knowledge/seed-baseline-credential-hardening.md.
 : "${SEED_ADMIN_EMAIL:?SEED_ADMIN_EMAIL is required — set in .env.production.local (bootstrap admin login; see docs/knowledge/seed-baseline-credential-hardening.md)}"
@@ -109,13 +131,10 @@ GCS_BUCKET="${GCS_BUCKET:-${PROJECT_ID}-app-uploads}"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE_NAME}:latest"
 MIGRATE_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE_NAME}-migrate:latest"
 
-# Populated in gcp-setup.sh Step 4.5 (Upstash Redis TLS URL)
-REDIS_URL="${REDIS_URL:-}"
-
 export PROJECT_ID REGION SERVICE_NAME
 export SA_NAME SA_EMAIL REPO_NAME GCS_BUCKET
 export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL DATABASE_URL_APP REDIS_URL
 export AUTH_SECRET UPSTASH_EMAIL UPSTASH_API_KEY PRISMA_ACCELERATE_API_KEY
 export DATABASE_PROVIDER PRISMA_POOL_MAX STATEMENT_TIMEOUT_MS CRON_SECRET
 export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
-export UPSTASH_PRIMARY_REGION
+export UPSTASH_PRIMARY_REGION REDIS_PROVIDER REDIS_INSTANCE GCP_NETWORK GCP_SUBNET

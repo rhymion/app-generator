@@ -83,6 +83,23 @@ def test_the_service_role_cannot_read_the_owner_password():
     assert 'JobSecret' in str(foundation['JobExecutionRole'])
 
 
+def test_the_cache_is_optional_encrypted_and_closed_to_the_internet():
+    foundation = _load('foundation')
+    names = [name for name in foundation if name.startswith('Redis')]
+    assert sorted(names) == ['Redis', 'RedisSecret', 'RedisSecurityGroup', 'RedisSubnets']
+    for name in names:
+        assert foundation[name]['Condition'] == 'HasManagedRedis'
+        # The teardown deletes the stack, and with it the cache.
+        assert 'DeletionPolicy' not in foundation[name]
+    cache = foundation['Redis']['Properties']
+    assert cache['TransitEncryptionEnabled'] is True and cache['AtRestEncryptionEnabled'] is True
+    assert cache['AuthToken'] == {'Sub': '{{resolve:secretsmanager:${RedisSecret}}}'}
+    assert foundation['RedisSecurityGroup']['Properties']['SecurityGroupIngress'] == [
+        {'IpProtocol': 'tcp', 'FromPort': 6379, 'ToPort': 6379, 'CidrIp': {'Ref': 'VpcCidr'}}]
+    # The password becomes a part of a URL.
+    assert foundation['RedisSecret']['Properties']['GenerateSecretString']['ExcludePunctuation'] is True
+
+
 def test_attachment_bucket_is_private_and_survives_the_stack():
     bucket = _load('foundation')['AttachmentBucket']
     assert set(bucket['Properties']['PublicAccessBlockConfiguration'].values()) == {True}

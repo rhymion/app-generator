@@ -76,11 +76,11 @@ stack_output() {
   [[ "$out" == "None" ]] || printf '%s' "$out"
 }
 
-# Sets VPC_ID and SUBNET_IDS (comma-separated, sorted so that a re-run is no change).
+# Sets VPC_ID, VPC_CIDR and SUBNET_IDS (comma-separated, sorted so that a re-run is no change).
 aws_resolve_network() {
   local ids
   if [[ "$DRY_RUN" == "true" ]]; then
-    VPC_ID="<VPC>" SUBNET_IDS="${AWS_SUBNET_IDS:-<SUBNETS>}"
+    VPC_ID="<VPC>" VPC_CIDR="<VPC-CIDR>" SUBNET_IDS="${AWS_SUBNET_IDS:-<SUBNETS>}"
     return 0
   fi
   if [[ -n "${AWS_SUBNET_IDS:-}" ]]; then
@@ -104,6 +104,7 @@ aws_resolve_network() {
     echo "ERROR: ECS Express Mode needs subnets in at least two availability zones (found: ${SUBNET_IDS:-none})." >&2
     exit 1
   fi
+  VPC_CIDR="$(aws ec2 describe-vpcs --vpc-ids "$VPC_ID" --query 'Vpcs[0].CidrBlock' --output text)"
 }
 
 # aws_run_migrate_task OVERRIDES_JSON: one execution of the migrate task; fails unless its container exits 0.

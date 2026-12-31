@@ -16,8 +16,9 @@
  *     `.env.development`, so `getRateLimiter()` falls back to in-memory;
  *   - Upstash's TCP endpoint (`rediss://default:<token>@<host>:<port>`) when
  *     deployed on Vercel with Fluid Compute / the Node.js runtime;
- *   - any other managed Redis (ElastiCache, Memorystore, …) via the same URL
- *     scheme.
+ *   - the managed Redis that the deploy scripts create (ElastiCache on AWS,
+ *     Azure Managed Redis, Memorystore on GCP), via the same URL scheme.
+ *     Memorystore signs its certificate with a CA of its own: `REDIS_CA_CERT`.
  *
  * Connection is picked from `REDIS_URL` and re-used across `check()` calls
  * via the singleton in `index.ts` (`getRateLimiter()`). ioredis handles
@@ -31,6 +32,8 @@
  * dependency surface smaller and works against any Redis without a proxy.
  */
 import { logger } from '@/lib/logger';
+import { isIP } from 'node:net';
+import { checkServerIdentity } from 'node:tls';
 import Redis, { type RedisOptions } from 'ioredis';
 import { assertSecureRedisUrl } from '../transport-security';
 
@@ -52,6 +55,16 @@ const readPositiveMs = (raw: string | undefined, fallback: number) => {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
+
+// Memorystore for Redis has its own certificate authority for each instance and is reached by IP address.
+// REDIS_CA_CERT (PEM, one or more certificates) replaces the public authorities, so only that instance is trusted.
+// Its certificate does not name the address, hence no name check for an IP address; a host name is still checked.
+function tlsOptions(url: string, ca: string | undefined): RedisOptions {
+  if (!ca || !url.startsWith('rediss://')) return {};
+  return {
+    tls: { ca, checkServerIdentity: (host, cert) => (isIP(host) ? undefined : checkServerIdentity(host, cert)) },
+  };
+}
 
 // Single round-trip: trim expired timestamps, count what remains, and either
 // record this request or report when the next slot frees up. Returning a
@@ -140,6 +153,7 @@ export function createRedisRateLimiter(
       commandTimeout: timeoutMs,
       maxRetriesPerRequest: 1,
       retryStrategy: (times) => Math.min(times * 200, 1_000),
+      ...tlsOptions(url!, process.env.REDIS_CA_CERT),
       ...options.ioredisOptions,
     });
 

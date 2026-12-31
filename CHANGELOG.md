@@ -4,9 +4,14 @@ The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
-Regenerate after upgrading. Neither a migration nor a schema change is required.
+Regenerate after upgrading. Neither a migration nor a schema change is required. On GCP, AWS and Azure the next deployment can create a
+Redis that costs money; read the **Action** notes first.
 
 ### Added
+- **The GCP, AWS and Azure scripts create Redis** (Issue #1601): Memorystore, ElastiCache or Azure Managed Redis, deleted again by the
+  teardown scripts. Not yet confirmed on a real account. **Action:** on AWS and Azure a blank `REDIS_URL` used to mean no shared Redis; it now creates one that costs
+  money all the time. To use another Redis, set `REDIS_URL`. On GCP, `UPSTASH_EMAIL` and `UPSTASH_API_KEY` still select Upstash, and
+  a set `REDIS_URL` now wins over them; `gcp-teardown.sh` no longer deletes the Upstash database, which other deployments can share. See `docs/knowledge/cloud-providers.md` ("Redis").
 - **The mobile app has the name and icon of the Web app** (Issue #1600), from `NEXT_PUBLIC_APP_TITLE` and `NEXT_PUBLIC_APP_ICON`. See
   `docs/knowledge/mobile-executable.md` ("Name and icon").
 - **`generate-code` writes `.easignore`** (Issue #1604), so that `eas build` uploads all of the generated `mobile/`; the rules documented before

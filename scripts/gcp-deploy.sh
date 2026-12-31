@@ -60,6 +60,7 @@ echo "  PROJECT_ID   : ${PROJECT_ID}"
 echo "  SERVICE_NAME : ${SERVICE_NAME}"
 echo "  REGION       : ${REGION}"
 echo "  DATABASE     : ${DATABASE_PROVIDER}"
+echo "  REDIS        : ${REDIS_PROVIDER}"
 echo "================================================================="
 echo ""
 
@@ -86,6 +87,23 @@ if [[ "$DATABASE_PROVIDER" == "prisma-postgres" ]]; then
   SWITCH_TO_APP_ROLE=false
 elif gcloud secrets describe "$RUNTIME_DB_SECRET" --project="${PROJECT_ID}" &>/dev/null; then
   _HAS_RUNTIME_SECRET=true
+fi
+# Memorystore is reachable only from the VPC network and has a certificate authority of its own. Only traffic to private
+# addresses takes the network; the database and everything else is reached as before.
+_REDIS_SECRETS="REDIS_URL=app-redis-url:latest"
+_VPC_FLAGS=()
+if [[ "$REDIS_PROVIDER" == "memorystore" ]]; then
+  _REDIS_SECRETS+=",REDIS_CA_CERT=app-redis-ca-cert:latest"
+  _VPC_FLAGS=(--network="$GCP_NETWORK" --subnet="$GCP_SUBNET" --vpc-egress=private-ranges-only)
+  if ! gcloud secrets describe app-redis-ca-cert --project="${PROJECT_ID}" &>/dev/null; then
+    if [[ "$DRY_RUN" == "true" ]]; then
+      echo "[DRY-RUN] the secret app-redis-ca-cert does not exist yet: scripts/gcp-setup.sh creates Memorystore and registers it."
+    else
+      echo "ERROR: Memorystore is not set up (no secret app-redis-ca-cert). Run scripts/gcp-setup.sh first, or set REDIS_URL" >&2
+      echo "  or UPSTASH_EMAIL and UPSTASH_API_KEY in .env.production.local to use another Redis." >&2
+      exit 1
+    fi
+  fi
 fi
 _SERVICE_STATE=existing
 if ! _SERVICE_JSON="$(gcloud run services describe "${SERVICE_NAME}" --region="${REGION}" --format=json 2>&1)"; then
@@ -285,8 +303,9 @@ run gcloud run deploy "${SERVICE_NAME}" \
   --image="${SERVICE_IMAGE_TAG}" \
   --region="${REGION}" \
   --service-account="${SA_EMAIL}" \
-  --set-secrets="DATABASE_URL=${SERVICE_DB_SECRET}:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,REDIS_URL=app-redis-url:latest" \
+  --set-secrets="DATABASE_URL=${SERVICE_DB_SECRET}:latest,AUTH_SECRET=app-nextauth-secret:latest,GCS_BUCKET_NAME=app-gcs-bucket-name:latest,${_REDIS_SECRETS}" \
   --set-env-vars="${_DEPLOY_ENV_VARS}" \
+  "${_VPC_FLAGS[@]}" \
   --no-invoker-iam-check \
   --startup-probe="httpGet.path=/ja/login,httpGet.port=8080,initialDelaySeconds=4,periodSeconds=15,timeoutSeconds=15,failureThreshold=8" \
   --min-instances=0 \
@@ -346,6 +365,16 @@ run gcloud run services update "${SERVICE_NAME}" \
   --update-env-vars=AUTH_URL="${SERVICE_URL}"
 echo "  OK: AUTH_URL set."
 echo ""
+
+# ─── Step 7: A Memorystore instance that is no longer used ────────────────────
+# Only now, because the service used it until Step 4. It holds nothing but rate-limit counters.
+if [[ "$REDIS_PROVIDER" != "memorystore" ]]; then
+  _REDIS_LABEL="$(gcloud redis instances describe "$REDIS_INSTANCE" --region="${REGION}" --format='value(labels.generator-app)' --quiet 2>/dev/null || true)"
+  if [[ "$_REDIS_LABEL" == "$SERVICE_NAME" ]]; then
+    echo "[Step 7] Another Redis is configured: deleting the Memorystore instance ${REDIS_INSTANCE}..."
+    run gcloud redis instances delete "$REDIS_INSTANCE" --region="${REGION}" --quiet
+  fi
+fi
 
 if [[ -n "$_ROLE_NOTE" ]]; then
   echo "$_ROLE_NOTE"

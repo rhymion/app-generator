@@ -5,7 +5,7 @@
 #   DRY_RUN=true ./scripts/azure-deploy.sh   # print the commands; no call to Azure or Docker, nothing is changed
 #
 # Three deployments into one resource group, because the order matters: foundation.bicep (registry, storage, key vaults,
-# environment, identities), migrate.bicep (runs the migrations on the new image) and service.bicep (the app), which is
+# Redis, environment, identities), migrate.bicep (runs the migrations on the new image) and service.bicep (the app), which is
 # deployed only after the migration succeeded. Settings come from .env.production.local
 # (.env.azure.production.local.example describes them). See docs/knowledge/azure-deployment.md.
 set -euo pipefail
@@ -65,9 +65,17 @@ echo "=== Azure deploy: ${SERVICE_NAME} to ${AZURE_RESOURCE_GROUP}, ${AZURE_LOCA
 
 # ── Step 1: Foundation ───────────────────────────────────────────────────────
 echo "=== Step 1: foundation ==="
+# Redis for the rate limits: Azure Managed Redis, unless REDIS_URL names another one.
+_MANAGED_REDIS=false
+_REDIS_PROVIDER=()
+if [[ -z "${REDIS_URL:-}" ]]; then
+  _MANAGED_REDIS=true
+  _REDIS_PROVIDER=(Microsoft.Cache)
+  echo "  REDIS_URL is not set: the deployment includes a small Azure Managed Redis (the first time takes about 10 minutes)."
+fi
 # A subscription can use a service only after its resource provider was registered, once.
 for _provider in Microsoft.App Microsoft.OperationalInsights Microsoft.ContainerRegistry Microsoft.KeyVault \
-  Microsoft.ManagedIdentity Microsoft.Storage; do
+  Microsoft.ManagedIdentity Microsoft.Storage "${_REDIS_PROVIDER[@]}"; do
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "[DRY-RUN] az provider register --namespace ${_provider} --wait (only when it is not registered yet)"
   elif [[ "$(azc provider show --namespace "$_provider" --query registrationState --output tsv)" != "Registered" ]]; then
@@ -80,7 +88,7 @@ if [[ "$DRY_RUN" == "true" || "$(azc group exists --name "$AZURE_RESOURCE_GROUP"
 fi
 _AUDIT_LOG=false
 [[ -z "${AUDIT_LOG_AZURE_RETENTION_DAYS:-}" ]] || _AUDIT_LOG=true
-deploy foundation "logRetentionDays:=${AZURE_LOG_RETENTION_DAYS:-90}" "auditLog:=${_AUDIT_LOG}"
+deploy foundation "logRetentionDays:=${AZURE_LOG_RETENTION_DAYS:-90}" "auditLog:=${_AUDIT_LOG}" "managedRedis:=${_MANAGED_REDIS}"
 if [[ "$DRY_RUN" == "true" ]]; then
   REGISTRY="<REGISTRY>" REGISTRY_NAME="<REGISTRY>"
 else
@@ -119,6 +127,21 @@ fi
 
 # ── Step 4: Service ──────────────────────────────────────────────────────────
 echo "=== Step 4: service ==="
+if [[ "$_MANAGED_REDIS" == "true" ]]; then
+  if [[ "$DRY_RUN" == "true" ]]; then
+    REDIS_URL="rediss://<HOST>"
+  else
+    # The key is base64, whose characters + / = need escaping in a URL.
+    _redis_key="$(azc rest --method post --query primaryKey --output tsv \
+      --url "$(foundation_output redisId)/databases/default/listKeys?api-version=2025-04-01" |
+      python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))')"
+    if [[ -z "$_redis_key" ]]; then
+      echo "ERROR: could not read the access key of Azure Managed Redis." >&2
+      exit 1
+    fi
+    REDIS_URL="rediss://:${_redis_key}@$(foundation_output redisHost):10000"
+  fi
+fi
 # Variables the app reads at run time, passed on when set. AZURE_APP_VARIABLES names further ones (space-separated).
 container_app_variables AZURE_APP_VARIABLES
 # Domains are bound in the portal or with the CLI. The template states the whole app, so it must repeat them.
@@ -161,6 +184,14 @@ while [[ "$(azc_group containerapp show --name "$SERVICE_NAME" --output tsv \
   fi
   sleep "${AZURE_POLL_SECONDS:-5}"
 done
+# Only now, because the old revision used it until here. It holds nothing but rate-limit counters.
+if [[ "$_MANAGED_REDIS" == "false" ]]; then
+  _redis_id="$(azc_group resource list --resource-type Microsoft.Cache/redisEnterprise --query "[?tags.generatorApp=='${SERVICE_NAME}'].id" --output tsv)"
+  if [[ -n "$_redis_id" ]]; then
+    echo "  REDIS_URL names another Redis: deleting ${_redis_id##*/providers/}..."
+    azc resource delete --ids "$_redis_id" --output none
+  fi
+fi
 APP_URL="$(azc_group deployment group show --name "${SERVICE_NAME}-service" --query properties.outputs.url.value --output tsv)"
 echo ""
 echo "=== Deploy complete ==="

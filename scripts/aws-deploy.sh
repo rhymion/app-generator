@@ -4,7 +4,7 @@
 #   ./scripts/aws-deploy.sh                # deploy
 #   DRY_RUN=true ./scripts/aws-deploy.sh   # print the commands; no call to AWS or Docker, nothing is changed
 #
-# Three stacks, because the order matters: <service>-foundation (registry, bucket, secrets, roles), <service>-migrate
+# Three stacks, because the order matters: <service>-foundation (registry, bucket, secrets, Redis, roles), <service>-migrate
 # (runs the migrations on the new image) and <service>-service (the app), which is updated only after the migration
 # succeeded. Settings come from .env.production.local (.env.aws.production.local.example describes them).
 # See docs/knowledge/aws-deployment.md.
@@ -104,26 +104,27 @@ put_secret() {
   rm -f "${TMP}/secret.json"
 }
 
-# ECS needs its service-linked role before the first cluster, and AWS creates the role only on first use of ECS, too late
-# for that same request (Issue #1568). Not in the template: creating a role that exists already would fail the stack.
-ensure_ecs_service_role() {
-  local out create=(aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com)
+# ensure_service_role ROLE SERVICE NAME: ECS needs its service-linked role before the first cluster, and AWS creates the
+# role only on first use of the service, too late for that same request (Issue #1568). The same goes for ElastiCache.
+# Not in the template: creating a role that exists already would fail the stack.
+ensure_service_role() {
+  local out create=(aws iam create-service-linked-role --aws-service-name "$2")
   if [[ "$DRY_RUN" == "true" ]]; then
-    echo "  Only when the role AWSServiceRoleForECS does not exist yet:"
+    echo "  Only when the role $1 does not exist yet:"
     run "${create[@]}"
     return 0
   fi
-  if out="$(aws iam get-role --role-name AWSServiceRoleForECS --query Role.Arn --output text 2>&1)"; then
+  if out="$(aws iam get-role --role-name "$1" --query Role.Arn --output text 2>&1)"; then
     return 0
   fi
   if [[ "$out" != *NoSuchEntity* ]]; then
     # For example no iam:GetRole. The role usually exists, so go on.
-    echo "WARNING: could not check the role AWSServiceRoleForECS: ${out}" >&2
+    echo "WARNING: could not check the role $1: ${out}" >&2
     return 0
   fi
-  echo "  First use of ECS in this account: creating its service-linked role..."
+  echo "  First use of $3 in this account: creating its service-linked role..."
   "${create[@]}" >/dev/null
-  # IAM reports the role at once, but ECS can assume it only some seconds later, and nothing tells when.
+  # IAM reports the role at once, but the service can assume it only some seconds later, and nothing tells when.
   sleep "${AWS_IAM_WAIT_SECONDS:-60}"
 }
 
@@ -134,9 +135,18 @@ echo "=== AWS deploy: ${SERVICE_NAME} to account ${AWS_ACCOUNT_ID}, ${AWS_REGION
 # ── Step 1: Foundation ───────────────────────────────────────────────────────
 echo "=== Step 1: ${FOUNDATION_STACK} ==="
 aws_resolve_network
-ensure_ecs_service_role
+ensure_service_role AWSServiceRoleForECS ecs.amazonaws.com ECS
+# Redis for the rate limits: ElastiCache, unless REDIS_URL names another one. Without the cache in the template's
+# parameters CloudFormation deletes it, so a service that moves to another Redis counts per container until step 4.
+MANAGED_REDIS=false
+if [[ -z "${REDIS_URL:-}" ]]; then
+  MANAGED_REDIS=true
+  ensure_service_role AWSServiceRoleForElastiCache elasticache.amazonaws.com ElastiCache
+  echo "  REDIS_URL is not set: the stack includes a small ElastiCache cache (the first time takes about 10 minutes)."
+fi
 deploy_stack "$FOUNDATION_STACK" "${SCRIPT_DIR}/aws/foundation.yaml" "ServiceName=${SERVICE_NAME}" "VpcId=${VPC_ID}" \
-  "AuditLogBucket=${AUDIT_LOG_S3_BUCKET:-}" "LogRetentionDays=${AWS_LOG_RETENTION_DAYS:-90}"
+  "AuditLogBucket=${AUDIT_LOG_S3_BUCKET:-}" "LogRetentionDays=${AWS_LOG_RETENTION_DAYS:-90}" \
+  "ManagedRedis=${MANAGED_REDIS}" "VpcCidr=${VPC_CIDR}" "SubnetIds=${SUBNET_IDS}"
 REPOSITORY="$(stack_output "$FOUNDATION_STACK" RepositoryUri)"
 
 # ── Step 2: Images ───────────────────────────────────────────────────────────
@@ -167,6 +177,19 @@ fi
 
 # ── Step 4: Service ──────────────────────────────────────────────────────────
 echo "=== Step 4: ${SERVICE_STACK} ==="
+if [[ "$MANAGED_REDIS" == "true" ]]; then
+  _redis_host="$(stack_output "$FOUNDATION_STACK" RedisHost)"
+  _redis_password="<PASSWORD>"
+  if [[ "$DRY_RUN" != "true" ]]; then
+    _redis_password="$(aws secretsmanager get-secret-value --query SecretString --output text \
+      --secret-id "$(stack_output "$FOUNDATION_STACK" RedisSecretArn)")"
+  fi
+  if [[ -z "$_redis_host" || -z "$_redis_password" ]]; then
+    echo "ERROR: ${FOUNDATION_STACK} has no address or password of the cache." >&2
+    exit 1
+  fi
+  export REDIS_URL="rediss://:${_redis_password}@${_redis_host}:6379"
+fi
 # Variables the app reads at run time, passed on when set. AWS_APP_VARIABLES names further ones (space-separated).
 if [[ -n "${AUDIT_LOG_S3_BUCKET:-}" ]]; then export AUDIT_LOG_S3_REGION="${AUDIT_LOG_S3_REGION:-$AWS_REGION}"; fi
 container_app_variables AWS_APP_VARIABLES \
