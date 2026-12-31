@@ -22,6 +22,10 @@
 #   sx_split     organization-scoped and splittable.
 #   sx_open_task a proxy view of sx_task restricted by `x-filter-values` (status); the Assignee role of
 #                sx_task's `assignee_id` and `assignees` applies to it too.
+#   sx_entry_code a proxy view of sx_entry whose `x-generate.fields` leaves out organization_id: it is
+#                scoped by organization all the same (GHSA-79r9-g59g-76f2).
+#   sx_bulletin  has an organization_id column but is shared by every organization, with the reason in
+#                `x-org-scope-exempt`.
 #   sx_order     organization-scoped, with a state machine on `status` (x-state-machines, below; its
 #                labels in their own message namespace, `x-enum-namespace`), a
 #                field readonly on every view (`x-readonly`), a field readonly on this view
@@ -412,6 +416,42 @@ definitions:
           type: many-to-one
           target: sx_account
           labelField: name
+
+  # A proxy view that exposes one field of the organization-scoped sx_entry. `fields` does not list
+  # organization_id: what a view shows must not decide which rows it reaches (GHSA-79r9-g59g-76f2).
+  sx_entry_code:
+    x-view-of: sx_entry
+    x-generate:
+      list: false
+      view: false
+      new: false
+      edit: true
+      delete: false
+      invalidate: false
+      api: true
+      test: true
+      fields:
+        - code
+
+  # A table with an organization_id column whose rows every organization shares: the reason is
+  # stated here, or generation stops. organization_id is left to the Prisma model alone.
+  sx_bulletin:
+    x-org-scope-exempt: Bulletins are shared by every organization; organization_id only records the publisher.
+    x-generate:
+      list: true
+      view: true
+      new: true
+      edit: true
+      delete: true
+      invalidate: false
+      api: true
+      test: true
+    x-display:
+      table:
+        - title:
+            primary: true
+    properties:
+      title: {}
 
   # --- Opt-in features no other gate-run schema declares (Issue #1120) ---
   sx_order:

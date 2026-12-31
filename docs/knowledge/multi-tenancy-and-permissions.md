@@ -59,13 +59,13 @@ An entity gets automatic org-scoped filtering when both conditions hold:
 1. The entity has an `organization_id` FK field pointing to `organization` (declared in `code_generator/json_schema.yaml` via `x-relationship`)
 2. The model name is NOT `organization` or `user`
 
-This is computed in `code_generator/build_context.py:1707-1708` (line numbers have
-shifted since this doc was written as the file grew; the logic itself is unchanged):
+Both are read from the model's own, unfiltered definition (`org_scope_flags()` in
+`code_generator/helpers/schema_helpers.py`), so every view of the model is scoped alike: an `x-view-of` proxy, or an
+entity whose `x-generate.fields` leaves out `organization_id`, is isolated too.
 
-```python
-has_org_rel          = any(r['target'] == 'organization' for r in parent_rels)
-should_filter_by_org = has_org_rel and model not in ('organization', 'user')
-```
+As an independent check, `generate-code` compares the result with the Prisma table. A table with an `organization_id`
+column and an entity generated without isolation stop the generation, unless the entity states a reason in
+`x-org-scope-exempt` (`schema-yaml-configuration.md` §19).
 
 The `should_filter_by_org` flag is threaded into every generated getter and API route for that entity.
 

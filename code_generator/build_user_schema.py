@@ -263,6 +263,9 @@ _ENTITY_LEVEL_DATA_KEYS = (
 #
 # `x-cache` (Issue #1500) is view-scoped too: each view has its own list query
 # and its own cache (docs/knowledge/entity-read-cache.md).
+#
+# `x-org-scope-exempt` is view-scoped so that exempting one view of a table from
+# organization isolation never exempts another view of it.
 _VIEW_LEVEL_CONFIG_KEYS = (
     "x-generate",
     "x-audit",
@@ -272,6 +275,7 @@ _VIEW_LEVEL_CONFIG_KEYS = (
     "x-readonly-fields",
     "x-filter-values",
     "x-cache",
+    "x-org-scope-exempt",
 )
 
 

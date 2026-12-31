@@ -19,7 +19,7 @@ from helpers.schema_helpers import (
     derive_text_fields, derive_searchable_relation_fields,
     derive_cross_entity_searchable_fields, derive_searchable_integer_fields,
     get_internal_bridge_fk_prop_names,
-    get_entity_properties, get_self_only_flags, get_inline_create_targets,
+    get_entity_properties, org_scope_flags, resolve_self_only_flags, get_inline_create_targets,
     derive_write_locked_values,
     derive_write_locked_values_for_view,
     get_direct_attachment_fk_props,
@@ -1449,9 +1449,7 @@ def _fk_reference_check(schema: dict, target: str) -> dict | None:
     view_def = defs.get(target, {}) or {}
     if t_def.get('properties', {}).get('organization_id') is None and not view_def.get('x-generate'):
         return None
-    is_self_only, _bypass = get_self_only_flags(view_def)
-    if not is_self_only:
-        is_self_only, _bypass = get_self_only_flags(t_def)
+    is_self_only, _bypass = resolve_self_only_flags(view_def, t_def)
     return {'target': target, 'self_only': is_self_only}
 
 
@@ -2807,35 +2805,13 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
         for r in parent_rels_raw
     ]
 
-    # issue #681: scanning `parent_rels` (OTO-excluded) instead of
-    # `_all_parent_rels_raw` (unfiltered) here missed an organization FK
-    # marked `x-relationship: {type: one-to-one}` entirely — has_org_rel came
-    # back False, silently turning off org-isolation (should_filter_by_org)
-    # for such an entity's generated route/service code, while
-    # generators_test.py's OWN has_org_rel (built from unfiltered
-    # get_parent_relationships(), generators_test.py:4492/4550) still saw the
-    # organization FK and kept generating the G3 cross-org-isolation Cypress
-    # spec expecting 404s — a real generated-test-vs-generated-runtime
-    # mismatch (spec asserts an isolation the route no longer enforces), not
-    # a fixture artifact. A one-to-one FK to organization is a *stricter*
-    # form of belonging to an organization than many-to-one, so it must
-    # count for org-scoping exactly like a many-to-one one does; scanning the
-    # unfiltered list (same source generators_test.py and generate.py's own
-    # search-context `has_organization_id` already use) makes all three
-    # agree. See TestOrgRelHonorsOneToOneSelector in
-    # code_generator/tests/test_build_context.py for the regression coverage.
-    has_org_rel          = any(r['target'] == 'organization' for r in _all_parent_rels_raw)
-    should_filter_by_org = has_org_rel and model not in ('organization', 'user')
-    # cmd_611/612: an org-scoped model whose organization relation is itself
-    # OPTIONAL (organization_id nullable) needs its read-scope filter to admit
-    # NULL rows too — `organization_id: { in: [...] }` never matches NULL in
-    # SQL, so without this an org-less row is invisible to every org-scoped
-    # actor, including its own creator, the moment organization stops being
-    # required. Harmless no-op for a required-org model: organization_id is
-    # never null there, so the extra OR branch never actually fires.
-    org_relationship_optional = should_filter_by_org and not next(
-        (r['required'] for r in _all_parent_rels_raw if r['target'] == 'organization'), True
-    )
+    # Read from the unfiltered model definition, never from filtered_props: `x-generate.fields`
+    # selects what a view shows, not which rows it can reach (GHSA-79r9-g59g-76f2). Scanning the
+    # model's relations directly also counts a one-to-one organization FK (issue #681), which
+    # `parent_rels` excludes. An org-scoped model whose organization_id is nullable must admit NULL
+    # rows (cmd_611/612): `{ in: [...] }` never matches NULL in SQL, so an org-less row would be
+    # invisible to every org-scoped actor, including its creator.
+    should_filter_by_org, org_relationship_optional = org_scope_flags(model, model_def, schema)
 
     # is_self_only / self_only_admin_bypass: entity-level access invariant
     # ("only the record's creator can access it") that no permission setting
@@ -2844,20 +2820,11 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
     # Combines with should_filter_by_org via AND (both an org and a creator
     # scope may apply to the same entity) — never OR.
     #
-    # Checked at TWO levels, not just model_def: for most entities def_key's
-    # own definition IS model_def (or model_def is that entity's exclusive
-    # raw '__'-prefixed twin), so either lookup finds the same declaration.
-    # But a pass-through proxy view (`setting`, whose allOf resolves to the
-    # *shared* `__user` raw entity also backing the real `user` entity) is
-    # never merged into model_def — it keeps its own x-self-only declaration
-    # on its own view-level dict (schema['definitions']['setting']).
-    # Reading model_def alone would either miss it entirely, or — far worse
-    # — if ever declared on the shared raw entity instead, leak the
-    # restriction onto `user` too. Checking the def_key-level dict first
-    # keeps `x-self-only: true` on `setting` scoped to `setting` alone.
-    is_self_only, self_only_admin_bypass = get_self_only_flags(schema['definitions'].get(def_key, {}))
-    if not is_self_only:
-        is_self_only, self_only_admin_bypass = get_self_only_flags(model_def)
+    # Resolved from the view's own definition AND the model's (resolve_self_only_flags): a proxy
+    # view such as `setting` declares the restriction on itself, scoped to that view alone, while a
+    # restriction on the model applies to every view of it and cannot be loosened by one.
+    is_self_only, self_only_admin_bypass = resolve_self_only_flags(
+        schema['definitions'].get(def_key, {}), model_def)
 
     # x-filter-values: entity-level access invariant restricting which rows
     # a view may see to those matching { field: [allowed values, ...] },
@@ -3662,7 +3629,7 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
     # guard is correctly omitted rather than patched to reference a
     # parameter that would have no legitimate value to receive.
     # issue #681: scan _all_parent_rels_raw (unfiltered), not parent_rels
-    # (OTO-excluded) — same has_org_rel fix above, applied here too so a
+    # (OTO-excluded), as org_scope_flags does, so a
     # client-writable organization_id FK marked one-to-one still gets its
     # create/update-time foreign-org validation guard (G3.1/G3.4).
     _org_fk_prop = next((r['prop_name'] for r in _all_parent_rels_raw if r['target'] == 'organization'), None)

@@ -3,6 +3,21 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+Regenerate after upgrading. The Prisma schema is unchanged.
+
+### Security
+- **An entity whose `x-generate.fields` leaves out `organization_id` is isolated by organization** (GHSA-79r9-g59g-76f2). It was
+  generated without isolation, so a user with permission on that entity could read and change rows of other organizations. This
+  mostly concerns `x-view-of` views. **Action:** regenerate and deploy. See `docs/knowledge/multi-tenancy-and-permissions.md`
+  ("Which models are org-scoped").
+- **`generate-code` stops when a table has `organization_id` but an entity over it is not isolated** (GHSA-79r9-g59g-76f2).
+  **Action:** declare `organization_id` on the model's entity, or state why the rows are shared in `x-org-scope-exempt`. See
+  `docs/knowledge/schema-yaml-configuration.md` §19.
+- **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
+  search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
+  model").
+
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a
 migration nor a schema change is required. Every deploy now sets up the audit log, search indexes and database role by itself; read

@@ -511,6 +511,15 @@ mistaken for the model's own screen. The following are build errors:
 - A scalar column in a proxy's `properties:`; only relation/array entries are accepted there. A
   proxy's own `x-display` has no effect (the view resolves the model's), so put it on the model.
 
+Which rows a proxy view reaches:
+
+| Restriction | Decided by |
+|---|---|
+| Organization isolation | the model. It applies to every view, also when `x-generate.fields` leaves out `organization_id` (§3.1, §19) |
+| `x-self-only` (§16) | the model and the view: a view may add it, never loosen the model's |
+| `x-filter-values` (§17), `x-readonly-fields` (§4.7) | the view that declares them |
+| Role permissions, Creator and Assignee grants included | the view: each view has its own `permission` rows |
+
 ### Migrating a schema that still has `fields:`
 
 `code_generator/migrate_fields_into_properties.py` rewrites a user schema in place: each entity's
@@ -599,6 +608,9 @@ x-generate:
 ```
 
 Use this to hide internal or irrelevant fields from the UI while keeping them in the database.
+
+`fields` never decides which rows are reachable. An entity whose `fields` leaves out `organization_id` is still
+isolated by organization; its forms, types and API just do not carry the column.
 
 ### 3.2 Audit logging (`x-audit`)
 
@@ -3051,6 +3063,10 @@ must never appear in `x-import-key` (always session-stamped, never user-supplied
 **Composes with org isolation**: an entity with both `organization_id` and `x-self-only` gets
 both filters, ANDed — never OR.
 
+**Proxy views**: a model's `x-self-only` applies to every `x-view-of` view of it. A view may add the
+restriction to a model without it, and the admin bypass applies only when neither declaration
+withholds it.
+
 See `docs/knowledge/self-only-entity.md` for the proxy-view case (`setting`, a self-only view
 over `user`), the admin-bypass allowlist mechanism, and Stage 2 (DB-level RLS) status.
 
@@ -3215,3 +3231,27 @@ For detailed subsystem documentation, see:
 | `DateTime` + `format: date` override | `string` |
 | `DateTime` + `format: time` override | `string` |
 | Prisma `enum` type | `string` (nativeEnum — §4.3) |
+
+---
+
+## 19. `x-org-scope-exempt` — Sharing an Organization Table on Purpose
+
+`generate-code` stops with `Organization isolation check failed` when a table has an `organization_id` column in
+`prisma/schema.prisma` but an entity over it would be generated without organization isolation. Usually the fix is to
+declare `organization_id` with its relation to `organization` on the model's own entity.
+
+When the rows really are shared by every organization, state the reason on the entity:
+
+```yaml
+bulletin:
+  x-org-scope-exempt: Bulletins are shared by every organization; organization_id only records the publisher.
+  x-generate: { ... }
+  properties:
+    title: {}
+```
+
+- The value is the reason and must be a non-empty string.
+- It is view-scoped: each view of the model states its own.
+- It does not turn isolation off. On an entity that is isolated, or whose table has no `organization_id`, it has no
+  effect and is an error.
+- `organization` and `user` are never checked: neither is isolated by an `organization_id` column.

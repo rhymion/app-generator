@@ -54,6 +54,13 @@ personal_note:
 never the implicit default — a schema reader should be able to tell who can see a self-only
 entity's rows without checking anywhere else. `admin_bypass: true` must be written out explicitly.
 
+## Proxy views of a self-only model
+
+A model's `x-self-only` applies to every `x-view-of` view of it. A view may add the restriction to a model without it
+(`setting` over `user`), but never loosen the model's: the Administrator bypass applies only when neither declaration
+withholds it. `resolve_self_only_flags()` (`code_generator/helpers/schema_helpers.py`) is the one place that decides
+this; the global search uses it too.
+
 ## What "unconditional" means in the generated code
 
 Every affected code path drops the `general.read`/`update`/`delete` escape entirely for

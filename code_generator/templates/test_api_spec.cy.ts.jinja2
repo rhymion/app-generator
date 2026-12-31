@@ -952,12 +952,18 @@ describe('API: {{ title }}', () => {
 
   describe('Cross-organization isolation (G3)', () => {
 {% if can_new %}
+{% if org_id_client_writable %}
     it('G3.1 POST with foreign organization_id returns 404 (existence hidden)', () => {
+{% else %}
+    // This view does not accept organization_id, so the value is refused or ignored; either way no
+    // record may appear in the foreign organization.
+    it('G3.1 POST with foreign organization_id creates nothing in that organization', () => {
+{% endif %}
       // security-cell: entity={{ parent }} operation=create case=cross_org
 {% if has_deps %}
       cy.task<any>('db:populate{{ pascal }}Dependencies').then((deps) => {
 {% endif %}
-{{ I7 }}cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}' }).then((scenario) => {
+{{ I7 }}cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}' }).then((scenario) => {
 {{ I7 }}  cy.request({
 {{ I7 }}    method: 'POST',
 {{ I7 }}    url: API_BASE,
@@ -969,6 +975,7 @@ describe('API: {{ title }}', () => {
 {{ I7 }}      organization_id: scenario.orgB.id,
 {{ I7 }}    },
 {{ I7 }}    failOnStatusCode: false,
+{% if org_id_client_writable %}
 {{ I7 }}  }).then((res) => {
 {{ I7 }}    // Matches G3.2/G3.3: a foreign org_id is treated as not-found, not as a
 {{ I7 }}    // distinguishable "organization" error — the response must not reveal
@@ -976,6 +983,10 @@ describe('API: {{ title }}', () => {
 {{ I7 }}    expect(res.status).to.eq(404);
 {{ I7 }}    expect(JSON.stringify(res.body)).to.not.match(/organization/i);
 {{ I7 }}  });
+{% else %}
+{{ I7 }}  });
+{{ I7 }}  cy.task<any[]>('security:snapshot', { model: '{{ model }}', where: { organization_id: scenario.orgB.id } }).should('have.length', 0);
+{% endif %}
 {{ I7 }}});
 {% if has_deps %}
       });
@@ -986,13 +997,17 @@ describe('API: {{ title }}', () => {
 
     // The bulk route answers per item (207): an item naming a foreign
     // organization fails as "Not found" and is not created.
+{% if org_id_client_writable %}
     it('G3.1B bulk POST with foreign organization_id reports Not found and does not create', () => {
+{% else %}
+    it('G3.1B bulk POST with foreign organization_id creates nothing in that organization', () => {
+{% endif %}
       // security-cell: entity={{ parent }} operation=bulk_create case=cross_org
       {% if can_list %}cy.request({ url: API_BASE, headers: { 'X-API-Key': TEST_API_KEY } }).its('body.total'){% else %}cy.wrap(null){% endif %}.then((totalBefore) => {
 {% if has_deps %}
       cy.task<any>('db:populate{{ pascal }}Dependencies').then((deps) => {
 {% endif %}
-{{ I7 }}cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}' }).then((scenario) => {
+{{ I7 }}cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}' }).then((scenario) => {
 {{ I7 }}  cy.request({
 {{ I7 }}    method: 'POST',
 {{ I7 }}    url: `${API_BASE}/bulk`,
@@ -1004,6 +1019,7 @@ describe('API: {{ title }}', () => {
 {{ I7 }}      organization_id: scenario.orgB.id,
 {{ I7 }}    }],
 {{ I7 }}    failOnStatusCode: false,
+{% if org_id_client_writable %}
 {{ I7 }}  }).then((res) => {
 {{ I7 }}    expect(res.status).to.eq(207);
 {{ I7 }}    expect(res.body.summary.succeeded).to.eq(0);
@@ -1015,6 +1031,10 @@ describe('API: {{ title }}', () => {
 {{ I7 }}  cy.request({ url: API_BASE, headers: { 'X-API-Key': TEST_API_KEY } }).then((after) => {
 {{ I7 }}    expect(after.body.total).to.eq(totalBefore);
 {{ I7 }}  });
+{% endif %}
+{% else %}
+{{ I7 }}  });
+{{ I7 }}  cy.task<any[]>('security:snapshot', { model: '{{ model }}', where: { organization_id: scenario.orgB.id } }).should('have.length', 0);
 {% endif %}
 {{ I7 }}});
 {% if has_deps %}
@@ -1032,7 +1052,7 @@ describe('API: {{ title }}', () => {
       cy.task<any>('db:populate{{ pascal }}', 1).then((records) => {
         cy.request({ url: `${API_BASE}/export`, headers: { 'X-API-Key': TEST_API_KEY } }).then((before) => {
           const rowsBefore = Math.max(0, (before.body as string).replace(/^\uFEFF/, '').split('\r\n').filter(Boolean).length - 1);
-          cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[0].id }).then(() => {
+          cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[0].id }).then(() => {
             cy.request({ url: `${API_BASE}/export`, headers: { 'X-API-Key': TEST_API_KEY } }).then((after) => {
               expect(after.status).to.eq(200);
               const rowsAfter = Math.max(0, (after.body as string).replace(/^\uFEFF/, '').split('\r\n').filter(Boolean).length - 1);
@@ -1049,7 +1069,7 @@ describe('API: {{ title }}', () => {
     it('G3.2 GET on entity in foreign org returns 404 (existence hidden)', () => {
       // security-cell: entity={{ parent }} operation=detail case=cross_org
       cy.task<any>('db:populate{{ pascal }}', 1).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[0].id }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[0].id }).then((scenario) => {
           cy.request({
             url: `${API_BASE}/${scenario.entityInOrgB.id}`,
             headers: { 'X-API-Key': TEST_API_KEY },
@@ -1066,7 +1086,7 @@ describe('API: {{ title }}', () => {
     it('G3.3 PUT on entity in foreign org returns 404 (existence hidden)', () => {
       // security-cell: entity={{ parent }} operation=update case=cross_org
       cy.task<any>('db:populate{{ pascal }}', 1).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[0].id }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[0].id }).then((scenario) => {
           cy.request({
             method: 'PUT',
             url: `${API_BASE}/${scenario.entityInOrgB.id}`,
@@ -1092,11 +1112,17 @@ describe('API: {{ title }}', () => {
     // policy: a foreign org_id must never be distinguishable
     // from a not-found response.
 {% if primary_is_fk and not primary_fk_is_ua %}
+{% if org_id_client_writable %}
     it('G3.4 PUT setting organization_id to a foreign org returns 404 (existence hidden)', () => {
+{% else %}
+    // This view does not accept organization_id: the value is refused or ignored, and the record
+    // stays in its own organization.
+    it('G3.4 PUT setting organization_id to a foreign org does not move the record', () => {
+{% endif %}
       // security-cell: entity={{ parent }} operation=update case=cross_org
       cy.task<any>('db:populate{{ pascal }}Dependencies').then((deps) => {
         cy.task<any[]>('db:populate{{ pascal }}', 1).then((records) => {
-          cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}' }).then((scenario) => {
+          cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}' }).then((scenario) => {
             cy.request({
               method: 'PUT',
               url: `${API_BASE}/${records[0].id}`,
@@ -1108,19 +1134,33 @@ describe('API: {{ title }}', () => {
                 organization_id: scenario.orgB.id,
               },
               failOnStatusCode: false,
+{% if org_id_client_writable %}
             }).then((res) => {
               expect(res.status).to.eq(404);
               expect(JSON.stringify(res.body)).to.not.match(/organization/i);
             });
+{% else %}
+            });
+            cy.task<any[]>('security:snapshot', { model: '{{ model }}', where: { id: records[0].id } }).then((rows) => {
+              expect(rows).to.have.length(1);
+              expect(rows[0].organization_id).to.not.eq(scenario.orgB.id);
+            });
+{% endif %}
           });
         });
       });
     });
 {% else %}
+{% if org_id_client_writable %}
     it('G3.4 PUT setting organization_id to a foreign org returns 404 (existence hidden)', () => {
+{% else %}
+    // This view does not accept organization_id: the value is refused or ignored, and the record
+    // stays in its own organization.
+    it('G3.4 PUT setting organization_id to a foreign org does not move the record', () => {
+{% endif %}
       // security-cell: entity={{ parent }} operation=update case=cross_org
       cy.task<any[]>('db:populate{{ pascal }}', 1).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}' }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}' }).then((scenario) => {
           cy.request({
             method: 'PUT',
             url: `${API_BASE}/${records[0].id}`,
@@ -1132,10 +1172,18 @@ describe('API: {{ title }}', () => {
               organization_id: scenario.orgB.id,
             },
             failOnStatusCode: false,
+{% if org_id_client_writable %}
           }).then((res) => {
             expect(res.status).to.eq(404);
             expect(JSON.stringify(res.body)).to.not.match(/organization/i);
           });
+{% else %}
+          });
+          cy.task<any[]>('security:snapshot', { model: '{{ model }}', where: { id: records[0].id } }).then((rows) => {
+            expect(rows).to.have.length(1);
+            expect(rows[0].organization_id).to.not.eq(scenario.orgB.id);
+          });
+{% endif %}
         });
       });
     });
@@ -1147,7 +1195,7 @@ describe('API: {{ title }}', () => {
     it('G3.6 bulk PUT on entity in foreign org reports Not found and does not write', () => {
       // security-cell: entity={{ parent }} operation=bulk_update case=cross_org
       cy.task<any>('db:populate{{ pascal }}', 1).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[0].id }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[0].id }).then((scenario) => {
           cy.request({
             method: 'PUT',
             url: `${API_BASE}/bulk`,
@@ -1169,7 +1217,7 @@ describe('API: {{ title }}', () => {
     it('G3.7 bulk DELETE on entity in foreign org reports Not found and does not delete', () => {
       // security-cell: entity={{ parent }} operation=bulk_delete case=cross_org
       cy.task<any>('db:populate{{ pascal }}', 1).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[0].id }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[0].id }).then((scenario) => {
           cy.request({
             method: 'DELETE',
             url: `${API_BASE}/bulk`,
@@ -1436,7 +1484,8 @@ describe('API: {{ title }}', () => {
     it('G3.5 GET {{ api_path }}/options never returns an entity in a foreign org', () => {
       // security-cell: entity={{ parent }} operation=options case=cross_org
       cy.task<any[]>('db:populate{{ pascal }}', 2).then((records) => {
-        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ parent }}', entityId: records[1].id }).then((scenario) => {
+        cy.task<any>('db:createCrossOrgScenario', { entityName: '{{ model }}', entityId: records[1].id }).then((scenario) => {
+{% if seed_grants_read %}
           cy.request({
             url: `${API_BASE}/options?ids=${records[0].id},${scenario.entityInOrgB.id}`,
             headers: { 'X-API-Key': TEST_API_KEY },
@@ -1444,6 +1493,24 @@ describe('API: {{ title }}', () => {
             expect(res.status).to.eq(200);
             expect((res.body as { id: string }[]).map((r) => r.id)).to.deep.equal([records[0].id]);
           });
+{% else %}
+          // No list and no view page: the seeded roles hold no read permission on this entity, so a
+          // member of the record's organization who holds it asks instead.
+          cy.task<string>('db:createApiUserWithPermission', {
+            entityName: '{{ parent }}',
+            flags: { read: true },
+            label: 'options_reader',
+            organizationId: records[0].organization_id,
+          }).then((readerKey) => {
+            cy.request({
+              url: `${API_BASE}/options?ids=${records[0].id},${scenario.entityInOrgB.id}`,
+              headers: { 'X-API-Key': readerKey },
+            }).then((res) => {
+              expect(res.status).to.eq(200);
+              expect((res.body as { id: string }[]).map((r) => r.id)).to.deep.equal([records[0].id]);
+            });
+          });
+{% endif %}
         });
       });
     });

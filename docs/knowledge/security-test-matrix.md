@@ -48,6 +48,16 @@ The cells the new axis creates and no test claims are reported as missing until 
 lists them. A `requires` flag must be one of the booleans `generate.py` collects in `security_entity_flags`; an unknown
 flag fails the check instead of reading as false.
 
+## Where the organization flag comes from
+
+The flag that makes the `cross_org` cells apply is read from the Prisma table (it has an `organization_id` column), not
+from the scoping the generator chose. If the generator missed an entity, its cells would still be required, and
+`generate-code` stops before that (`multi-tenancy-and-permissions.md`, "Which models are org-scoped"). An entity with
+`x-org-scope-exempt` has no `cross_org` cells.
+
+In the security fixture, `sx_entry_code` is a proxy view that leaves out `organization_id`: its `update`, `bulk_update`,
+`options` and `action_update` operations each have a tested `cross_org` cell. `sx_bulletin` is the exempt entity.
+
 ## References to rows the actor cannot reach
 
 A write that touches a foreign key is tested per kind of reference. The `fk_shape` axis names the kind and applies to
@@ -105,7 +115,8 @@ holds the no-permission cases (list, create, update, delete, export, import, det
 delete, `/options`; status 403), group `G3.x` the other-organization cases. A denied write re-reads the record(s) with
 an authorised key and asserts nothing changed, including each row of a bulk request. A bulk request denied at entity
 level answers 403 for the whole request; a bulk item naming another organization is a failed `Not found` item in a 207
-answer. The authentication tests (`6.1`, `6.2`) assert `401`. Search and approve/reject denial are not matrix
+answer. When the view does not accept `organization_id` (left out of `x-generate.fields`, or read-only), `G3.1`, `G3.1B`
+and `G3.4` send it anyway and check that no record appears in, or moves to, the other organization. The authentication tests (`6.1`, `6.2`) assert `401`. Search and approve/reject denial are not matrix
 operations, so the matrix does not track them.
 
 ## Applicability
