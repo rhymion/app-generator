@@ -4,7 +4,8 @@ The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
-Regenerate after upgrading. Neither a migration nor a schema change is required. On GCP, AWS and Azure the next deployment can create a
+Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
+entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a
 Redis that costs money; read the **Action** notes first.
 
 ### Added
@@ -36,6 +37,16 @@ Redis that costs money; read the **Action** notes first.
   first page of a list").
 
 ### Security
+- **An entity whose `x-generate.fields` leaves out `organization_id` is isolated by organization** (GHSA-79r9-g59g-76f2). It was
+  generated without isolation, so a user with permission on that entity could read and change rows of other organizations. This
+  mostly concerns `x-view-of` views. **Action:** regenerate and deploy. See `docs/knowledge/multi-tenancy-and-permissions.md`
+  ("Which models are org-scoped").
+- **`generate-code` stops when a table has `organization_id` but an entity over it is not isolated** (GHSA-79r9-g59g-76f2).
+  **Action:** declare `organization_id` on the model's entity, or state why the rows are shared in `x-org-scope-exempt`. See
+  `docs/knowledge/schema-yaml-configuration.md` §19.
+- **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
+  search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
+  model").
 - **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
 - **`ws` 7.5.16, `js-yaml` 4.3.3 and `minimatch` 11.0.31** (Issue #1608) fix the findings in the development tools.
 

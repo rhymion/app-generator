@@ -46,7 +46,9 @@ from helpers.bridge_direction import collect_parent_bridge_fk_props
 from helpers.schema_helpers import resolve_ledger_domain
 from helpers.timezones import TIMEZONES, DEFAULT_MEMBER
 from helpers.schema_helpers import get_entity_properties
-from helpers.schema_helpers import get_self_only_flags
+from helpers.schema_helpers import (
+    ORG_SCOPE_EXEMPT_KEY, org_scope_error, resolve_self_only_flags, table_needs_org_scope,
+)
 from helpers.schema_helpers import fk_reference_shapes, get_parent_relationships
 from helpers.schema_helpers import resolve_set_fields as _resolve_set_fields
 from helpers.schema_helpers import schema_has_direct_attachment_fk
@@ -1802,6 +1804,7 @@ def generate(schema_path: str, output_dir: str) -> None:
     direct_attachment_owners: list[dict] = []
     # Per-entity flags the security matrix (security_matrix.yaml) evaluates.
     security_entity_flags: dict[str, dict] = {}
+    org_scope_errors: list[str] = []
 
     for entity in entities:
         parent     = entity['parent']
@@ -1834,12 +1837,22 @@ def generate(schema_path: str, output_dir: str) -> None:
         components_dir = out / 'components' / parent
         app_dir        = out / 'app' / '[locale]' / parent
 
+        # Base context for all other generators
+        ctx = build_context(entity, schema, has_reactions=bool(named_constants))
+
+        # Checked against the Prisma table, not against anything build_context() used, and before
+        # anything is written for the entity. Every entity is checked; the run stops after the loop.
+        _view_def = schema['definitions'].get(entity['definition_key'], {})
+        _org_scope_error = org_scope_error(
+            parent, model, _view_def, bool(ctx.get('should_filter_by_org')), _prisma_models)
+        if _org_scope_error:
+            org_scope_errors.append(_org_scope_error)
+            continue
+
         # --- types.ts (uses separate EntityContext dataclass) ---
         types_ctx = build_entity_context(entity, schema)
         _write(lib_dir / 'types.ts', _render(env, 'types.ts.jinja2', asdict(types_ctx)))
 
-        # Base context for all other generators
-        ctx = build_context(entity, schema, has_reactions=bool(named_constants))
         if ctx.get('sort_filter_unindexed_fields'):
             unsearchable_columns.append((parent, list(ctx['sort_filter_unindexed_fields'])))
         if ctx.get('mention_record_resolver'):
@@ -2254,13 +2267,17 @@ def generate(schema_path: str, output_dir: str) -> None:
                        _render(env, 'components/ImportModal.tsx.jinja2', ctx))
                 print(f'  ImportModal → components/{parent}/ImportModal.tsx')
 
+        # The organization flag comes from the table, not from the flag that scopes the generated
+        # code, so an entity whose scoping is wrongly off still asks for its cross_org tests.
+        _org_scoped_table = ORG_SCOPE_EXEMPT_KEY not in _view_def and (
+            table_needs_org_scope(model, _prisma_models) or bool(ctx.get('should_filter_by_org')))
         security_entity_flags[parent] = {
             'can_api': bool(can_api), 'can_list': bool(can_list), 'can_view': bool(can_view),
             'can_new': bool(can_new), 'can_edit': bool(can_edit), 'can_delete': bool(can_delete),
             'can_export': bool(can_export), 'can_invalidate': bool(can_invalidate),
             'import_eligible': bool(ctx.get('import_eligible')),
-            'should_filter_by_org': bool(ctx.get('should_filter_by_org')),
-            **_security_fk_shape_flags(parent, entity, schema, bool(ctx.get('should_filter_by_org')),
+            'should_filter_by_org': _org_scoped_table,
+            **_security_fk_shape_flags(parent, entity, schema, _org_scoped_table,
                                        ctx.get('set_fk_checks')),
         }
 
@@ -2403,6 +2420,10 @@ def generate(schema_path: str, output_dir: str) -> None:
         # --- page view ---
         if can_view:
             _write(app_dir / 'view' / '[id]' / 'page.tsx', _render(env, 'page_view.tsx.jinja2', ctx))
+
+    if org_scope_errors:
+        print('\nOrganization isolation check failed:\n' + '\n'.join(f'  • {e}' for e in org_scope_errors), file=sys.stderr)
+        sys.exit(1)
 
     # --- x-splittable: split action route + UI per entity (cmd_296) ---
     #
@@ -3705,7 +3726,8 @@ def generate(schema_path: str, output_dir: str) -> None:
         # the dedicated get<Entity>Page/Detail/search<Entity>Options getters
         # do) — cross-entity full-text search is not the audited
         # investigation surface the bypass exists for.
-        is_self_only, _ = get_self_only_flags(base_def if isinstance(base_def, dict) else {})
+        # A proxy view's own declaration counts too, as in build_context().
+        is_self_only, _ = resolve_self_only_flags(detail_def, base_def)
 
         # x-filter-values: mirrors build_context.py's filter_values read —
         # the VIEW entity's own declaration only (never the raw entity; see

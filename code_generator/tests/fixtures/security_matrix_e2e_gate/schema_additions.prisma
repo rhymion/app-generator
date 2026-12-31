@@ -254,6 +254,25 @@ model sx_entry {
   @@index([updater_id])
 }
 
+// Shared by every organization although it has an organization_id column (x-org-scope-exempt).
+model sx_bulletin {
+  id              String        @id @default(cuid())
+  title           String
+  organization_id String?
+  organization    organization? @relation(fields: [organization_id], references: [id])
+  created_at      DateTime      @default(now()) @db.Timestamptz(0)
+  updated_at      DateTime      @updatedAt @db.Timestamptz(0)
+  creator_id      String
+  creator         user          @relation("SxBulletinCreator", fields: [creator_id], references: [id])
+  updater_id      String
+  updater         user          @relation("SxBulletinUpdater", fields: [updater_id], references: [id])
+
+  @@index([title])
+  @@index([organization_id])
+  @@index([creator_id])
+  @@index([updater_id])
+}
+
 // Issue #1120: opt-in features no other gate-run schema declares (state machine, readonly fields and a
 // server-filled field on sx_order).
 model sx_order {

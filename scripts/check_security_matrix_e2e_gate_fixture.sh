@@ -162,7 +162,13 @@ expected = {
     "sx_open_task": {"list", "detail"},
     "sx_entry": {"import", "action_add"},
     "sx_order": {"create", "update", "bulk_update", "capabilities", "action_update"},
+    "sx_entry_code": {"update", "bulk_update", "options", "action_update"},
+    "sx_bulletin": {"list", "update"},
 }
+# A proxy view that leaves organization_id out of its fields is scoped in every operation.
+cross_org_in_every_operation = {"sx_entry_code"}
+# Not scoped by organization, with a stated reason (x-org-scope-exempt).
+org_scope_exempt = {"sx_bulletin"}
 problems = []
 for entity, operations in expected.items():
     if entity not in manifest:
@@ -172,13 +178,21 @@ for entity, operations in expected.items():
     have = {c["operation"] for c in cells}
     if not operations <= have:
         problems.append(f"{entity}: missing operations {sorted(operations - have)}")
-    if not any(c["case"] == "cross_org" for c in cells) and entity != "sx_open_task":
+    cross_org = {c["operation"] for c in cells if c["case"] == "cross_org"}
+    if entity in org_scope_exempt:
+        if cross_org:
+            problems.append(f"{entity}: exempt from organization scoping, but has cross-organization cells")
+    elif not cross_org and entity != "sx_open_task":
         problems.append(f"{entity}: no cross-organization cell")
+    if entity in cross_org_in_every_operation and not operations <= cross_org:
+        problems.append(f"{entity}: no cross-organization cell for {sorted(operations - cross_org)}")
 
 # The opt-in features no other gate-run schema declares (Issue #1120) leave these marks in the
 # generated output; a missing mark means the feature is no longer generated for the fixture.
 generated_marks = {
     "x-state-machines": ("lib/state_transitions.ts", "sx_order"),
+    "x-generate.fields without organization_id": ("lib/sx_entry_code/checked.ts", "orgScope: 'required'"),
+    "x-org-scope-exempt": ("lib/sx_bulletin/checked.ts", "orgScope: 'none'"),
     "x-readonly": ("app/api/sx_order/route.ts", "Field note is read-only"),
     "x-readonly-fields": ("app/api/sx_order/route.ts", "Field reference_code is read-only"),
     "x-server-value": ("lib/sx_order/service.ts", "_serverValueOverrides['requester_id']"),

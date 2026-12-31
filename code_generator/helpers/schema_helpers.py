@@ -805,6 +805,87 @@ def get_self_only_flags(entity_def: dict) -> tuple[bool, bool]:
     return False, False
 
 
+def resolve_self_only_flags(view_def: dict, model_def: dict) -> tuple[bool, bool]:
+    """(is_self_only, admin_bypass) of one view, from its own `x-self-only` and its model's.
+
+    `view_def` is the entity's own definition, `model_def` the raw definition of the model it
+    shows (the same declaration twice for an entity that is its model's own screen). A proxy view
+    may add the restriction to a model without it (`setting` over `user`), but never loosen the
+    model's: a self-only model is self-only in every view, and the Administrator bypass applies
+    only when neither declaration withholds it.
+    """
+    view_on, view_bypass = get_self_only_flags(view_def or {})
+    model_on, model_bypass = get_self_only_flags(model_def or {})
+    if view_on and model_on:
+        return True, view_bypass and model_bypass
+    if model_on:
+        return True, model_bypass
+    return view_on, view_bypass
+
+
+# Models whose rows are not scoped by an organization_id column: `organization` is the scope
+# itself, and a user belongs to organizations through a membership relation.
+ORG_UNSCOPED_MODELS = ('organization', 'user')
+
+# View-level key: the reason why an entity over a table with an organization_id column is
+# deliberately generated without organization isolation (see org_scope_error).
+ORG_SCOPE_EXEMPT_KEY = 'x-org-scope-exempt'
+
+
+def org_scope_flags(model: str, model_def: dict, schema: dict) -> tuple[bool, bool]:
+    """(should_filter_by_org, org_relationship_optional) of every view of `model`.
+
+    `model_def` must be the model's unfiltered definition. Which fields a view shows
+    (`x-generate.fields`) must not decide which rows it can reach (GHSA-79r9-g59g-76f2).
+    A one-to-one relation to organization counts like a many-to-one one (issue #681).
+    """
+    org_rel = next((r for r in get_parent_relationships(model_def, schema) if r['target'] == 'organization'), None)
+    if org_rel is None or model in ORG_UNSCOPED_MODELS:
+        return False, False
+    return True, not org_rel['required']
+
+
+def table_needs_org_scope(model: str, prisma_models: dict) -> bool:
+    """Whether the rows of `model` belong to an organization, read from the Prisma table alone.
+
+    Deliberately shares nothing with org_scope_flags(): it is the independent answer the
+    generated scoping and the security matrix are checked against.
+    """
+    table = (prisma_models or {}).get(model)
+    return table is not None and 'organization_id' in table.fields and model not in ORG_UNSCOPED_MODELS
+
+
+def org_scope_error(entity: str, model: str, view_def: dict, scoped: bool, prisma_models: dict) -> str | None:
+    """Why the generated organization scoping of `entity` contradicts its table, or None.
+
+    `scoped` is the should_filter_by_org the code is generated with. A table with an
+    organization_id column must be scoped in every view of it unless that view states a reason
+    in `x-org-scope-exempt`; an exemption that exempts nothing is an error too, so it cannot stay
+    behind and hide a later mistake.
+    """
+    view_def = view_def or {}
+    reason = view_def.get(ORG_SCOPE_EXEMPT_KEY)
+    exempt = ORG_SCOPE_EXEMPT_KEY in view_def
+    if exempt and not (isinstance(reason, str) and reason.strip()):
+        return f"'{entity}': {ORG_SCOPE_EXEMPT_KEY} must be a non-empty string stating the reason."
+    unscoped = table_needs_org_scope(model, prisma_models) and not scoped
+    if unscoped and not exempt:
+        return (
+            f"'{entity}': table '{model}' has an organization_id column, but the entity would be generated "
+            f"without organization isolation, so its users could reach rows of other organizations. Declare "
+            f"organization_id with its relation to organization under '{model}' in json_schema.yaml, or state "
+            f"why the rows may be shared across organizations in {ORG_SCOPE_EXEMPT_KEY}."
+        )
+    if exempt and not unscoped:
+        return (
+            f"'{entity}': {ORG_SCOPE_EXEMPT_KEY} has no effect: "
+            + (f"the entity is scoped by organization, and the key does not turn that off."
+               if scoped else f"table '{model}' is not scoped by organization.")
+            + " Remove it."
+        )
+    return None
+
+
 def get_splittable_bridge_field(entity_def: dict) -> str:
     """The property name on an x-splittable entity that holds its per-child
     ledger/reservation bridge FK (e.g. purchase_per_item / receiving_receipt_line's

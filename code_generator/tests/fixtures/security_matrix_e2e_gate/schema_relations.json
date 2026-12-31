@@ -30,7 +30,9 @@
     "created_sx_placements sx_placement[] @relation(\"SxPlacementCreator\")",
     "updated_sx_placements sx_placement[] @relation(\"SxPlacementUpdater\")",
     "created_sx_contacts sx_contact[] @relation(\"SxContactCreator\")",
-    "updated_sx_contacts sx_contact[] @relation(\"SxContactUpdater\")"
+    "updated_sx_contacts sx_contact[] @relation(\"SxContactUpdater\")",
+    "created_sx_bulletins sx_bulletin[] @relation(\"SxBulletinCreator\")",
+    "updated_sx_bulletins sx_bulletin[] @relation(\"SxBulletinUpdater\")"
   ],
   "organization": [
     "sx_accounts sx_account[]",
@@ -41,7 +43,8 @@
     "sx_notes sx_note[]",
     "sx_tags sx_tag[]",
     "sx_entries sx_entry[]",
-    "sx_orders sx_order[]"
+    "sx_orders sx_order[]",
+    "sx_bulletins sx_bulletin[]"
   ],
   "commentable": [
     "sx_account sx_account?"

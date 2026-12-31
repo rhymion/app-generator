@@ -43,6 +43,7 @@ _VIEW_LEVEL_CONFIG_KEYS = (
     "x-readonly-fields",
     "x-filter-values",
     "x-cache",
+    "x-org-scope-exempt",
 )
 
 # Category C entity-level keys that legacy format placed on the RAW entity

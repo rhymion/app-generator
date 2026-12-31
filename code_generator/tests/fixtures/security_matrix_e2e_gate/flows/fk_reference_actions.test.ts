@@ -61,6 +61,7 @@ const profileActions = await import('@/lib/sx_profile/actions');
 const taskActions = await import('@/lib/sx_task/actions');
 const noteActions = await import('@/lib/sx_note/actions');
 const entryActions = await import('@/lib/sx_entry/actions');
+const entryCodeActions = await import('@/lib/sx_entry_code/actions');
 const orderActions = await import('@/lib/sx_order/actions');
 const splitActions = await import('@/lib/sx_split/actions');
 
@@ -79,7 +80,7 @@ let seq = 0;
 const uniq = (prefix: string) => `${prefix} ${Date.now()}-${++seq}`;
 const audit = (userId = adminId) => ({ creator_id: userId, updater_id: userId });
 
-const WRITER_ENTITIES = ['sx_ticket', 'sx_account', 'sx_tag', 'sx_note', 'sx_profile', 'sx_split', 'sx_task', 'sx_entry', 'sx_order'];
+const WRITER_ENTITIES = ['sx_ticket', 'sx_account', 'sx_tag', 'sx_note', 'sx_profile', 'sx_split', 'sx_task', 'sx_entry', 'sx_entry_code', 'sx_order'];
 
 beforeAll(async () => {
   await resetTestDatabase();
@@ -183,7 +184,7 @@ type Cell = { entity: string; operation: string; case: string; fk_shape: string 
 
 /** The action is refused with the error the cell's case declares, and every row of `keep` is unchanged. */
 async function expectRefused(cell: Cell, run: () => Promise<unknown>, keep: Snap[], actorId = writer): Promise<void> {
-  const status = cell.case === 'fk_to_unreachable' ? 404 : 403;
+  const status = cell.case === 'fk_to_unreachable' || cell.case === 'cross_org' ? 404 : 403;
   assertCellAndStatus(cell, status, loadManifest());
   const before = await readAll(keep);
   const result = await call(actorId, run);
@@ -827,3 +828,29 @@ for (const p of BRIDGE_PARENTS) {
     }
   });
 }
+
+// --- a proxy view that leaves organization_id out of its fields (GHSA-79r9-g59g-76f2) -----------------------
+
+describe('sx_entry_code Server Actions: a record of another organization', () => {
+  const newEntry = async (org: string) => {
+    const account = await newAccount(org);
+    return (await seedRow('sx_entry', { code: uniq('entry'), organization_id: org, sx_account_id: account.id, ...audit() })) as Row;
+  };
+
+  // security-cell: entity=sx_entry_code operation=action_update case=cross_org
+  it('update of a record of a foreign organization is refused (NOT_FOUND) and writes nothing', async () => {
+    const foreign = await newEntry(orgB);
+    await expectRefused(
+      { entity: 'sx_entry_code', operation: 'action_update', case: 'cross_org', fk_shape: 'none' },
+      () => entryCodeActions.upsertSxEntryCode(formData({ id: foreign.id, code: uniq('taken') })),
+      [{ model: 'sx_entry', where: { id: foreign.id } }],
+    );
+  });
+
+  it('update of a record of the own organization is saved', async () => {
+    const own = await newEntry(orgA);
+    const code = uniq('renamed');
+    await expectSaved(() => entryCodeActions.upsertSxEntryCode(formData({ id: own.id, code })));
+    expect(await db.sx_entry.findFirst({ where: { id: own.id } })).toMatchObject({ code, organization_id: orgA });
+  });
+});

@@ -154,7 +154,8 @@ from helpers.schema_helpers import (
     derive_text_fields,
     get_entity_properties,
     get_entity_required,
-    get_self_only_flags,
+    org_scope_flags,
+    resolve_self_only_flags,
     derive_write_locked_values,
     derive_write_locked_values_for_view,
     is_canonical_model_view,
@@ -3951,6 +3952,13 @@ def helper_context(
             _prop = _all_parent_props.get(_prop_name)
             if not _prop:
                 continue
+            # A foreign key needs an existing row, not sample text: use the dependency the helper creates for it.
+            _dep_var = next((d['dep_var_name'] for d in entity_fk_deps if d['prop_name'] == _prop_name), None)
+            if _dep_var:
+                extra_prisma_fields.append({'prop_name': _prop_name, 'prisma_val': f'deps.{_dep_var}.id'})
+                needs_deps_in_populate = True
+                needs_deps_in_populate_full = True
+                continue
             _fake_field = {'category': 'text', 'prop_name': _prop_name, 'label': to_title_case(_prop_name)}
             extra_prisma_fields.append({'prop_name': _prop_name, 'prisma_val': prisma_value(_fake_field, 'i', title)})
     # Include required URI-format fields skipped by get_field_metas (e.g. bookmark.url).
@@ -5428,8 +5436,9 @@ def api_spec_context(
             search_sample_field_required = search_sample_field in (model_def.get('required') or [])
 
     # CSV Export (Phase 1) test context: org-scoping + x-import-key column presence.
-    has_org_rel = any(r['target'] == 'organization' for r in relationships)
-    should_filter_by_org = has_org_rel and model not in ('organization', 'user')
+    # Same rule as build_context(), from the unfiltered model: a view whose `x-generate.fields`
+    # leaves out organization_id keeps its cross-organization tests (GHSA-79r9-g59g-76f2).
+    should_filter_by_org, _ = org_scope_flags(model, model_def, schema)
     _import_key_raw = model_def.get('x-import-key') or []
     import_key_fields = [f for f in _import_key_raw if '.' not in f]
     has_import_key = bool(_import_key_raw)
@@ -5525,11 +5534,8 @@ def api_spec_context(
     # own view-level dict, not on the shared raw entity model_def resolves
     # to — falling back to model_def only covers entities with an exclusive
     # raw twin (or no raw/view split at all).
-    _api_is_self_only, _ = get_self_only_flags(
-        schema.get('definitions', {}).get(definition_key or parent, {})
-    )
-    if not _api_is_self_only:
-        _api_is_self_only, _ = get_self_only_flags(model_def)
+    _api_is_self_only, _ = resolve_self_only_flags(
+        schema.get('definitions', {}).get(definition_key or parent, {}), model_def)
     round_trip_unimportable_columns = ['creator_id'] if _api_is_self_only else []
 
     # cmd_421 Domain 4 (M1): x-mention name resolution after
@@ -6253,6 +6259,9 @@ def api_spec_context(
         'reservation_count_pool_pascal': _reservation_count_pool_pascal,
         # CSV Export (Phase 1) test context
         'should_filter_by_org': should_filter_by_org,
+        'seed_grants_read': _seed_entity_grant_flags(parent, schema['definitions'], True)['read'],
+        # A view may leave organization_id out of its fields or make it read-only.
+        'org_id_client_writable': 'organization_id' in put_body_props and 'organization_id' not in readonly_fields,
         'has_import_key': has_import_key,
         'import_key_fields': import_key_fields,
         # CSV Import round-trip (cmd_421 N11-N13)

@@ -25,7 +25,7 @@ from helpers.schema_helpers import (
     resolve_ledger_domain,
     get_entity_properties,
     get_write_only_field_names,
-    get_self_only_flags,
+    resolve_self_only_flags,
     resolve_set_fields,
     resolve_approval_submit_on,
     derive_post_decision_freeze_values,
@@ -7935,10 +7935,8 @@ def _seed_entity_is_self_only_admin_bypass(bare_key: str, defs: dict) -> bool:
     proxies), falling back to the raw ('__'-prefixed) entity for the
     ordinary paired-entity case.
     """
-    is_self_only, admin_bypass = get_self_only_flags(defs.get(bare_key, {}) or {})
-    if not is_self_only:
-        raw_defn = defs.get(f'__{bare_key}') or defs.get(bare_key) or {}
-        is_self_only, admin_bypass = get_self_only_flags(raw_defn)
+    raw_defn = defs.get(f'__{bare_key}') or defs.get(bare_key) or {}
+    is_self_only, admin_bypass = resolve_self_only_flags(defs.get(bare_key, {}), raw_defn)
     return is_self_only and admin_bypass
 
 
