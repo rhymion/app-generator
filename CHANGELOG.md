@@ -34,6 +34,7 @@ Redis that costs money; read the **Action** notes first.
 
 ### Security
 - **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
+- **`ws` 7.5.16, `js-yaml` 4.3.3 and `minimatch` 11.0.31** (Issue #1608) fix the findings in the development tools.
 
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a
