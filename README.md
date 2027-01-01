@@ -204,7 +204,7 @@ A machine that runs the deployment scripts needs these too:
 | Target | Tools |
 |--------|-------|
 | Vercel | [Vercel CLI](https://vercel.com/docs/cli), `curl`, `openssl` |
-| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), `curl`, `openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), `openssl` |
 | AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) version 2, `openssl` |
 | Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), the **ICU library**, `openssl` |
 

@@ -419,9 +419,9 @@ else
 fi
 export DATABASE_URL_PROD DATABASE_URL_STAGING DATABASE_URL_UNPOOLED_PROD DATABASE_URL_UNPOOLED_STAGING
 
-# ── Step B: Upstash Redis get-or-create (shared with GCP — DP-4=A symmetry) ──
-# Same DB name as gcp-setup.sh Step 4.5 -> same Upstash instance, so REDIS_URL
-# is identical between the GCP and Vercel deploy paths. See §14.
+# ── Step B: Upstash Redis get-or-create ──────────────────────────────────
+# REDIS_URL is written to .env.production.local, so a GCP, AWS or Azure deployment
+# that reads the same file uses this database too.
 echo ""
 echo "=== Step B: Upstash Redis get-or-create ==="
 #_UPSTASH_DB_NAME="${VERCEL_PROJECT_NAME:-app-generator-sample}-redis"
@@ -492,7 +492,7 @@ for db in dbs:
 
   # list/get responses omit the password. Reset only when we don't already have
   # a usable REDIS_URL persisted, so ordinary re-runs don't rotate the live
-  # Redis password (mirrors gcp-setup.sh's Secret Manager preservation check).
+  # Redis password (other deployments may use it).
   if [[ -z "$_REDIS_PW" ]]; then
     if [[ -n "${REDIS_URL:-}" ]]; then
       echo "  Password not returned by list; REDIS_URL already set in .env.production.local — preserving it."

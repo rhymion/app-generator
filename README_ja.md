@@ -183,7 +183,7 @@ code_generator/json_schema.yaml
 | デプロイ先 | ツール |
 |--------|-------|
 | Vercel | [Vercel CLI](https://vercel.com/docs/cli)、`curl`、`openssl` |
-| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)、`curl`、`openssl` |
+| GCP | [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)、`openssl` |
 | AWS | [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) バージョン 2、`openssl` |
 | Azure | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)、**ICU ライブラリ**、`openssl` |
 
