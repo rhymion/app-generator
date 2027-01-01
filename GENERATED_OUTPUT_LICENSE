@@ -1,0 +1,74 @@
+Rhymion Generated Output License 1.0
+
+Copyright © 2026-2027 Rhymion Labs株式会社 (Rhymion Labs Inc.) ("Licensor")
+
+This license is separate from the Business Source License 1.1 that applies to
+the Rhymion Web Application Generator (the "Generator"). It applies to
+Generated Output from version 9.2.0 or later of the Generator.
+
+1. Definitions
+
+"Generated Output" means:
+
+  (a) the source code, configuration files, database schemas, migrations,
+      tests, and other artifacts produced by running the Generator or a
+      modified version of it, even where they incorporate code, text, or
+      structure originating in the Generator's templates or other files; and
+
+  (b) Framework Files, as incorporated in an application that also contains
+      artifacts described in (a), whether or not you have modified them.
+
+"Framework Files" means files distributed with the Generator, outside its
+code_generator/ directory, that an application needs in order to be built,
+tested, deployed, or run.
+
+Generated Output does not include the contents of the code_generator/
+directory, or Framework Files distributed on their own rather than as part of
+such an application.
+
+2. Grant
+
+To the extent the Licensor holds rights in Generated Output, the Licensor
+grants you a perpetual, worldwide, irrevocable, royalty-free, non-exclusive
+license to use, copy, modify, distribute, sublicense, and commercialize
+Generated Output for any purpose. You owe the Licensor no payment,
+attribution, or disclosure of source code in return.
+
+The Licensor claims no rights in the schemas, data, or other materials that
+you supply to the Generator.
+
+3. Relationship to the Generator's license
+
+  (a) The Business Source License 1.1, including its Change Date, its
+      Additional Use Grant conditions, and its termination provisions, does
+      not apply to Generated Output.
+
+  (b) The rights granted in Section 2 survive any termination or expiration of
+      your rights in the Generator.
+
+  (c) This license grants no rights in the Generator itself. Running, copying,
+      modifying, or distributing the Generator remains subject to its own
+      license, and this license does not excuse a breach of that license.
+
+  (d) This license does not permit extracting, reassembling, or otherwise
+      deriving from Generated Output a code generator, template set, or
+      equivalent tool.
+
+4. Third-party components
+
+Libraries and other third-party components used by or included in Generated
+Output remain subject to their own licenses.
+
+5. No trademark license
+
+This license does not grant any right in the trademarks or logos of the
+Licensor.
+
+6. Disclaimer
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, GENERATED OUTPUT IS PROVIDED ON AN
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, NON-INFRINGEMENT, AND TITLE. TO THE EXTENT PERMITTED BY APPLICABLE
+LAW, THE LICENSOR IS NOT LIABLE FOR ANY DAMAGES ARISING FROM GENERATED OUTPUT
+OR ITS USE.
