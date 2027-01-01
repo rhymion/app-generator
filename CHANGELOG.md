@@ -8,6 +8,18 @@ Regenerate after upgrading. No migration is required, and a schema change only w
 entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a
 Redis that costs money; read the **Action** notes first.
 
+### Security
+- **An entity whose `x-generate.fields` leaves out `organization_id` is isolated by organization** (GHSA-79r9-g59g-76f2). It was
+  generated without isolation, so a user with permission on that entity could read and change rows of other organizations. This
+  mostly concerns `x-view-of` views. **Action:** regenerate and deploy. See `docs/knowledge/multi-tenancy-and-permissions.md`
+  ("Which models are org-scoped").
+- **`generate-code` stops when a table has `organization_id` but an entity over it is not isolated** (GHSA-79r9-g59g-76f2).
+  **Action:** declare `organization_id` on the model's entity, or state why the rows are shared in `x-org-scope-exempt`. See
+  `docs/knowledge/schema-yaml-configuration.md` §19.
+- **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
+  search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
+  model").
+
 ### Added
 - **The GCP, AWS and Azure scripts create Redis** (Issue #1601): Memorystore, ElastiCache or Azure Managed Redis, deleted again by the
   teardown scripts. **Action:** on AWS and Azure a blank `REDIS_URL` used to mean no shared Redis; it now creates one that costs
@@ -26,6 +38,7 @@ Redis that costs money; read the **Action** notes first.
 - **`gcp-deploy.sh` sets up the scheduled tasks** (Issue #1602) when `TASK_RUNNER_SCHEDULE` is set. **Action:** set it instead of running
   `gcp-task-runner.sh`, which is now only for an app hosted elsewhere. See `docs/knowledge/gcp-task-runner-operations.md`.
 - **The mobile app's package versions are exact** (Issue #1603), not ranges. See `docs/knowledge/mobile-app.md` ("Package versions").
+- **License** updated to clarify the terms and conditions along with fully comply with the BSL format. Also specified transfer of the license to (the legal entity) Rhymion Labs Inc.
 
 ### Removed
 - **The unused dependency `@vercel/postgres`** (Issue #1609). **Action:** an app whose own code imports it must add it to its dependencies.
@@ -36,18 +49,6 @@ Redis that costs money; read the **Action** notes first.
 - **A list page with `pageSize` above 100 no longer crashes** (Issue #1606); it shows 100 rows.
 - **Generated specs work with more than 50 permissions** (Issue #1605). See `docs/knowledge/testing-cypress.md` ("Rows beyond the
   first page of a list").
-
-### Security
-- **An entity whose `x-generate.fields` leaves out `organization_id` is isolated by organization** (GHSA-79r9-g59g-76f2). It was
-  generated without isolation, so a user with permission on that entity could read and change rows of other organizations. This
-  mostly concerns `x-view-of` views. **Action:** regenerate and deploy. See `docs/knowledge/multi-tenancy-and-permissions.md`
-  ("Which models are org-scoped").
-- **`generate-code` stops when a table has `organization_id` but an entity over it is not isolated** (GHSA-79r9-g59g-76f2).
-  **Action:** declare `organization_id` on the model's entity, or state why the rows are shared in `x-org-scope-exempt`. See
-  `docs/knowledge/schema-yaml-configuration.md` §19.
-- **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
-  search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
-  model").
 
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a
@@ -163,6 +164,9 @@ schema that lacks them, see `docs/knowledge/prj-sync-schema-drop-guard.md`) and 
   **Action:** when you take the new `docs/consumer-commands/ci.yml`, fix what they report or list it with a reason. See
   `docs/knowledge/security-test-matrix.md` and `docs/knowledge/multi-tenancy-and-permissions.md`.
 
+### Security
+- WebSocket and XML parsing packages are updated to resolve security alerts (#1468).
+
 ### Added
 - **Top page sections** (Issue #1517): roles and organizations, records assigned to the user, approvals to decide, own
   requests in review or decided, and recent records, with a page size and period per user. See
@@ -225,9 +229,6 @@ schema that lacks them, see `docs/knowledge/prj-sync-schema-drop-guard.md`) and 
   `docs/knowledge/scheduled-task-operations.md` and `docs/knowledge/gcp-task-runner-operations.md`.
 - **README / README_ja describe the local env setup the code expects.** See
   `docs/knowledge/env-file-loading-and-local-overrides.md`.
-
-### Security
-- WebSocket and XML parsing packages are updated to resolve security alerts (#1468).
 
 ### Internal
 - Each git worktree gets its own ports and Compose project. See `docs/knowledge/orca-worktree-setup.md`.
