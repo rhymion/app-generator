@@ -41,7 +41,7 @@ npx prisma migrate deploy
 
 `gcp-setup.sh` no longer contains any migration logic at all — it is now pure
 one-time infra provisioning (APIs, Artifact Registry, service account,
-Upstash, Secret Manager, GCS bucket). The `prisma migrate deploy` step lives
+Redis, Secret Manager, GCS bucket). The `prisma migrate deploy` step lives
 entirely in `scripts/gcp-deploy.sh` (Steps 2-3: a dedicated `app-migrate` Job runs
 `prisma migrate deploy` against Neon (via `DIRECT_URL`), on every deploy, before the new
 revision rolls out). There is no `db push --accept-data-loss` fallback left

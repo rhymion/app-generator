@@ -52,7 +52,7 @@ These run on the operator's machine or in a CI job, not in the application:
 | Script | Destination |
 |--------|-------------|
 | `scripts/vercel-setup.sh` | `api.vercel.com`, `api.upstash.com`, and whatever the Vercel CLI contacts |
-| `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | Google Cloud APIs through `gcloud`; `gcp-setup.sh` also `api.upstash.com`, only with `UPSTASH_EMAIL` and `UPSTASH_API_KEY` |
+| `scripts/gcp-setup.sh`, `scripts/gcp-teardown.sh` | Google Cloud APIs through `gcloud` |
 | `scripts/gcp-task-runner-config.sh` | `run.googleapis.com` (Cloud Run Jobs) |
 | `scripts/aws-*.sh` | AWS APIs through the `aws` CLI, and the ECR registry through `docker` |
 | `scripts/azure-*.sh` | Azure Resource Manager and the sign-in service through the `az` CLI (which downloads the Bicep compiler on first use), and the container registry through `docker` |

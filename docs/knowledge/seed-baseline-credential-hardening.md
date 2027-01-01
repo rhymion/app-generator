@@ -87,8 +87,7 @@ cost factor), so identical passwords still produce different hash strings.
   migrate task. See [aws-deployment.md](aws-deployment.md).
 - **GCP** (`scripts/gcp-setup.sh` / `gcp-deploy.sh` / `gcp-seed.sh`):
   `scripts/gcp-env.sh` now requires `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`
-  in `.env.production.local` (same `:?`-required pattern as
-  `UPSTASH_EMAIL`/`UPSTASH_API_KEY` — an operator-chosen value, not a
+  in `.env.production.local` (`:?`-required: an operator-chosen value, not a
   generated secret). `gcp-setup.sh` Step 5 registers them as the
   `app-seed-admin-email`/`app-seed-admin-password` Secret Manager secrets;
   `gcp-deploy.sh`'s `app-migrate` Job (Step 2) attaches both alongside

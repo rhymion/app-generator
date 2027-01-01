@@ -7,7 +7,7 @@ eliminating manual dependencies to establish sustainable operation.
 
 - Environment differences are absorbed by `.env.production.local` (per-project)
 - PoC's `db push` is switched to `prisma migrate deploy` in production
-- Automate Redis (Memorystore, or Upstash) and Prisma via API/CLI to the extent possible
+- Automate Redis (Memorystore) and Prisma via API/CLI to the extent possible
 
 ---
 
@@ -55,8 +55,8 @@ exist in the tree beforehand. This step is a hard requirement of Step 3
 cp .env.gcp.production.local.example .env.production.local
 # Fill in required values: PROJECT_ID / DATABASE_URL / DIRECT_URL / AUTH_SECRET /
 #   SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
-# Redis: leave REDIS_URL, UPSTASH_EMAIL and UPSTASH_API_KEY blank to have
-#   Memorystore created, or set one of them (docs/knowledge/cloud-providers.md, "Redis")
+# Redis: leave REDIS_URL blank to have Memorystore created, or set it to use
+#   another one (docs/knowledge/cloud-providers.md, "Redis")
 # TASK_RUNNER_SCHEDULE: when to run the scheduled tasks; blank = never
 # DATABASE_PROVIDER: neon (default) or prisma-postgres. For prisma-postgres set
 #   both URLs yourself (docs/knowledge/prisma-postgres.md); the rest of this
@@ -95,8 +95,7 @@ Operations performed (idempotent — safe to re-run):
 - Enable GCP APIs
 - Create Artifact Registry
 - Create service account + IAM bindings
-- Create Redis: Memorystore, or an Upstash DB via its Management API when `UPSTASH_EMAIL` and `UPSTASH_API_KEY` are
-  set; neither when `REDIS_URL` is set
+- Create Redis (Memorystore), unless `REDIS_URL` is set
 - Register the following in Secret Manager:
   - app-database-url (`DATABASE_URL`, pooled)
   - app-direct-database-url (`DIRECT_URL`, unpooled — used only by the
@@ -269,8 +268,8 @@ created and never the project; see `docs/knowledge/gcp-task-runner-operations.md
 bash scripts/gcp-teardown.sh  # 2-step confirmation safety guard
 ```
 
-Teardown: delete the Memorystore instance, then delete the GCP project (soft-delete). An Upstash database stays, because
-other deployments share it (`vercel-setup.sh` uses the same one), and so does a Redis that `REDIS_URL` names. Does
+Teardown: delete the Memorystore instance, then delete the GCP project (soft-delete). A Redis that
+`REDIS_URL` names stays. Does
 not touch the Neon project (Neon lifecycle is managed separately, outside
 these scripts). Delete the Prisma Console/Accelerate project manually if the
 revival procedure in `docs/knowledge/manual-ops.md §1` was ever used.
@@ -287,6 +286,6 @@ revival procedure in `docs/knowledge/manual-ops.md §1` was ever used.
 | `scripts/gcp-deploy.sh` | Redeploy (image build + deploy) | DP-1=B, DP-2 |
 | `.env.gcp.production.local.example` | Secrets template | DP-1=B |
 | `docs/knowledge/migration-guide.md` | Migration baseline procedure | DP-3 |
-| (Step 4.5 in gcp-setup.sh) | Create Memorystore, or the Upstash DB | DP-4=A, Issue #1601 |
+| (Step 4.5 in gcp-setup.sh) | Create Memorystore | Issue #1601 |
 
 ---

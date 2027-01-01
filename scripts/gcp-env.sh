@@ -69,24 +69,15 @@ if [[ -z "${AUTH_SECRET:-}" ]]; then
   fi
   export AUTH_SECRET
 fi
-# Redis, for the rate limits. Memorystore (created by gcp-setup.sh) unless another service is named explicitly:
-#   REDIS_URL                          any Redis with a rediss:// address, used as it is
-#   UPSTASH_EMAIL and UPSTASH_API_KEY  an Upstash database, created by gcp-setup.sh
+# Redis, for the rate limits: Memorystore (created by gcp-setup.sh) unless REDIS_URL names another one (rediss://).
 # See docs/knowledge/cloud-providers.md, "Redis".
 REDIS_URL="${REDIS_URL:-}"
-UPSTASH_EMAIL="${UPSTASH_EMAIL:-}"
-UPSTASH_API_KEY="${UPSTASH_API_KEY:-}"
 if [[ -n "$REDIS_URL" ]]; then
   if [[ "$REDIS_URL" != rediss://* ]]; then
     echo "ERROR: REDIS_URL must start with rediss:// (TLS). Leave it blank to have Memorystore created." >&2
     exit 1
   fi
   REDIS_PROVIDER=external
-elif [[ -n "$UPSTASH_EMAIL" && -n "$UPSTASH_API_KEY" ]]; then
-  REDIS_PROVIDER=upstash
-elif [[ -n "$UPSTASH_EMAIL$UPSTASH_API_KEY" ]]; then
-  echo "ERROR: set both UPSTASH_EMAIL and UPSTASH_API_KEY to use Upstash, or neither to use Memorystore." >&2
-  exit 1
 else
   REDIS_PROVIDER=memorystore
 fi
@@ -120,10 +111,6 @@ PRISMA_POOL_MAX="${PRISMA_POOL_MAX:-}"
 # when set (the nightly Cloud Run Job does not need it).
 CRON_SECRET="${CRON_SECRET:-}"
 
-# Upstash global DB primary region (Step 4.5). AWS-style region name; the DB is
-# created as global tier. ap-northeast-1 (Tokyo) is closest to GCP asia-northeast1.
-UPSTASH_PRIMARY_REGION="${UPSTASH_PRIMARY_REGION:-ap-northeast-1}"
-
 # Derived variables (require a working gcloud pointing at PROJECT_ID)
 SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 GCS_BUCKET="${GCS_BUCKET:-${PROJECT_ID}-app-uploads}"
@@ -133,7 +120,7 @@ MIGRATE_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE_NAM
 export PROJECT_ID REGION SERVICE_NAME
 export SA_NAME SA_EMAIL REPO_NAME GCS_BUCKET
 export IMAGE MIGRATE_IMAGE DATABASE_URL DIRECT_URL DATABASE_URL_APP REDIS_URL
-export AUTH_SECRET UPSTASH_EMAIL UPSTASH_API_KEY PRISMA_ACCELERATE_API_KEY
+export AUTH_SECRET PRISMA_ACCELERATE_API_KEY
 export DATABASE_PROVIDER PRISMA_POOL_MAX STATEMENT_TIMEOUT_MS CRON_SECRET
 export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
-export UPSTASH_PRIMARY_REGION REDIS_PROVIDER REDIS_INSTANCE GCP_NETWORK GCP_SUBNET
+export REDIS_PROVIDER REDIS_INSTANCE GCP_NETWORK GCP_SUBNET

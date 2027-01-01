@@ -66,10 +66,7 @@ if [[ -n "$(gcloud redis instances describe "$REDIS_INSTANCE" --region="$REGION"
 else
   echo "  No Memorystore instance ${REDIS_INSTANCE}."
 fi
-# An Upstash database is shared with other deployments (vercel-setup.sh uses the same one), so it always stays.
-if [[ "$REDIS_PROVIDER" == "upstash" ]]; then
-  echo "  The Upstash database ${SERVICE_NAME}-redis is not deleted: other deployments can share it. If nothing else uses it, delete it in the Upstash console."
-elif [[ -n "${REDIS_URL:-}" ]]; then
+if [[ -n "${REDIS_URL:-}" ]]; then
   echo "  The Redis that REDIS_URL names is not deleted: it was not created by these scripts."
 fi
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GCP environment setup for the generated app (Cloud Run + Neon).
-# Provisions GCP APIs, Artifact Registry, the service account, Redis (Memorystore, or Upstash when configured),
+# Provisions GCP APIs, Artifact Registry, the service account, Redis (Memorystore, unless REDIS_URL is set),
 # Secret Manager, and the GCS bucket (Steps 1, 2, 4, 4.5, 5, 6 below; Step 3
 # — Cloud SQL provisioning — was retired when the DB moved to Neon, see
 # docs/knowledge/gcp-automation-design.md), each step idempotent (safe to
@@ -14,7 +14,7 @@
 #   ROTATE_APP_ROLE_PASSWORD=true ./scripts/gcp-setup.sh  # new password for the restricted
 #       database role; follow "Rotating the password" in docs/knowledge/audit-log-append-only.md
 #
-# Prerequisites: gcloud CLI, curl, docker
+# Prerequisites: gcloud CLI, openssl, python3, docker
 # Must run before: scripts/gcp-deploy.sh (this script creates the Artifact
 # Registry repository that gcp-deploy.sh pushes images into)
 set -euo pipefail
@@ -100,7 +100,7 @@ upsert_secret() {
 }
 
 # ── Prerequisites check ──────────────────────────────────────────────────────
-for _cmd in gcloud curl openssl python3; do
+for _cmd in gcloud openssl python3; do
   if ! command -v "$_cmd" &>/dev/null; then
     echo "ERROR: Required command not found: ${_cmd}" >&2
     exit 1
@@ -219,111 +219,8 @@ print("{}:{}".format(i["host"], i["port"]))' <<<"$json")" || return 1
   echo "  REDIS_URL and REDIS_CA_CERT set"
 }
 
-setup_upstash() {
-  _UPSTASH_DB_NAME="${SERVICE_NAME}-redis"
-  _UPSTASH_AUTH="Basic $(printf '%s:%s' "${UPSTASH_EMAIL}" "${UPSTASH_API_KEY}" | base64 -w0)"
-
-  # curl wrapper that SURFACES the API error instead of letting `curl -sf` swallow
-  # the body and abort silently under `set -e`. Prints the response body on 2xx;
-  # on any other status prints the HTTP code + body to stderr and returns 1.
-  # Usage: _upstash_api METHOD PATH [JSON_BODY]
-  _upstash_api() {
-    local _method="$1" _path="$2" _body="${3:-}"
-    local _curl=(curl -sS -X "$_method" -H "Authorization: ${_UPSTASH_AUTH}")
-    [[ -n "$_body" ]] && _curl+=(-H "Content-Type: application/json" -d "$_body")
-    local _out _code
-    _out=$("${_curl[@]}" -w $'\n%{http_code}' "https://api.upstash.com${_path}") || {
-      echo "ERROR: Upstash API ${_method} ${_path} — curl transport failure" >&2
-      return 1
-    }
-    _code="${_out##*$'\n'}"   # last line = http_code
-    _out="${_out%$'\n'*}"     # everything before it = body
-    if [[ "$_code" != 2* ]]; then
-      echo "ERROR: Upstash API ${_method} ${_path} failed (HTTP ${_code}):" >&2
-      echo "       ${_out}" >&2
-      return 1
-    fi
-    printf '%s' "$_out"
-  }
-
-  # Extract "password|endpoint|port" from a DB JSON object. password may be empty:
-  # create/reset-password responses include it; list/get responses omit it.
-  _upstash_parse_db() {
-    python3 -c "
-import sys, json
-db = json.load(sys.stdin)
-if not isinstance(db, dict):
-    sys.stderr.write('unexpected Upstash response (not a JSON object)\n'); sys.exit(2)
-print('{}|{}|{}'.format(db.get('password',''), db.get('endpoint',''), db.get('port','')))
-"
-  }
-
-  if [[ "$DRY_RUN" == "true" ]]; then
-    _DB_PAYLOAD=$(printf '{"database_name":"%s","platform":"aws","primary_region":"%s","tls":true}' \
-      "${_UPSTASH_DB_NAME}" "${UPSTASH_PRIMARY_REGION}")
-    echo "[DRY-RUN] curl -X POST https://api.upstash.com/v2/redis/database -d '${_DB_PAYLOAD}'"
-    REDIS_URL="rediss://<DRY_RUN_PLACEHOLDER>"
-  else
-    # Locate an existing DB by name (list endpoint is PLURAL: /databases).
-    _EXISTING_DBS=$(_upstash_api GET /v2/redis/databases) || exit 1
-    _DB_OBJ=$(printf '%s' "$_EXISTING_DBS" | python3 -c "
-import sys, json
-data = json.load(sys.stdin); dbs = data if isinstance(data, list) else []
-for db in dbs:
-    if db.get('database_name') == sys.argv[1]:
-        print(json.dumps(db)); break
-" "${_UPSTASH_DB_NAME}")
-
-    if [[ -n "$_DB_OBJ" ]]; then
-      echo "[SKIP] Upstash Redis DB ${_UPSTASH_DB_NAME} already exists"
-    else
-      # Create: POST /v2/redis/database (no /global suffix). Global tier is selected
-      # by primary_region; keys are database_name/platform/primary_region. The create
-      # response (unlike list/get) DOES include the password.
-      _DB_PAYLOAD=$(printf '{"database_name":"%s","platform":"aws","primary_region":"%s","tls":true}' \
-        "${_UPSTASH_DB_NAME}" "${UPSTASH_PRIMARY_REGION}")
-      _DB_OBJ=$(_upstash_api POST /v2/redis/database "$_DB_PAYLOAD") || exit 1
-      echo "  Created Upstash Redis DB: ${_UPSTASH_DB_NAME}"
-    fi
-
-    _DB_ID=$(printf '%s' "$_DB_OBJ" | python3 -c "import sys,json; print(json.load(sys.stdin).get('database_id',''))")
-    _PARSED=$(printf '%s' "$_DB_OBJ" | _upstash_parse_db) || exit 1
-    IFS='|' read -r _REDIS_PW _REDIS_EP _REDIS_PORT <<<"$_PARSED"
-
-    # list/get omit the password. Reset it to obtain a usable credential — but only
-    # when app-redis-url doesn't already hold one for this database (it may still hold
-    # the address of a Memorystore instance used before), so ordinary re-runs (e.g. re-running
-    # setup to fix an unrelated step) don't rotate the live Redis password.
-    _PRESERVE_SECRET=false
-    if [[ -z "$_REDIS_PW" ]]; then
-      if gcloud secrets versions access latest --secret="app-redis-url" --quiet 2>/dev/null | grep -qF "@${_REDIS_EP}:"; then
-        echo "  Password not returned by list; app-redis-url already holds it — preserving it."
-        _PRESERVE_SECRET=true
-      else
-        echo "  Password not returned by list; resetting to obtain a credential..."
-        [[ -z "$_DB_ID" ]] && { echo "ERROR: no database_id available to reset password" >&2; exit 1; }
-        _RESET_OBJ=$(_upstash_api POST "/v2/redis/reset-password/${_DB_ID}") || exit 1
-        _PARSED=$(printf '%s' "$_RESET_OBJ" | _upstash_parse_db) || exit 1
-        IFS='|' read -r _REDIS_PW _REDIS_EP _REDIS_PORT <<<"$_PARSED"
-      fi
-    fi
-
-    if [[ "$_PRESERVE_SECRET" == "true" ]]; then
-      REDIS_URL=""   # leave the existing app-redis-url secret untouched in Step 5
-    elif [[ -z "$_REDIS_PW" || -z "$_REDIS_EP" || -z "$_REDIS_PORT" ]]; then
-      echo "ERROR: incomplete Upstash connection info (password/endpoint/port)." >&2
-      echo "       DB object: ${_DB_OBJ}" >&2
-      exit 1
-    else
-      REDIS_URL="rediss://:${_REDIS_PW}@${_REDIS_EP}:${_REDIS_PORT}"
-      echo "  REDIS_URL set"
-    fi
-  fi
-}
-
 case "$REDIS_PROVIDER" in
   memorystore) setup_memorystore || exit 1 ;;
-  upstash) setup_upstash ;;
   external) echo "[SKIP] REDIS_URL names an existing Redis" ;;
 esac
 export REDIS_URL
@@ -370,7 +267,7 @@ else
   echo "  WARN: CRON_SECRET not set — app-cron-secret secret skipped"
 fi
 
-if [[ -n "${REDIS_URL:-}" && "$REDIS_URL" != "rediss://<DRY_RUN_PLACEHOLDER>" ]]; then
+if [[ -n "${REDIS_URL:-}" ]]; then
   upsert_secret "app-redis-url" "$REDIS_URL"
 else
   echo "  app-redis-url: nothing to write"

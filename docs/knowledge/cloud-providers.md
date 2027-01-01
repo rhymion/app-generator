@@ -71,18 +71,19 @@ scripts create the cloud's own service (Issue #1601) unless `.env.production.loc
 
 | Cloud | Created when `REDIS_URL` is blank | Created by | Another Redis |
 |---|---|---|---|
-| GCP | Memorystore for Redis, basic tier, 1 GB: `<service>-redis` | `gcp-setup.sh` | `REDIS_URL`, or `UPSTASH_EMAIL` and `UPSTASH_API_KEY` for an Upstash database that `gcp-setup.sh` creates |
+| GCP | Memorystore for Redis, basic tier, 1 GB: `<service>-redis` | `gcp-setup.sh` | `REDIS_URL` |
 | AWS | ElastiCache (Valkey), one `cache.t4g.micro` | `aws-deploy.sh` | `REDIS_URL` |
 | Azure | Azure Managed Redis, `Balanced_B0`, no replica | `azure-deploy.sh` | `REDIS_URL` |
 
-- **It costs money for as long as it exists**, whether or not the app has visitors, and the first creation takes about 10 minutes. The
-  sizes are the smallest ones; the counters need very little.
+- **It costs money for as long as it exists**, whether or not the app has visitors (see "Redis costs" below), and the first creation takes
+  about 10 minutes. The sizes are small; the counters need very little.
 - All three use TLS and a password. The address reaches the app as the secret `REDIS_URL`; no script prints it.
 - There is no replica or backup. While Redis is unavailable, each container counts on its own (`[rate-limit:fail_open]` in the log).
 - **Moving to another Redis:** set `REDIS_URL` and deploy again (on GCP first run `gcp-setup.sh`, which stores the address). The
   deployment then deletes the instance it had created. Moving back works the same way.
-- The teardown scripts delete the created instance, never one that `REDIS_URL` names and never an Upstash database, which other
-  deployments can share.
+- **Leave `REDIS_URL` blank while you use the created instance.** With its own address there, the next deployment takes it for another
+  Redis and deletes the instance.
+- The teardown scripts delete the created instance, never another Redis that `REDIS_URL` names, such as an Upstash database.
 
 **GCP** needs two more things, which the scripts set up. Memorystore has only a private address, so Cloud Run is connected to a VPC network
 (Direct VPC egress, private addresses only): `GCP_NETWORK` and `GCP_SUBNET`, by default the network `default`. And each instance has a
@@ -93,6 +94,22 @@ Google replaces the authority years ahead of its end and lists both meanwhile: r
 **AWS**: the cache accepts connections from the VPC's primary address range. Subnets in a secondary range (`AWS_SUBNET_IDS`) cannot reach it.
 
 **Azure**: the public endpoint is used, protected by TLS and the access key, because the Container Apps environment has no network of its own.
+
+### Redis costs
+
+List prices per month (730 hours) in Tokyo, in USD without tax, checked on 2027-01-01. They change: see the linked pages.
+
+| Redis | As the scripts create it (no replica) | With one replica |
+|---|---|---|
+| [Memorystore](https://cloud.google.com/memorystore/docs/redis/pricing) | about $47 ($0.065 per GiB-hour) | about $83 (Standard tier) |
+| [ElastiCache](https://aws.amazon.com/elasticache/pricing/) | about $15 ($0.02 per node-hour) | about $29 (two nodes) |
+| [Azure Managed Redis](https://azure.microsoft.com/en-us/pricing/details/managed-redis/) | about $15 ($0.02 per hour, taken as the price of one node) | about $29 (two nodes) |
+| [Upstash](https://upstash.com/pricing/redis), set as `REDIS_URL` | - | free up to 500,000 commands a month, then $0.20 per 100,000 commands, or $10 fixed (250 MB) |
+
+- Upstash is the cheapest for most apps. Every plan has a replica in the same region; replicas in several zones and an SLA need its Prod
+  Pack (+$200 a month).
+- One rate-limit check is one Lua script that runs up to 4 commands. Upstash does not say how it counts them, so expect 1 to 5 commands
+  per check.
 
 ## Scheduled tasks
 

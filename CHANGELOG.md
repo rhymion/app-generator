@@ -3,16 +3,17 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
-## [Unreleased]
+## [9.2.0] - 2027-01-01
 Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
 entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a
 Redis that costs money; read the **Action** notes first.
 
 ### Added
 - **The GCP, AWS and Azure scripts create Redis** (Issue #1601): Memorystore, ElastiCache or Azure Managed Redis, deleted again by the
-  teardown scripts. Not yet confirmed on a real account. **Action:** on AWS and Azure a blank `REDIS_URL` used to mean no shared Redis; it now creates one that costs
-  money all the time. To use another Redis, set `REDIS_URL`. On GCP, `UPSTASH_EMAIL` and `UPSTASH_API_KEY` still select Upstash, and
-  a set `REDIS_URL` now wins over them; `gcp-teardown.sh` no longer deletes the Upstash database, which other deployments can share. See `docs/knowledge/cloud-providers.md` ("Redis").
+  teardown scripts. **Action:** on AWS and Azure a blank `REDIS_URL` used to mean no shared Redis; it now creates one that costs
+  money all the time. To use another Redis, set `REDIS_URL`. On GCP, `UPSTASH_EMAIL`, `UPSTASH_API_KEY` and
+  `UPSTASH_PRIMARY_REGION` are no longer read: to stay on Upstash, set `REDIS_URL` to the `rediss://` URL, otherwise Memorystore is created. See
+  `docs/knowledge/cloud-providers.md` ("Redis", with the costs).
 - **The mobile app has the name and icon of the Web app** (Issue #1600), from `NEXT_PUBLIC_APP_TITLE` and `NEXT_PUBLIC_APP_ICON`. See
   `docs/knowledge/mobile-executable.md` ("Name and icon").
 - **`generate-code` writes `.easignore`** (Issue #1604), so that `eas build` uploads all of the generated `mobile/`; the rules documented before
@@ -47,8 +48,6 @@ Redis that costs money; read the **Action** notes first.
 - **A view can no longer loosen its model's `x-self-only`**: the admin bypass applies only when neither withholds it, and the global
   search now follows an `x-self-only` declared on a view. See `docs/knowledge/self-only-entity.md` ("Proxy views of a self-only
   model").
-- **`ws` 8.23.4** (Issue #1607) fixes the four high findings of `npm audit`.
-- **`ws` 7.5.16, `js-yaml` 4.3.3 and `minimatch` 11.0.31** (Issue #1608) fix the findings in the development tools.
 
 ## [9.1.0] - 2026-12-30
 Regenerate after upgrading. The Prisma schema is unchanged and a valid 9.0.0 `json_schema.yaml` still generates, so neither a

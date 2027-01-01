@@ -100,8 +100,8 @@ if [[ "$REDIS_PROVIDER" == "memorystore" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
       echo "[DRY-RUN] the secret app-redis-ca-cert does not exist yet: scripts/gcp-setup.sh creates Memorystore and registers it."
     else
-      echo "ERROR: Memorystore is not set up (no secret app-redis-ca-cert). Run scripts/gcp-setup.sh first, or set REDIS_URL" >&2
-      echo "  or UPSTASH_EMAIL and UPSTASH_API_KEY in .env.production.local to use another Redis." >&2
+      echo "ERROR: Memorystore is not set up (no secret app-redis-ca-cert). Run scripts/gcp-setup.sh first. To use another Redis," >&2
+      echo "  set REDIS_URL in .env.production.local before that." >&2
       exit 1
     fi
   fi

@@ -46,7 +46,7 @@ beforeEach(() => {
     path.join(root, '.env.production.local'),
     [
       'PROJECT_ID=proj-1', 'REGION=r1', 'DATABASE_URL=postgres://u:p@h/db', 'DIRECT_URL=postgres://u:p@h/db',
-      'AUTH_SECRET=s', 'UPSTASH_EMAIL=a@example.com', 'UPSTASH_API_KEY=k', 'SEED_ADMIN_EMAIL=a@example.com',
+      'AUTH_SECRET=s', 'REDIS_URL=rediss://:x-hunter2@r.example.com:6379', 'SEED_ADMIN_EMAIL=a@example.com',
       'SEED_ADMIN_PASSWORD=pw', '',
     ].join('\n'),
   );
@@ -267,7 +267,7 @@ function setEnv(values: Record<string, string>) {
   const kept = readFileSync(file, 'utf8').split('\n').filter((l) => l && !(l.split('=')[0] in values));
   writeFileSync(file, [...kept, ...Object.entries(values).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`), ''].join('\n'));
 }
-const NO_UPSTASH = { UPSTASH_EMAIL: '', UPSTASH_API_KEY: '' };
+const MEMORYSTORE = { REDIS_URL: '' };
 const lines = (calls: string[][]) => calls.map((c) => c.join(' '));
 const serviceDeploy = (calls: string[][]) => calls.find((c) => c.slice(0, 2).join(' ') === 'run deploy');
 
@@ -275,7 +275,7 @@ describe('Redis on GCP (Issue #1601)', () => {
   const secrets = () => readFileSync(path.join(root, 'calls.log.secrets'), 'utf8');
 
   it('gcp-setup.sh creates Memorystore with a password and TLS and stores its address and CA, printing neither', () => {
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     const r = run('gcp-setup.sh');
     expect(r.status).toBe(0);
     const create = r.calls.find((c) => c.slice(0, 3).join(' ') === 'redis instances create')!;
@@ -287,7 +287,7 @@ describe('Redis on GCP (Issue #1601)', () => {
   });
 
   it('gcp-setup.sh reuses a ready instance and stops at one that is not ready or without a subnet', () => {
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     const created = (r: ReturnType<typeof run>) => lines(r.calls).some((c) => c.startsWith('redis instances create'));
     const ready = run('gcp-setup.sh', { FAKE_REDIS_STATE: 'READY' });
     expect([ready.status, created(ready)]).toEqual([0, false]);
@@ -299,8 +299,7 @@ describe('Redis on GCP (Issue #1601)', () => {
     expect(subnet.stderr).toContain('GCP_SUBNET');
   });
 
-  it('gcp-setup.sh uses the Redis that REDIS_URL names, even next to Upstash credentials', () => {
-    setEnv({ REDIS_URL: 'rediss://:x-hunter2@r.example.com:6379' });
+  it('gcp-setup.sh uses the Redis that REDIS_URL names', () => {
     const r = run('gcp-setup.sh');
     expect(r.status).toBe(0);
     expect(lines(r.calls).join('\n')).not.toMatch(/redis instances|redis\.googleapis/);
@@ -309,28 +308,25 @@ describe('Redis on GCP (Issue #1601)', () => {
   });
 
   it('gcp-setup.sh DRY_RUN prints the instance and creates nothing', () => {
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     const r = run('gcp-setup.sh', { DRY_RUN: 'true' });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('[DRY-RUN] gcloud redis instances create app-redis');
     expect(lines(r.calls).filter((c) => /^(redis|compute)/.test(c))).toEqual([]);
   });
 
-  it.each([
-    [{ REDIS_URL: 'redis://r.example.com:6379' }, 'REDIS_URL must start with rediss://'],
-    [{ UPSTASH_API_KEY: '' }, 'set both UPSTASH_EMAIL and UPSTASH_API_KEY'],
-  ])('refuses %j', (values, message) => {
-    setEnv(values as unknown as Record<string, string>);
+  it('refuses a REDIS_URL without TLS', () => {
+    setEnv({ REDIS_URL: 'redis://r.example.com:6379' });
     const r = run('gcp-setup.sh');
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(message);
+    expect(r.stderr).toContain('REDIS_URL must start with rediss://');
   });
 
   it('gcp-deploy.sh connects the service to the network of Memorystore and gives it the CA; other Redis need neither', () => {
-    const upstash = serviceDeploy(run('gcp-deploy.sh').calls)!.join(' ');
-    expect(upstash).toContain('REDIS_URL=app-redis-url:latest');
-    expect(upstash).not.toMatch(/REDIS_CA_CERT|--network/);
-    setEnv({ ...NO_UPSTASH, GCP_NETWORK: 'net', GCP_SUBNET: 'sub' });
+    const external = serviceDeploy(run('gcp-deploy.sh').calls)!.join(' ');
+    expect(external).toContain('REDIS_URL=app-redis-url:latest');
+    expect(external).not.toMatch(/REDIS_CA_CERT|--network/);
+    setEnv({ ...MEMORYSTORE, GCP_NETWORK: 'net', GCP_SUBNET: 'sub' });
     const r = run('gcp-deploy.sh');
     expect(r.status).toBe(0);
     const deploy = serviceDeploy(r.calls)!;
@@ -339,7 +335,7 @@ describe('Redis on GCP (Issue #1601)', () => {
   });
 
   it('gcp-deploy.sh stops before the build when Memorystore was not set up', () => {
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     const r = run('gcp-deploy.sh', { FAKE_NO_SECRET: '1' });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('Run scripts/gcp-setup.sh first');
@@ -353,24 +349,24 @@ describe('Redis on GCP (Issue #1601)', () => {
     expect(at).toBeGreaterThan(all.findIndex((c) => c.startsWith('run deploy')));
     // Not one with another label or none, and not while it is in use.
     expect(lines(run('gcp-deploy.sh', { FAKE_REDIS: 'other' }).calls).join()).not.toContain('redis instances delete');
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     expect(lines(run('gcp-deploy.sh', { FAKE_REDIS: 'app' }).calls).join()).not.toContain('redis instances delete');
   });
 
   it('gcp-teardown.sh deletes Memorystore before the project, after both confirmations', () => {
-    setEnv(NO_UPSTASH);
+    setEnv(MEMORYSTORE);
     const deletes = (input: string, env = {}) => lines(run('gcp-teardown.sh', env, input).calls).filter((c) => c.includes(' delete '));
     expect(deletes('yes\nproj-1\n', { FAKE_REDIS: 'x' })).toEqual(['redis instances delete app-redis --region=r1 --quiet', 'projects delete proj-1 --quiet']);
     expect(deletes('yes\nproj-1\n')).toEqual(['projects delete proj-1 --quiet']);
     expect(deletes('yes\nother\n', { FAKE_REDIS: 'x' })).toEqual([]);
   });
 
-  it('gcp-teardown.sh leaves the Upstash database, which other deployments share', () => {
-    fake('curl', LOG_CALL);
+  it('gcp-teardown.sh leaves the Redis that REDIS_URL names', () => {
     const r = run('gcp-teardown.sh', {}, 'yes\nproj-1\n');
     expect(r.status).toBe(0);
-    expect(r.calls.filter((c) => c[0] === 'curl')).toEqual([]);
-    expect(r.stdout).toContain('Upstash database app-redis is not deleted');
+    expect(r.stdout).toContain('The Redis that REDIS_URL names is not deleted');
+    expect(r.stdout).not.toContain('hunter2');
+    expect(lines(r.calls).join()).not.toContain('redis instances delete');
     expect(lines(r.calls)).toContain('projects delete proj-1 --quiet');
   });
 });
@@ -381,7 +377,7 @@ describe('gcp-deploy.sh scheduled tasks (Issue #1602)', () => {
 
   it('creates the Job and its schedule with the image, identity and secrets of the deployment', () => {
     fake('docker', LOG_CALL);
-    setEnv({ ...SCHEDULE, ...NO_UPSTASH, STATEMENT_TIMEOUT_MS: '0' });
+    setEnv({ ...SCHEDULE, ...MEMORYSTORE, STATEMENT_TIMEOUT_MS: '0' });
     const r = run('gcp-deploy.sh');
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
@@ -417,7 +413,7 @@ describe('gcp-deploy.sh scheduled tasks (Issue #1602)', () => {
   });
 
   it('DRY_RUN prints the Job and changes nothing', () => {
-    setEnv({ ...SCHEDULE, ...NO_UPSTASH });
+    setEnv({ ...SCHEDULE, ...MEMORYSTORE });
     const r = run('gcp-deploy.sh', { DRY_RUN: 'true' });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/\[DRY-RUN\] gcloud run jobs create task-runner /);

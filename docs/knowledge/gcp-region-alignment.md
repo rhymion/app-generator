@@ -39,7 +39,5 @@ to the GCP path is a natural follow-up, not yet implemented.
 
 ## What this does not cover
 
-Memorystore is created in `REGION`. For Upstash, `UPSTASH_PRIMARY_REGION` is a separate setting with its own default
-(`ap-northeast-1`) in `scripts/gcp-env.sh` — align it the same way against
-wherever the Upstash instance actually lives, independently of the
-Cloud Run/database pair above.
+Memorystore is created in `REGION`. The region of a Redis that `REDIS_URL` names is chosen where that
+Redis is created; pick one close to `REGION`.
