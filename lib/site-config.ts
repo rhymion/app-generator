@@ -185,7 +185,7 @@ export const siteConfig = {
    * Text shown in the site footer. NEXT_PUBLIC_APP_COPYRIGHT is baked in at
    * build time, same as NEXT_PUBLIC_APP_TITLE above.
    */
-  copyright: process.env.NEXT_PUBLIC_APP_COPYRIGHT || "Copyright © 2026 Rhymion Labs. All Rights Reserved.",
+  copyright: process.env.NEXT_PUBLIC_APP_COPYRIGHT || "Copyright © 2026 Rhymion Labs Inc. All Rights Reserved.",
 };
 
 // ─── Theme (Tailwind classes) ─────────────────────────────────────────────────
