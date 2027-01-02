@@ -3,7 +3,7 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
-## [Unreleased]
+## [9.2.1] - 2027-01-03
 
 ### Added
 - **The mobile home screen shows the user's sections** (Issue #1617), the ones `x-home` declares, and a fixed Home tab in the footer leads back to
@@ -17,7 +17,7 @@ and this project adheres to Semantic Versioning (https://semver.org/).
   foreign key was always labelled by `name`, and `generate-code` failed when the child has no `name` column.
 - **The iOS build of the mobile app no longer fails in `react-native-worklets`** (Issue #1614): the template pins it, `react-native-reanimated` and
   `react-native-gesture-handler` at the versions Expo 58 expects, and `npm run check:mobile-dependencies` also checks packages installed only
-  as peers. Not confirmed with a device build. **Action:** run `generate-code`, then `npm install` in `mobile/`.
+  as peers. **Action:** run `generate-code`, then `npm install` in `mobile/`.
 
 ## [9.2.0] - 2027-01-01
 Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
