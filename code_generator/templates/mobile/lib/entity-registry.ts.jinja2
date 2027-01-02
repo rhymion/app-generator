@@ -1,5 +1,6 @@
 // Generated: the entities that have native list / detail / form screens.
 import type { ComponentType } from 'react';
+import type { FieldSpec } from '@/lib/entity-http';
 import { AuditLogList } from '@/components/audit_log/List';
 import { AuditLogView } from '@/components/audit_log/View';
 {% if has_scheduled_tasks %}
@@ -7,6 +8,7 @@ import { ScheduledTaskRunList } from '@/components/scheduled_task_run/List';
 {% endif %}
 {% for e in entities %}
 import { {{ e.pascal }}List } from '@/components/{{ e.name }}/List';
+import { {{ e.name | upper }}_LIST_KEYS, {{ e.name | upper }}_QUERY_FIELDS } from '@/lib/{{ e.name }}/mobile_client';
 {% if e.can_view %}
 import { {{ e.pascal }}FormView } from '@/components/{{ e.name }}/FormView';
 {% endif %}
@@ -15,11 +17,16 @@ import { {{ e.pascal }}FormUpsert } from '@/components/{{ e.name }}/FormUpsert';
 {% endif %}
 {% endfor %}
 
+/** The columns of an entity's list rows; the first key is the row's title. */
+export type EntityColumns = { fields: FieldSpec[]; keys: string[] };
+
 export type EntityScreens = {
   title: string;
   List: ComponentType;
   View: ComponentType<{ id: string }> | null;
   Form: ComponentType<{ id?: string }> | null;
+  /** Null for a built-in screen, which the home screen never lists. */
+  columns: EntityColumns | null;
 };
 
 export const ENTITY_SCREENS: Record<string, EntityScreens> = {
@@ -29,6 +36,7 @@ export const ENTITY_SCREENS: Record<string, EntityScreens> = {
     List: AuditLogList,
     View: AuditLogView,
     Form: null,
+    columns: null,
   },
 {% if has_scheduled_tasks %}
   // Built-in (not a schema entity), present when the schema declares a scheduled task.
@@ -37,6 +45,7 @@ export const ENTITY_SCREENS: Record<string, EntityScreens> = {
     List: ScheduledTaskRunList,
     View: null,
     Form: null,
+    columns: null,
   },
 {% endif %}
 {% for e in entities %}
@@ -45,6 +54,7 @@ export const ENTITY_SCREENS: Record<string, EntityScreens> = {
     List: {{ e.pascal }}List,
     View: {% if e.can_view %}{{ e.pascal }}FormView{% else %}null{% endif %},
     Form: {% if e.can_new or e.can_edit %}{{ e.pascal }}FormUpsert{% else %}null{% endif %},
+    columns: { fields: {{ e.name | upper }}_QUERY_FIELDS, keys: {{ e.name | upper }}_LIST_KEYS },
   },
 {% endfor %}
 };

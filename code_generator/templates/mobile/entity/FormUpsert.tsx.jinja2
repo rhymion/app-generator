@@ -14,7 +14,7 @@ import {
   upsert{{ pascal }},
   {{ const_name }}_FIELDS as BASE_FIELDS,
 } from '@/lib/{{ name }}/mobile_client';
-import { FieldInput, toFieldState, type FieldValueState } from '@/components/native/FieldInput';
+import { FieldInput, {% if read_only_lists %}RelationValue, {% endif %}toFieldState, type FieldValueState } from '@/components/native/FieldInput';
 {% if row_fields %}
 import { firstMissingRowField, type ChildRowState } from '@/lib/entity-http';
 {% endif %}
@@ -64,6 +64,12 @@ const CREATE_FORMS: Record<string, ComponentType<InlineCreateProps>> = {
 {% endfor %}
 };
 {% endif %}
+{% if read_only_lists %}
+
+// The records of an independent child are written on their own screens; the edit form only lists them.
+const FORM_FIELDS = BASE_FIELDS.filter((spec) => !spec.readOnlyList);
+const LIST_FIELDS = BASE_FIELDS.filter((spec) => spec.readOnlyList);
+{% endif %}
 
 type Props = {
   id?: string;
@@ -80,9 +86,12 @@ type Props = {
  */
 export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
   const isEdit = Boolean(id);
-  const { t, terr, tmsg } = useMessages();
+  const { t, tl, terr, tmsg } = useMessages();
   // Field labels in the current language; the English titles where the dictionary has no word.
-  const FIELDS = useLocalizedFields(BASE_FIELDS);
+  const FIELDS = useLocalizedFields({{ 'FORM_FIELDS' if read_only_lists else 'BASE_FIELDS' }});
+{% if read_only_lists %}
+  const LISTS = useLocalizedFields(LIST_FIELDS);
+{% endif %}
   const [values, setValues] = useState<Record<string, FieldValueState>>(() =>
     Object.fromEntries(FIELDS.map((spec) => [spec.key, toFieldState(spec, null)])),
   );
@@ -100,9 +109,12 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
   const [permissions, setPermissions] = useState<ModelPermissions | undefined>(undefined);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [busy, setBusy] = useState(false);
-{% if custom_components.edit %}
-  // The saved record the edit components receive (`null` on the create form), and a counter their `reload` bumps.
+{% if custom_components.edit or read_only_lists %}
+  // The saved record (`null` on the create form): what the edit components receive and the read-only lists show.
   const [record, setRecord] = useState<{ id: string } & Record<string, unknown> | null>(null);
+{% endif %}
+{% if custom_components.edit %}
+  // A counter the edit components' `reload` bumps.
   const [reloads, setReloads] = useState(0);
 {% endif %}
 {% if custom_fields | selectattr('custom.upsert') | list %}
@@ -149,7 +161,7 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
             return;
           }
           setValues(Object.fromEntries(FIELDS.map((spec) => [spec.key, toFieldState(spec, record[spec.key])])));
-{% if custom_components.edit %}
+{% if custom_components.edit or read_only_lists %}
           setRecord(record);
 {% endif %}
 {% if custom_fields | selectattr('custom.upsert') | list %}
@@ -283,6 +295,9 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
 
   return (
     <ScrollView style={styles.container} testID={isEdit ? 'form-edit-{{ name }}' : 'form-new-{{ name }}'}>
+      <Text style={styles.title} accessibilityRole="header" testID="form-title">
+        {t(isEdit ? 'Common.editEntity' : 'Common.addEntity', { entity: tl({{ title_key | tojson }}, {{ title | tojson }}) })}
+      </Text>
       {FIELDS.map((spec) => {% if custom_fields | selectattr('custom.upsert') | list %}CUSTOM_UPSERT[spec.key] ? createElement(CUSTOM_UPSERT[spec.key], {
         key: spec.key,
         value: values[spec.key] as string | boolean,
@@ -306,6 +321,15 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
 {% endif %}
         />
       ))}
+{% if read_only_lists %}
+      {/* As on the Web, the edit form lists them and the create form does not. */}
+      {record ? LISTS.map((spec) => (
+        <View key={spec.key} style={styles.list}>
+          <Text style={styles.listLabel}>{spec.label}</Text>
+          <RelationValue spec={spec} record={record} translate={t} testID={`form-list-${spec.key}`} />
+        </View>
+      )) : null}
+{% endif %}
 {% if attachments and attachments.can_edit %}
       {isEdit ? <AttachmentList types={ATTACHMENT_TYPES} items={bridgeItems} onChange={(next) => { setBridgeError(null); setBridgeItems(next); }} disabled={busy} error={bridgeError} /> : null}
 {% endif %}
@@ -336,6 +360,11 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
+  title: { fontSize: 20, fontWeight: '600', marginBottom: 12 },
+{% if read_only_lists %}
+  list: { marginBottom: 14, gap: 2 },
+  listLabel: { fontSize: 13, fontWeight: '600', color: '#374151' },
+{% endif %}
   error: { color: '#b91c1c', marginVertical: 8 },
   actions: { flexDirection: 'row', gap: 12, marginTop: 8, marginBottom: 24 },
   primary: { backgroundColor: '#2563eb', borderRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },

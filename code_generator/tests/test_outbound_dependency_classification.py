@@ -99,9 +99,12 @@ NOT_OUTBOUND = {
     'expo-status-bar': 'mobile: status bar styling',
     'expo-web-browser': "mobile: opens the Stripe checkout page the app's own API returned (the Stripe row)",
     'react-native': 'mobile: UI runtime',
+    'react-native-gesture-handler': 'mobile: touch gestures (a peer of the navigation packages)',
+    'react-native-reanimated': 'mobile: animations (a peer of the navigation packages)',
     'react-native-safe-area-context': 'mobile: layout',
     'react-native-screens': 'mobile: navigation screens',
     'react-native-web': 'mobile: web rendering of the mobile UI',
+    'react-native-worklets': 'mobile: runtime of react-native-reanimated',
 }
 
 # Hard-coded host -> the service name in the outbound table.

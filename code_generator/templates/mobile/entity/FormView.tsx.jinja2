@@ -66,9 +66,10 @@ const REACTION_TYPES: string[] = {{ reaction_types_json }};
 {% endif %}
 
 export function {{ pascal }}FormView({ id }: { id: string }) {
-  const { t, {% if can_delete %}tl, {% endif %}terr{% if has_form_hook %}, tmsg{% endif %} } = useMessages();
+  const { t, tl, terr{% if has_form_hook %}, tmsg{% endif %} } = useMessages();
   // Field labels in the current language; the English titles where the dictionary has no word.
   const FIELDS = useLocalizedFields(BASE_FIELDS);
+  const entityTitle = tl({{ title_key | tojson }}, {{ title | tojson }});
   const [record, setRecord] = useState<{{ pascal }} | null>(null);
   const [permissions, setPermissions] = useState<ModelPermissions | undefined>(undefined);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
@@ -134,6 +135,7 @@ export function {{ pascal }}FormView({ id }: { id: string }) {
         <Pressable onPress={() => router.replace('/entity/{{ name }}' as never)} testID="view-back">
           <Text style={styles.link}>{t('Common.goBack')}</Text>
         </Pressable>
+        <Text style={styles.title} accessibilityRole="header" testID="view-title">{entityTitle}</Text>
       </View>
       {FIELDS.filter((spec) => !spec.writeOnly).map((spec) => {% if custom_fields | selectattr('custom.view') | list %}CUSTOM_VIEW[spec.key] ? createElement(CUSTOM_VIEW[spec.key], { key: spec.key, value: record[spec.key] }) : {% endif %}(
         <View key={spec.key} style={styles.field}>
@@ -215,7 +217,7 @@ export function {{ pascal }}FormView({ id }: { id: string }) {
 {% if can_delete %}
       {confirming ? (
         <View style={styles.confirm} testID="view-delete-confirm">
-          <Text>{t('Common.deleteMessage', { entity: tl({{ title_key | tojson }}, {{ title | tojson }}) })}</Text>
+          <Text>{t('Common.deleteMessage', { entity: entityTitle })}</Text>
           <View style={styles.actions}>
             <Pressable style={styles.danger} onPress={confirmDelete} testID="view-delete-confirm-yes">
               <Text style={styles.primaryText}>{t('Common.delete')}</Text>
@@ -233,7 +235,8 @@ export function {{ pascal }}FormView({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
-  titleRow: { marginBottom: 12 },
+  titleRow: { marginBottom: 12, gap: 8 },
+  title: { fontSize: 20, fontWeight: '600' },
   link: { color: '#2563eb' },
   field: { marginBottom: 14, gap: 2 },
   label: { fontSize: 13, fontWeight: '600', color: '#374151' },

@@ -7,17 +7,10 @@ import AppStack from '@/components/ui/AppStack';
 import AppText from '@/components/ui/AppText';
 import type { HomeListRenderer } from '@/components/home/lists';
 import type { SectionEntity } from '@/lib/home/sections';
+import { hiddenCount, visibleEntities } from '@/lib/home/visible';
 
 function toCamel(name: string): string {
   return name.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
-}
-
-/** How many records of the section the user cannot see in the list. */
-export function hiddenCount(item: SectionEntity): number {
-  const { data } = item;
-  const candidates = data.candidateCount ?? 0;
-  if (!data.readable) return candidates;
-  return Math.max(0, candidates - data.page.total);
 }
 
 export default async function RecordSection({
@@ -30,7 +23,7 @@ export default async function RecordSection({
   lists: Record<string, HomeListRenderer>;
 }) {
   const [t, te] = await Promise.all([getTranslations('Home'), getTranslations('EntityLabel')]);
-  const shown = entities.filter((item) => (item.data.readable && item.data.page.total > 0) || hiddenCount(item) > 0);
+  const shown = visibleEntities(entities);
   if (shown.length === 0) return <AppText variant="body2">{t('empty')}</AppText>;
   return (
     <AppStack spacing={2}>

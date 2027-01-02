@@ -25,8 +25,9 @@ test.describe('Server unreachable', () => {
     await page.getByTestId('login-submit').click();
     await expect(page.getByTestId('footer-bar')).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId('nav-load-failed')).toContainText('Could not load the menu');
-    // Fail closed: only the fixed search tab remains, no schema-driven tab appears.
-    await expect(page.getByTestId('footer-bar').locator('[data-testid^="footer-tab-"]')).toHaveCount(1);
+    // Fail closed: only the fixed Home and search tabs remain, no schema-driven tab appears.
+    await expect(page.getByTestId('footer-bar').locator('[data-testid^="footer-tab-"]')).toHaveCount(2);
+    await expect(page.getByTestId('footer-tab-home')).toBeVisible();
     await expect(page.getByTestId('footer-tab-search')).toBeVisible();
   });
 

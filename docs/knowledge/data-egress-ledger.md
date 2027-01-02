@@ -69,6 +69,7 @@ that project).
 | Personal data | `GET /api/audit_log/[id]` | hand-written | One audit log row, as above. |
 | Personal data | `GET /api/mention/users` | OpenAPI | Search the users the caller may @-mention in a comment |
 | Personal data | `GET /api/mobile/auth/sessions` | hand-written | The caller's own mobile sessions with device names. |
+| Personal data | `GET /api/mobile/home` | hand-written | The caller's own home sections - their name, roles and organizations, and the records the sections list, within the caller's read permissions. |
 | Personal data | `GET /api/setting/options` | OpenAPI | Search or look up setting records for a relation picker |
 | Personal data | `GET /api/setting/{id}` | OpenAPI | Get a setting by id |
 | Personal data | `GET /api/user` | OpenAPI | List user |
@@ -91,6 +92,7 @@ that project).
 | Business data | `GET /api/dashboard/export` | OpenAPI | Export dashboard as CSV |
 | Business data | `GET /api/dashboard/options` | OpenAPI | Search or look up dashboard records for a relation picker |
 | Business data | `GET /api/dashboard/{id}` | OpenAPI | Get a dashboard by id |
+| Business data | `GET /api/mobile/home` | hand-written | The caller's own home sections - their name, roles and organizations, and the records the sections list, within the caller's read permissions. |
 | Business data | `GET /api/notifications` | hand-written | The caller's own notifications (title, link, record type and id). |
 | Business data | `GET /api/organization` | OpenAPI | List organization |
 | Business data | `GET /api/organization/export` | OpenAPI | Export organization as CSV |

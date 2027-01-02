@@ -63,6 +63,7 @@ test.describe('Audit log screens', () => {
     await expect(page.getByTestId('list-cell-audit-1-action')).toHaveText('UPDATE');
     await page.getByTestId('list-row-audit-1').click();
     await expect(page.getByTestId('view-audit_log')).toBeVisible();
+    await expect(page.getByTestId('view-title')).toHaveText('Audit Log');
     await expect(page.getByTestId('view-field-action')).toHaveText('UPDATE');
     await expect(page.getByTestId('view-field-target_table')).toHaveText('role');
     await expect(page.getByTestId('view-field-actor_user')).toHaveText('Admin');

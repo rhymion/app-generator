@@ -40,7 +40,9 @@ describe('editable list child with a nullable link', () => {
     cy.visit(`/en/lc_edit_parent/view/${parentId}`);
     cy.contains('Edit Kid Edit Parent').should('be.visible');
     cy.contains('Sib A').should('be.visible');
+    // The edit form shows the same label (Issue #1619).
     cy.visit(`/en/lc_edit_parent/edit/${parentId}`);
+    cy.contains('li', 'Edit Kid Edit Parent').should('be.visible');
     cy.contains('Sib A').should('be.visible');
   });
 
@@ -108,7 +110,8 @@ describe('editable list child with a nullable link', () => {
       cy.get('.MuiAutocomplete-popper').should('be.visible');
       cy.get('.MuiAutocomplete-popper').should('not.contain', 'Edit Kid');
       cy.get('div[role="dialog"]').find('input').clear().type('Free Kid');
-      cy.get('.MuiAutocomplete-popper li').contains('Free Kid').should('be.visible');
+      // A candidate carries the declared label too: its name and its second FK's name.
+      cy.get('.MuiAutocomplete-popper li').contains('Free Kid Edit Parent').should('be.visible');
     });
 
     it('is rejected by the REST route on update and on create, and stays with its parent', () => {

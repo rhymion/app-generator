@@ -53,7 +53,8 @@ embeds in `mobile/lib/nav.ts`. It mirrors `lib/nav-tree.ts` `buildRootTree`.
 
 | Desktop sidebar | Mobile |
 |---|---|
-| Flat (ungrouped) entity links, in order | One footer tab each, first |
+| Home link | The fixed **Home** tab, first |
+| Flat (ungrouped) entity links, in order | One footer tab each, after Home |
 | Top-level groups, sorted by `order` | One footer tab each, after the flat tabs |
 | A group's sub-groups and entity links | Rows on the main screen after tapping the group's tab |
 | Nested group (up to `MAX_NAV_DEPTH`, 8) | One more pushed screen per level; the same screen serves every depth |
@@ -63,7 +64,10 @@ embeds in `mobile/lib/nav.ts`. It mirrors `lib/nav-tree.ts` `buildRootTree`.
 Footer tabs show the icon with a small label below. The bar scrolls horizontally, so every tab stays
 reachable however many there are; none is dropped or truncated. A fixed **Search** tab is appended after
 the schema-driven tabs when the app generates a search route (`app/api/search`); it is not tied to any
-entity's `x-nav`.
+entity's `x-nav`. The fixed **Home** tab (`HOME_TAB`) comes first and is there even when the menu could not be loaded.
+
+The highlighted tab is read from the current path (`activeTabKey()` in `lib/nav-tree.ts`), not remembered from the last press, so
+it is right after the back action, a link to a record and a reload: a record's screens light the tab that holds its entity.
 
 The Search screen calls `GET /api/search`. A result opens the record's detail screen (`/entity/<name>/<id>`)
 when the entity has one, the entity's list when it has screens but no detail screen, and nothing when it has
@@ -96,11 +100,26 @@ without an icon uses `folder`. Both defaults are constants in `mobile_nav.py`
 ### Labels and language
 
 Labels come from the same derivation as the sidebar (`to_title_case` of the entity or group name) and,
-per locale, from `messages/<locale>.json` (`Nav.groups.<slug>`, `Nav.<camelCaseEntity>`). The fixed Search tab
-reads `Nav.search` when a project defines it, else `Common.search`, the word every locale file has. The language
+per locale, from `messages/<locale>.json` (`Nav.groups.<slug>`, `Nav.<camelCaseEntity>`). The fixed Home tab
+reads `Nav.home`; the fixed Search tab reads `Nav.search` when a project defines it, else `Common.search`, the word every locale file has. The language
 button in the header cycles through the locales found in `messages/`; the choice is stored on the device.
 The entity screens follow the same choice for entity and field names (see
 [Field and entity names](#field-and-entity-names)).
+
+## Home screen
+
+`/` shows the signed-in user the sections `x-home` declares, in order, like the Web top page ([home-page.md](home-page.md)).
+`GET /api/mobile/home` decides what they hold; the screen reads it again each time it is opened.
+
+- **Profile:** the user's roles and organizations, each a link to its detail screen.
+- **Record sections:** the entities with records, each with its list screen's columns (`columns` in `lib/entity-registry.ts`). A row
+  opens the record's detail screen, or the entity's list when it has no detail screen. A section longer than the page size shows
+  `10 / 45` behind the entity name. An entity without native screens is named and marked "Not available in the app".
+- Records the user cannot read are only counted (`Home.hiddenRecords`).
+- The saved page size and period apply. They are changed on the Web only.
+
+All text comes from the `Home` messages. `lib/message-format.ts` fills in `{name}` arguments and `{count, plural, ...}`; other ICU
+forms (`select`, dates) are not supported in the app and stay as written.
 
 ## Header
 
@@ -161,8 +180,8 @@ the server stores the string as is. In the default
 schema `approval_flow` (`entity_name`) and `permission` (`name`) qualify.
 
 An entity is left on the placeholder screen when it has no REST routes or no list screen, declares a
-child that is neither a picker nor an [editable child collection](#child-rows) (an independent child with its own screens,
-or a row with a field the row editor cannot draw), a one-to-one bridge other than the ones to `approvable` (with `ApprovalSection`), `commentable` and `attachable` (with `AttachmentSection`), an `ApprovalSection` or `AttachmentSection` component without its bridge, virtual
+child that is neither a picker, an [editable child collection](#child-rows) nor an [independent child list](#independent-child-lists)
+(the reason names the child; a row field the row editor cannot draw is named too), a one-to-one bridge other than the ones to `approvable` (with `ApprovalSection`), `commentable` and `attachable` (with `AttachmentSection`), an `ApprovalSection` or `AttachmentSection` component without its bridge, virtual
 columns, `x-splittable` without the approval section, a state machine, edit/delete
 guards without an approval or `x-self-only`, relates to an entity that has no
 REST routes. A URL column (`format: uri`, including `x-uri-kind: image` and `file`) is not a reason: the app draws it as a plain text input that takes a pasted URL and has no file upload path (a file that needs uploading is a `type: direct` attachment FK). Hand-written components
@@ -607,7 +626,9 @@ Field labels and entity names come from the same dictionary words the Web screen
 `generators_i18n._collect_field_keys` writes the keys) next to its English `label`, and the entity carries
 `EntityLabel.<camelCase>`. The screens resolve them through `mobile/lib/messages.ts`: `useLocalizedFields()` gives the
 list, detail and form screens (and the split section) their field specs with each label in the current language,
-child-row fields included, and `tl(key, fallback)` gives the entity name on the list title and the delete confirmation.
+child-row fields included, and `tl(key, fallback)` gives the entity name on the list title, the delete confirmation and the headings:
+the detail screen (`view-title`, the entity name) and the form (`form-title`, `Common.addEntity` or `Common.editEntity`). A form opened by
+`x-create-inline` keeps its heading, because its modal covers the hosting form.
 A word the dictionary does not have falls back to the English title. `generate-code` bundles exactly the `Fields` and
 `EntityLabel` words the screens use (`mobile_label_keys()` in `generate.py`); for a fixture or a new entity the
 non-English files hold the English placeholder until someone translates it (the build log lists those keys). Option
@@ -647,13 +668,30 @@ without `x-outputType`) is drawn as a row editor, so the parent keeps its native
   Everything else is checked by the server, as for the Web grid.
 - **Detail.** The collection is listed read-only, one line per row (`Field: value, Field: value`), with a relation shown
   by its label.
-- **Not covered.** A child that is independent (it has its own screens and writes itself), a many-to-many without
-  `x-outputType: list`, a `list` child that is not a many-to-many (such as a self-referencing `children` list) and a row
+- **Not covered.** A child that is independent (it has its own screens and writes itself) and declared without `x-outputType: list`, a many-to-many without
+  `x-outputType: list`, a `list` child with a required foreign key and no write pages of its own, and a row
   field the editor cannot draw (entity select, custom upsert component) keep the entity on the placeholder
   screen; the generation log names the property and, for a row field, the field.
 
 The fixture entity is `mobile_invoice` (`lines`: text, number, enum with a default, date and a required foreign key);
 `mobile/e2e/child-rows.spec.ts` creates, edits (keeping, changing, removing and adding rows) and reloads it.
+
+## Independent child lists
+
+A one-to-many `x-outputType: list` child that has its own new / edit / delete pages and a required foreign key to the parent
+(`category.articles`) is written only through its own screens. As on the Web, the parent shows it read-only (Issue #1615).
+
+- **Detail.** Each record is shown by the `labelField` of the parent's `x-relationships` entry (`name` without one) and
+  links to its own detail screen when it has one, as in [Related records](#related-records). `GET /api/<parent>/<id>` already
+  returned the records. Like the Web detail page, it lists them without checking the read permission for the child entity.
+- **Form.** The edit form lists the records below the fields, and the new form does not, as on the Web. They are plain text there,
+  not links: leaving the form would drop what was typed. The field carries `readOnlyList: true` and `readonly: true`, so it is never in
+  the request body.
+- **Optional foreign key.** When the child's foreign key is nullable, records can exist without the parent, so the forms attach and
+  detach them with a [picker](#relation-pickers), as the Web form does.
+- **Not covered.** A file list (`x-fileType`) keeps the placeholder.
+
+The fixture entity is `mobile_category` (`mobile_tickets`, required; `mobile_articles`, optional); `mobile/e2e/independent-child-list.spec.ts` covers it.
 
 ## Audit log
 
@@ -758,8 +796,8 @@ schema's tabs and the entity specs need the fixture entities:
 
 | Mode | Schema of the copy | Specs | Tests |
 |------|--------------------|-------|-------|
-| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 116 |
-| `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header` (5 specs) | 17 |
+| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields`, `independent-child-list` (15 specs) | 123 |
+| `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header`, `home`, `network-failure`, `search` (8 specs) | 28 |
 | `scheduled` | default plus `code_generator/tests/fixtures/scheduled_task_e2e_gate/`, the test user holds the `ScheduledTaskRunner` role | `scheduled-task` (1 spec) | 6 |
 
 ```bash
@@ -821,7 +859,7 @@ headers), so the browser blocks the sign-in request and the navigation lookup.
 
 When the server cannot be reached (server down, device offline, or a request the browser blocked), the sign-in screen
 shows "Could not reach the server" instead of an error screen. When only the navigation lookup (`GET /api/mobile/nav`)
-fails, the footer shows only the fixed Search tab plus a notice that the menu could not be loaded (`nav-load-failed`).
+fails, the footer shows only the fixed Home and Search tabs plus a notice that the menu could not be loaded (`nav-load-failed`).
 The footer stays fail-closed in that case: the notice explains the empty footer, it does not reveal anything. An empty
 footer with that notice is a connection problem, not missing permissions. `mobile/e2e/network-failure.spec.ts` covers
 these screens.
@@ -850,6 +888,8 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
   (`mobile_step.children`: free records offered, a record owned elsewhere, the record itself and its ancestors
   not offered, the changed set sent as `children_ids`), and the organization picker offering
   only organizations the user belongs to. The fixture mode seeds the records it needs.
+- `mobile/e2e/independent-child-list.spec.ts` covers the read-only child list (the composite label, the links, the edit form, an edit that
+  does not send the list and leaves its records, a new record) and a list over an optional foreign key (attach and detach).
 - `mobile/e2e/inline-create-checkout.spec.ts` covers *Create new* (the target form in a modal, the new record
   selected, the hosting form's values kept, cancel, the target's validation, no control without the
   server's create flag or without the key) and the checkout (the hosted URL opened after the save, the
@@ -899,6 +939,8 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
 - `mobile/scripts/real-browser-verify.js` is the reusable real-browser check. It selects a preset with
   `FLOW_TYPE` (`assert`, `drill`); a new need adds a preset instead of a new script. Never launch
   Chromium with `--disable-web-security` — it hides the CORS-class gaps this check exists to catch.
+- `mobile/e2e/home.spec.ts` (default schema) covers the home screen (the real route, records, an entity without screens, unreadable
+  records, the language, a failed request) and the Home tab with its highlight; `approval-actions.spec.ts` covers the approval inbox there.
 - `mobile/e2e/audit-log.spec.ts` (default schema) covers the Audit Log link under Administration, the real
   list route answering 200 to the mobile access token, paging with the newest-first sort, the detail with its metadata and no edit or delete action,
   a missing entry, a link hidden by the nav route and a refused request.
@@ -910,7 +952,7 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
   descriptions, the *Create new* wiring and the checkout flow, the attachment upload helpers and the two attachment
   routes, that the screens and pickers call the shared modules and the options route, the REST client
   and the React version the shared hooks need.
-- `cypress/e2e/api/mobile_auth.cy.ts`, `mobile_nav.cy.ts` and `mobile_permissions.cy.ts` cover the REST routes.
+- `cypress/e2e/api/mobile_auth.cy.ts`, `mobile_nav.cy.ts`, `mobile_home.cy.ts` and `mobile_permissions.cy.ts` cover the REST routes.
 
 The suite runs the web bundle, not native rendering, so native-only behavior (secure storage prompts,
 the biometric lock, native icon fonts) is not exercised by it. `npm run test:e2e:mobile:pw` is a path-triggered
@@ -994,11 +1036,19 @@ undecided. See [dependency-and-resource-controls.md](dependency-and-resource-con
 React Native, Expo and the native modules work only as one tested set; Expo publishes which versions belong together. Issue #1603 showed
 what happens otherwise: `react-native` was fixed at 0.88.0 while `~` ranges let the Expo packages move on, and every iOS build crashed at
 start. The generator pins **exact** versions in `templates/mobile/package.json.jinja2` (Expo SDK 58: React 19.3, React Native 0.88.2,
-`expo-router` 58.1), so nothing moves by itself. `code_generator/tests/test_mobile_dependency_versions.py` refuses a range.
+`expo-router` 58.1), so no listed package moves by itself. `code_generator/tests/test_mobile_dependency_versions.py` refuses a range.
 
-- **Check:** `npm run check:mobile-dependencies` generates `mobile/` in a temporary copy and runs `npx expo install --check`, which asks
-  Expo for the current set. `.github/workflows/mobile-dependencies.yml` does the same every week, and on a pull request that changes
-  the versions. A failure means that Expo has published newer matching versions, or that one package does not fit.
+**Native packages that arrive as peer dependencies must be listed too.** `expo-router` and its dependencies name
+`react-native-gesture-handler`, `react-native-reanimated` and `react-native-worklets` as peers with open ranges, so npm installed the
+newest ones, and the iOS build failed on a `react-native-worklets` that Expo 58 does not support (Issue #1614). The template lists them
+although the app does not import them. Raise the three together: each `react-native-reanimated` accepts one minor version of
+`react-native-worklets`.
+
+- **Check:** `npm run check:mobile-dependencies` installs the template's packages in a temporary folder and runs `npx expo install --check`, which asks
+  Expo for the current set but reads only the packages the template lists. `scripts/check_mobile_installed_versions.py` then compares
+  every installed package with `node_modules/expo/bundledNativeModules.json`, so a package that is only a peer is reported too. `.github/workflows/mobile-dependencies.yml` does the same every week, and on a pull request that changes
+  the versions. A failure means that Expo has published newer matching versions, or that one package does not fit. If the second
+  check names a package that the template does not list, add it with the version Expo expects.
 - **Raise:** run `npx expo install --fix` in a generated `mobile/`, copy the versions of all packages into the template, run the check
   again, and build the app for iOS and Android. Never raise one package alone.
 - `@playwright/test` is not part of the SDK and is pinned separately.
@@ -1009,6 +1059,7 @@ start. The generator pins **exact** versions in `templates/mobile/package.json.j
   fields, the attachments of an `attachable` bridge, the approval section, the comment thread with its comment box and
   mentions, creating the referenced record in place, payment checkout and the insertion points for
   [hand-written components](#hand-written-components): child grids (an `x-bridge` child is one).
+- Changing the home screen's display settings (page size and period); the saved ones apply.
 - Submitting a record for approval (the "(re)submit" button). Resubmitting is a Server Action
   (`submit_for_approval.ts`) with no REST route, so the app has nothing to call.
 - The paid / waiting status of an `x-payment` record (no REST route exposes it).

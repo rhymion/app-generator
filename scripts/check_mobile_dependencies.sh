@@ -1,10 +1,12 @@
 #!/bin/bash
-# Says whether the package versions of the generated Expo app are the set Expo recommends (Issue #1603).
+# Says whether the package versions of the generated Expo app are the set Expo recommends (Issues #1603, #1614).
 #
 # Usage: npm run check:mobile-dependencies
 #
 # Renders code_generator/templates/mobile/package.json.jinja2 with every optional package switched on,
-# installs it in a temporary folder and runs `npx expo install --check`. Exit 0: no mismatch. Expo changes
+# installs it in a temporary folder and runs two checks: `npx expo install --check` for the packages the template
+# lists, and scripts/check_mobile_installed_versions.py for every installed one, which includes native packages
+# that are only peer dependencies. Exit 0: no mismatch. Expo changes
 # its recommendation without a change here, so this is a scheduled job and not a gate step
 # (.github/workflows/mobile-dependencies.yml). Needs network access.
 set -euo pipefail
@@ -30,8 +32,15 @@ PY
 
 cd "$WORK"
 npm install --ignore-scripts --no-audit --no-fund
+failed=0
 if ! CI=1 npx expo install --check; then
   echo "The versions in code_generator/templates/mobile/package.json.jinja2 differ from what Expo recommends." >&2
   echo "Raise the whole set together; see docs/knowledge/mobile-app.md (\"Package versions\")." >&2
-  exit 1
+  failed=1
 fi
+if ! python3 "$ROOT/scripts/check_mobile_installed_versions.py" "$WORK"; then
+  echo "List these packages in code_generator/templates/mobile/package.json.jinja2 with the version Expo expects;" >&2
+  echo "see docs/knowledge/mobile-app.md (\"Package versions\")." >&2
+  failed=1
+fi
+exit "$failed"

@@ -3,6 +3,22 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **The mobile home screen shows the user's sections** (Issue #1617), the ones `x-home` declares, and a fixed Home tab in the footer leads back to
+  it. See `docs/knowledge/mobile-app.md` ("Home screen").
+- **An entity that lists independent child records gets mobile screens** (Issue #1615): a one-to-many `x-outputType: list` child with its own
+  write pages is shown read-only on the detail screen, with links, and on the edit screen. `mobile/MOBILE_ENTITIES.md` now names the child that keeps an entity out.
+- **The mobile detail, edit and new screens are headed with the entity name** (Issue #1616).
+
+### Fixed
+- **The Web form labels an attached list by its declared `labelField`** (Issue #1619): a one-to-many `x-outputType: list` child with a nullable
+  foreign key was always labelled by `name`, and `generate-code` failed when the child has no `name` column.
+- **The iOS build of the mobile app no longer fails in `react-native-worklets`** (Issue #1614): the template pins it, `react-native-reanimated` and
+  `react-native-gesture-handler` at the versions Expo 58 expects, and `npm run check:mobile-dependencies` also checks packages installed only
+  as peers. Not confirmed with a device build. **Action:** run `generate-code`, then `npm install` in `mobile/`.
+
 ## [9.2.0] - 2027-01-01
 Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
 entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a

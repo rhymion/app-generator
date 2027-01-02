@@ -16,6 +16,8 @@ PATHS=(
   'code_generator/mobile_entities.py'                       # which entities get native screens
   'code_generator/mobile_nav.py'                            # footer tabs and drill-down
   'code_generator/mobile_release.py'                        # app.json / eas.json of x-generator.mobile
+  'app/api/mobile/home'                                     # the route behind the app's home screen
+  'lib/home'                                                # the sections that route loads
   'scripts/render_app_icon.mjs'                             # draws the app icon from NEXT_PUBLIC_APP_ICON
   'code_generator/generate.py'                              # renders the Expo project (the mobile target)
   'code_generator/validate.py'                              # x-generator.mobile validation

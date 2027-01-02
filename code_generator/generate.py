@@ -1078,6 +1078,7 @@ _MOBILE_STATIC_TEMPLATES = [
     ('lib/authz.ts.jinja2', 'lib/authz.ts'),
     ('lib/entity-http.ts.jinja2', 'lib/entity-http.ts'),
     ('lib/label-spec.ts.jinja2', 'lib/label-spec.ts'),
+    ('lib/message-format.ts.jinja2', 'lib/message-format.ts'),
     ('components/native/FieldInput.tsx.jinja2', 'components/native/FieldInput.tsx'),
     ('components/native/RelationPicker.tsx.jinja2', 'components/native/RelationPicker.tsx'),
     ('components/native/ApprovalSection.tsx.jinja2', 'components/native/ApprovalSection.tsx'),
@@ -1118,7 +1119,7 @@ _MOBILE_SCHEDULED_TASK_TEMPLATES = [
 ]
 
 # Namespaces of messages/<locale>.json the native entity screens read.
-_MOBILE_MESSAGE_NAMESPACES = ('Common', 'Errors', 'ValidationMessages', 'Payment', 'ReactionType', 'ApprovalRequestStatus', 'ScheduledTaskRun', 'Search')
+_MOBILE_MESSAGE_NAMESPACES = ('Common', 'Errors', 'ValidationMessages', 'Payment', 'ReactionType', 'ApprovalRequestStatus', 'ScheduledTaskRun', 'Search', 'Home')
 
 # Single keys of the namespaces too large to ship whole (`Fields` holds every field label, `EntityLabel`
 # every entity name): the comment thread, the approval section and the built-in audit log screens read these.
@@ -1239,6 +1240,8 @@ def _mobile_field_json(f: dict) -> dict:
         **({'relationName': f['relation_name'], 'bodyKey': f['body_key']} if f['kind'] == 'attachment' else {}),
         **({'createInline': True} if f.get('create_form') else {}),
         **({'viewLink': True} if f.get('view_link') else {}),
+        # An independent child list: shown on the detail and edit screens, never saved.
+        **({'readOnlyList': True} if f.get('read_only_list') else {}),
         # A hand-written component draws the field (upsert: the input, view: the detail display).
         **({'custom': f['custom']} if f.get('custom') else {}),
         **({'writeOnly': True} if f.get('write_only') else {}),
@@ -1286,6 +1289,8 @@ def generate_mobile_entity(spec: dict, ctx: dict, schema: dict, mobile_dir: Path
         'has_form_hook': has_form_hook,
         # Fields whose picker offers "Create new" (x-create-inline), each with its target's create form.
         'create_fields': [f for f in spec['fields'] if f.get('create_form')],
+        # Independent child lists: the edit form lists their records read-only.
+        'read_only_lists': [f for f in spec['fields'] if f.get('read_only_list')],
         # Direct attachment fields: the form keeps each field's attachment row, the detail screen links to the file.
         'attachment_fields': [f for f in spec['fields'] if f['kind'] == 'attachment'],
         # One-to-many child collections: the form checks each row's required fields before it sends the rows.
@@ -1421,6 +1426,7 @@ def write_easignore(output_dir: Path, enabled: bool) -> None:
 def generate_mobile_target(
     entities: list, schema: dict, output_dir: Path, env: Environment, has_search: bool,
     mobile_specs: list | None = None, has_mention: bool = False, search_entity_types: list | None = None,
+    home_entity_names: list | None = None,
 ) -> None:
     """Render the Expo Router mobile/ project (footer tabs + drill-down)."""
     release = mobile_settings(schema)
@@ -1433,6 +1439,8 @@ def generate_mobile_target(
         entities, schema, messages, include_audit_log=True, include_scheduled_tasks=has_scheduled_tasks,
     )
     search_label_keys = {t: to_camel_case(t) for t in search_entity_types or []}
+    # Entities the home screen (x-home) can list; one without native screens is still named there.
+    home_label_keys = {name: to_camel_case(name) for name in home_entity_names or []}
     label_keys = mobile_label_keys(mobile_specs or [])
     locales = sorted(messages) or ['en']
     if 'en' in locales:
@@ -1447,15 +1455,17 @@ def generate_mobile_target(
         **mobile_release.mobile_dependency_flags(release),
         'app_title_json': json.dumps(app_name),
         'tabs_json': json.dumps(nav['tabs'], indent=2, ensure_ascii=False),
+        'home_tab_json': json.dumps(nav['home_tab'], indent=2, ensure_ascii=False),
         'search_tab_json': json.dumps(nav['search_tab'], indent=2, ensure_ascii=False) if has_search else 'null',
         'locales_json': json.dumps(locales),
         'messages_json': _mobile_messages_json(
             messages,
-            tuple(sorted(set(label_keys['EntityLabel']) | set(search_label_keys.values()))),
+            tuple(sorted(set(label_keys['EntityLabel']) | set(search_label_keys.values()) | set(home_label_keys.values()))),
             label_keys['Fields'],
         ),
         # Search result entity type -> the EntityLabel key naming it on the result row.
         'search_labels_json': json.dumps(search_label_keys, indent=2),
+        'home_labels_json': json.dumps(home_label_keys, indent=2),
         'entities': mobile_specs or [],
         'has_scheduled_tasks': has_scheduled_tasks,
         'has_payment': any(spec.get('is_payment') for spec in mobile_specs or []),
@@ -4094,7 +4104,8 @@ def generate(schema_path: str, output_dir: str) -> None:
             print(f'  Mobile screens → mobile/ ({mobile_spec["name"]})')
         generate_mobile_target(entities, schema, out, env, has_search=bool(search_entities), mobile_specs=mobile_specs,
                                has_mention=_has_any_mention,
-                               search_entity_types=[e['entity_type'] for e in search_entities])
+                               search_entity_types=[e['entity_type'] for e in search_entities],
+                               home_entity_names=[e['parent'] for e in home_entities])
         for line in ineligible_log_lines(mobile_ineligible):
             print(line)
         _write(out / 'mobile' / 'MOBILE_ENTITIES.md', ineligible_note(mobile_ineligible))

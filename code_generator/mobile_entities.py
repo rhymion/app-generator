@@ -17,6 +17,8 @@ row's id, as the Web form does.
 A one-to-many child collection that the parent saves with its own record (the Web form's editable grid) is
 drawn as a row editor: each row has the child's own fields, the rows travel in the request body as the
 property array (`lines`), and the detail screen lists them.
+A one-to-many `x-outputType: list` child that is independent (it has its own screens and writes itself) is
+listed read-only on the detail and edit screens, as on the Web: the form never sends it.
 An entity with any other relation feature (other children, bridges, ...)
 keeps the placeholder screen. The exceptions are the approval bridge, the comment bridge and the
 polymorphic `attachable` bridge.
@@ -190,6 +192,26 @@ def _row_children(ctx: dict) -> list[dict]:
         if not c.get('is_many_to_many') and c.get('output_type') is None
         and c.get('nested_writable') and not c.get('is_independent') and c.get('child_prop_defs') is not None
     ]
+
+
+def _related_children(ctx: dict) -> list[dict]:
+    """The independent one-to-many list children: shown read-only, never written by the parent.
+
+    The same children the Web form lists read-only (`indep_list_ch` in generators.py). A child the parent's
+    service writes too (`nested_writable`), a file list and a child read through a bridge are not among them.
+    """
+    return [
+        c for c in (ctx.get('children_data') or [])
+        if c.get('output_type') == 'list' and c.get('is_independent') and not c.get('use_connect')
+        and not c.get('nested_writable') and not c.get('file_type') and not c.get('bridge_via')
+    ]
+
+
+def _unsupported_children(ctx: dict) -> list[str]:
+    """The names of the children no native control serves, in schema order."""
+    served = {c['property_name'] for c in _picker_children(ctx) + _row_children(ctx) + _related_children(ctx)}
+    names = [c.get('property_name') or c['name'] for c in [*(ctx.get('children_raw') or []), *(ctx.get('non_comment_ch') or [])]]
+    return [n for n in dict.fromkeys(names) if n not in served]
 
 
 def _row_field_kinds(child: dict) -> tuple[dict[str, str], str | None]:
@@ -371,8 +393,9 @@ def mobile_ineligible_reason(ctx: dict, api_entities: set[str] | None = None) ->
         return 'declares one_to_one_rels' if has_approval_bridge else 'declares entity_view_components'
     pickers = _picker_children(ctx)
     row_children = _row_children(ctx)
-    if len(pickers) + len(row_children) != len(ctx.get('children_raw') or []) or len(pickers) + len(row_children) != len(ctx.get('non_comment_ch') or []):
-        return 'declares children_raw'
+    unsupported_children = _unsupported_children(ctx)
+    if unsupported_children:
+        return f"has a child ({', '.join(unsupported_children)}) the mobile screens cannot show"
     for child in row_children:
         kinds, unsupported = _row_field_kinds(child)
         if unsupported is not None:
@@ -568,6 +591,28 @@ def _relation_many_entry(child: dict, readonly: set[str], title, parent: str | N
     }
 
 
+def _related_list_entry(child: dict, title) -> dict:
+    """Field entry for an independent child list: the detail and edit screens list its records, no form saves it."""
+    relationship = _picker_relationship(child)
+    name = child['property_name']
+    return {
+        'key': name,
+        'label': title(name),
+        'label_key': field_label_key(name),
+        'kind': KIND_RELATION_MANY,
+        'required': False,
+        # Readonly as well, so nothing that builds a request body from the fields can send it.
+        'readonly': True,
+        'read_only_list': True,
+        'options': [],
+        'target': relationship['target'],
+        'label_field': relationship.get('label_field') or 'name',
+        'relation_name': name,
+        'body_key': name,
+        'context_fields': [],
+    }
+
+
 def _row_required(defn: dict) -> bool:
     """Whether a child row must carry a value: a non-nullable column without a default."""
     types = defn.get('type')
@@ -719,6 +764,8 @@ def build_mobile_entity_spec(ctx: dict, validation_ctx: dict, title, api_entitie
         entries[rel['prop_name']] = _relation_entry(rel, ctx, required, readonly, title, rel['relation_name'])
     for child in _picker_children(ctx):
         entries[child['property_name']] = _relation_many_entry(child, readonly, title, ctx['parent'])
+    for child in _related_children(ctx):
+        entries[child['property_name']] = _related_list_entry(child, title)
     for rel in ctx.get('direct_attachment_rels') or []:
         entries[rel['prop_name']] = _attachment_entry(rel, required, readonly, title)
     for child in _row_children(ctx):

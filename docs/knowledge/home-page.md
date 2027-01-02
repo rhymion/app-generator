@@ -24,11 +24,23 @@ up the others.
 | Profile: roles and organizations, each a link to its view page | `components/home/ProfileSection.tsx` |
 | Record section: one list per entity with records (the generated `HomeList`), and the count of records the user cannot read | `components/home/RecordSection.tsx` |
 | Data, cached per user | `lib/home/sections.ts` (`loadRecordSection`, `loadProfile`) |
+| What a section shows of its lists, and the count of unreadable records | `lib/home/visible.ts` |
 | Display settings | `lib/home/preferences.ts`, `lib/home/preferences-actions.ts` |
 
 An entity with nothing to show in a section is left out of it; a section with nothing at all says so. Within a section
 the entities keep the catalog's order (schema order, or the declared `entities:`). Messages are in the `Home` namespace
 of `messages/*.json`; entity names come from `EntityLabel`.
+
+## The mobile app
+
+`GET /api/mobile/home` (`app/api/mobile/home/route.ts`) returns the same sections to the mobile app's home screen: the user's name and,
+per section of `HOME_SECTIONS`, the profile or the first page of each entity with something to show (`rows`, `total`, and `hidden`, the
+number of records the user cannot read). It calls the loaders above with the user of the token and the user's saved display
+settings, and takes no parameter. See [mobile-app.md](mobile-app.md#home-screen).
+
+**The route accepts a mobile access token only, never an API key** (`requireMobileAuth()`). The cached entries below belong to a user, but a
+restricted API key acts with fewer permissions than its user ([api-key-scope.md](api-key-scope.md)): it would read what the full user
+may see, and leave its reduced lists in the user's cache. A caller of `loadRecordSection()` must act with all of the user's permissions.
 
 ## The user's display settings
 
@@ -151,6 +163,8 @@ label shows within the time limit.
   approval rules and the invalidation.
 - `lib/home/preferences.test.ts`, `lib/home/preferences-actions.test.ts`, `lib/home/sections.test.ts`,
   `lib/home/cache-codec.test.ts`: the display settings and their action, the cache keys, tags and time limits.
+- `app/api/mobile/home/route.test.ts` and `cypress/e2e/api/mobile_home.cy.ts`: the mobile route: no API key, the caller's own records
+  only, no record of an entity the caller cannot read, the saved settings. `mobile/e2e/home.spec.ts`: the mobile screen.
 - `components/home/*.test.tsx`: the settings control, the record and profile sections.
 - `cypress/e2e/home_page.cy.ts`: the page in the browser: greeting, profile links, a recent record with the list
   columns and no create or delete, saving, keeping and resetting a period, nothing without a session.

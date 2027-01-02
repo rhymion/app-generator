@@ -6559,7 +6559,8 @@ def form_upsert_context(ctx: dict, schema: dict) -> dict:
         is_self    = child_name == model
 
         if c.get('use_connect') and is_list:
-            # Derive label_field: m2m uses x-relationships labelField, self-ref uses own rel, else 'name'
+            # Derive label_field: self-ref uses its own rel; any other list uses the x-relationships
+            # labelField, 'name' without one (Issue #1619)
             _rel = c.get('relationship') or {}
             if _rel.get('type') == 'many-to-many':
                 _uc_label = _rel.get('label_field', 'name')
@@ -6569,7 +6570,7 @@ def form_upsert_context(ctx: dict, schema: dict) -> dict:
                 _uc_label = _sr.get('label_field', 'name') if _sr else 'name'
                 _uc_target = model
             else:
-                _uc_label = 'name'
+                _uc_label = _rel.get('label_field', 'name')
                 _uc_target = child_name
             # Build the label expression via the shared helper so list/dotted-
             # path/array forms of labelField all work uniformly.
@@ -6985,9 +6986,8 @@ def form_upsert_context(ctx: dict, schema: dict) -> dict:
                 ac_label_field = self_rel_info.get('label_field', 'name') if self_rel_info else 'name'
             else:  # optional FK list
                 autocomplete_target = child_name
-                # for optional-FK lists, look for a labelField in the child's x-relationship back to this entity,
-                # otherwise fall back to 'name'
-                ac_label_field = 'name'
+                # the labelField the parent declares in x-relationships, as on the view page (Issue #1619)
+                ac_label_field = rel.get('label_field', 'name')
             target_pascal = to_pascal_case(autocomplete_target)
             self_rel = next((r for r in parent_rels_raw if r['target'] == model), None) if is_self else None
             filter_logic = f'.filter(item => !item.{self_rel["prop_name"]} || item.{self_rel["prop_name"]} === src.id)' if self_rel else ''

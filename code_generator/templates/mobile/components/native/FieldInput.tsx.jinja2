@@ -144,19 +144,27 @@ export function toDisplayText(spec: FieldSpec, value: unknown, translate?: Trans
 /**
  * A relation field's value on a read-only screen, each related record a link to its own detail screen
  * (many-to-one and many-to-many alike). `onOpen` navigates; a field without `viewLink`, or an empty
- * relation, reads as the plain text of toRecordDisplayText.
+ * relation, reads as the plain text of toRecordDisplayText. Without `onOpen` (a form, where leaving would drop
+ * what was typed) the records are listed as text, one per line.
  */
 export function RelationValue({ spec, record, translate, onOpen, testID }: {
   spec: FieldSpec;
   record: Record<string, unknown>;
   translate?: Translate;
-  onOpen: (target: string, id: string) => void;
+  onOpen?: (target: string, id: string) => void;
   testID?: string;
 }) {
   const labelField = spec.labelField ?? 'name';
   const raw = record[spec.relationName ?? spec.key];
   const rows = (Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []) as RelationRow[];
-  if (!spec.viewLink || !spec.target || rows.length === 0) {
+  if (!onOpen && rows.length > 0) {
+    return (
+      <View testID={testID}>
+        {rows.map((row) => <Text key={row.id} style={styles.value}>{relationLabel(row, labelField)}</Text>)}
+      </View>
+    );
+  }
+  if (!spec.viewLink || !spec.target || !onOpen || rows.length === 0) {
     return <Text style={styles.value} testID={testID}>{toRecordDisplayText(spec, record, translate)}</Text>;
   }
   const target = spec.target;

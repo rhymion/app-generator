@@ -7,6 +7,9 @@
    file that would hold the set still. Raise the whole set with `npx expo install --fix`, never one
    package alone, and write the versions back here without a range;
    .github/workflows/mobile-dependencies.yml reports when Expo recommends another set.
+   gesture-handler, reanimated and worklets are not imported by the app: expo-router and its dependencies
+   name them as peers with open ranges, so without a line here npm installs the newest ones, and the iOS
+   build failed (Issue #1614).
    expo-dev-client, expo-splash-screen and expo-updates are added only when
    x-generator.mobile asks for them (mobile_release.mobile_dependency_flags, Issue #987).
    @playwright/test is not part of the SDK and is pinned for mobile/e2e. #}
@@ -53,9 +56,12 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-gesture-handler": "3.3.0",
+    "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.31.0",
-    "react-native-web": "0.21.4"
+    "react-native-web": "0.21.4",
+    "react-native-worklets": "0.13.3"
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
