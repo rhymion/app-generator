@@ -18,7 +18,7 @@ A one-to-many child collection that the parent saves with its own record (the We
 drawn as a row editor: each row has the child's own fields, the rows travel in the request body as the
 property array (`lines`), and the detail screen lists them.
 A one-to-many `x-outputType: list` child that is independent (it has its own screens and writes itself) is
-listed read-only on the detail screen only: the form neither draws nor sends it.
+listed read-only on the detail and edit screens, as on the Web: the form never sends it.
 An entity with any other relation feature (other children, bridges, ...)
 keeps the placeholder screen. The exceptions are the approval bridge, the comment bridge and the
 polymorphic `attachable` bridge.
@@ -195,7 +195,7 @@ def _row_children(ctx: dict) -> list[dict]:
 
 
 def _related_children(ctx: dict) -> list[dict]:
-    """The independent one-to-many list children: shown on the detail screen, never written by the parent.
+    """The independent one-to-many list children: shown read-only, never written by the parent.
 
     The same children the Web form lists read-only (`indep_list_ch` in generators.py). A child the parent's
     service writes too (`nested_writable`), a file list and a child read through a bridge are not among them.
@@ -592,7 +592,7 @@ def _relation_many_entry(child: dict, readonly: set[str], title, parent: str | N
 
 
 def _related_list_entry(child: dict, title) -> dict:
-    """Field entry for an independent child list: the detail screen links its records, the form leaves it out."""
+    """Field entry for an independent child list: the detail and edit screens list its records, no form saves it."""
     relationship = _picker_relationship(child)
     name = child['property_name']
     return {
@@ -603,7 +603,7 @@ def _related_list_entry(child: dict, title) -> dict:
         'required': False,
         # Readonly as well, so nothing that builds a request body from the fields can send it.
         'readonly': True,
-        'detail_only': True,
+        'read_only_list': True,
         'options': [],
         'target': relationship['target'],
         'label_field': relationship.get('label_field') or 'name',

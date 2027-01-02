@@ -39,6 +39,8 @@ model user {
   created_mobile_categories mobile_category[] @relation("MobileCategoryCreator")
   updated_mobile_categories mobile_category[] @relation("MobileCategoryUpdater")
   created_mobile_tickets mobile_ticket[] @relation("MobileTicketCreator")
+  created_mobile_articles mobile_article[] @relation("MobileArticleCreator")
+  updated_mobile_articles mobile_article[] @relation("MobileArticleUpdater")
   updated_mobile_tickets mobile_ticket[] @relation("MobileTicketUpdater")
   created_mobile_orders mobile_order[] @relation("MobileOrderCreator")
   created_mobile_invoices mobile_invoice[] @relation("MobileInvoiceCreator")
@@ -192,6 +194,7 @@ model mobile_category {
   id         String   @id @default(cuid())
   name       String
   mobile_tickets mobile_ticket[]
+  mobile_articles mobile_article[]
   created_at DateTime @default(now()) @db.Timestamptz(0)
   updated_at DateTime @updatedAt @db.Timestamptz(0)
   creator_id String
@@ -424,6 +427,23 @@ model mobile_widget {
   updater    user     @relation("MobileWidgetUpdater", fields: [updater_id], references: [id])
   @@index([title])
   @@index([badge])
+  @@index([creator_id])
+  @@index([updater_id])
+}
+
+model mobile_article {
+  id                 String           @id @default(cuid())
+  title              String
+  mobile_category_id String?
+  mobile_category    mobile_category? @relation(fields: [mobile_category_id], references: [id], onDelete: SetNull)
+  created_at         DateTime         @default(now()) @db.Timestamptz(0)
+  updated_at         DateTime         @updatedAt @db.Timestamptz(0)
+  creator_id         String
+  creator            user             @relation("MobileArticleCreator", fields: [creator_id], references: [id])
+  updater_id         String
+  updater            user             @relation("MobileArticleUpdater", fields: [updater_id], references: [id])
+  @@index([title])
+  @@index([mobile_category_id])
   @@index([creator_id])
   @@index([updater_id])
 }

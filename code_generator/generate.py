@@ -1240,8 +1240,8 @@ def _mobile_field_json(f: dict) -> dict:
         **({'relationName': f['relation_name'], 'bodyKey': f['body_key']} if f['kind'] == 'attachment' else {}),
         **({'createInline': True} if f.get('create_form') else {}),
         **({'viewLink': True} if f.get('view_link') else {}),
-        # An independent child list: on the detail screen only.
-        **({'detailOnly': True} if f.get('detail_only') else {}),
+        # An independent child list: shown on the detail and edit screens, never saved.
+        **({'readOnlyList': True} if f.get('read_only_list') else {}),
         # A hand-written component draws the field (upsert: the input, view: the detail display).
         **({'custom': f['custom']} if f.get('custom') else {}),
         **({'writeOnly': True} if f.get('write_only') else {}),
@@ -1289,8 +1289,8 @@ def generate_mobile_entity(spec: dict, ctx: dict, schema: dict, mobile_dir: Path
         'has_form_hook': has_form_hook,
         # Fields whose picker offers "Create new" (x-create-inline), each with its target's create form.
         'create_fields': [f for f in spec['fields'] if f.get('create_form')],
-        # Independent child lists: the form leaves them out.
-        'detail_only_fields': [f for f in spec['fields'] if f.get('detail_only')],
+        # Independent child lists: the edit form lists their records read-only.
+        'read_only_lists': [f for f in spec['fields'] if f.get('read_only_list')],
         # Direct attachment fields: the form keeps each field's attachment row, the detail screen links to the file.
         'attachment_fields': [f for f in spec['fields'] if f['kind'] == 'attachment'],
         # One-to-many child collections: the form checks each row's required fields before it sends the rows.

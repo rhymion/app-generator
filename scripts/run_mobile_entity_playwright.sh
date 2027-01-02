@@ -226,6 +226,12 @@ WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
 INSERT INTO mobile_ticket (id, code, title, mobile_category_id, updated_at, creator_id, updater_id)
 SELECT v.id, v.code, v.title, 'category-seed-1', now(), actor.id, actor.id FROM actor,
   (VALUES ('ticket-seed-1', 'T-1', 'First ticket'), ('ticket-seed-2', NULL, 'Ticket without code')) AS v(id, code, title);
+-- its articles hang on an optional foreign key: one attached, one free, one that belongs to the other category
+WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
+INSERT INTO mobile_article (id, title, mobile_category_id, updated_at, creator_id, updater_id)
+SELECT v.id, v.title, v.category, now(), actor.id, actor.id FROM actor,
+  (VALUES ('article-own', 'Attached article', 'category-seed-1'), ('article-free', 'Free article', NULL),
+          ('article-other', 'Article of another category', 'category-seed-2')) AS v(id, title, category);
 -- a self-referencing one-to-many list (children): free records, one owned by step-holder, and two small trees
 WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
 INSERT INTO mobile_step (id, name, parent_id, updated_at, creator_id, updater_id)

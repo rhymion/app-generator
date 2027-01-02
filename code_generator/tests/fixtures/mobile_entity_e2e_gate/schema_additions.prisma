@@ -159,6 +159,7 @@ model mobile_category {
   id         String   @id @default(cuid())
   name       String
   mobile_tickets mobile_ticket[]
+  mobile_articles mobile_article[]
   created_at DateTime @default(now()) @db.Timestamptz(0)
   updated_at DateTime @updatedAt @db.Timestamptz(0)
   creator_id String
@@ -413,6 +414,23 @@ model mobile_gadget {
   updater    user     @relation("MobileGadgetUpdater", fields: [updater_id], references: [id])
   @@index([title])
   @@index([code])
+  @@index([creator_id])
+  @@index([updater_id])
+}
+
+model mobile_article {
+  id                 String           @id @default(cuid())
+  title              String
+  mobile_category_id String?
+  mobile_category    mobile_category? @relation(fields: [mobile_category_id], references: [id], onDelete: SetNull)
+  created_at         DateTime         @default(now()) @db.Timestamptz(0)
+  updated_at         DateTime         @updatedAt @db.Timestamptz(0)
+  creator_id         String
+  creator            user             @relation("MobileArticleCreator", fields: [creator_id], references: [id])
+  updater_id         String
+  updater            user             @relation("MobileArticleUpdater", fields: [updater_id], references: [id])
+  @@index([title])
+  @@index([mobile_category_id])
   @@index([creator_id])
   @@index([updater_id])
 }

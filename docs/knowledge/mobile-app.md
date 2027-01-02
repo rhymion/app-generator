@@ -684,11 +684,14 @@ A one-to-many `x-outputType: list` child that has its own new / edit / delete pa
 - **Detail.** Each record is shown by the `labelField` of the parent's `x-relationships` entry (`name` without one) and
   links to its own detail screen when it has one, as in [Related records](#related-records). `GET /api/<parent>/<id>` already
   returned the records. Like the Web detail page, it lists them without checking the read permission for the child entity.
-- **Form.** The field carries `detailOnly: true` and `readonly: true`: the new and edit forms do not draw it, and it is never in the
-  request body. (The Web edit page also lists the records; the app shows them on the detail screen only.)
+- **Form.** The edit form lists the records below the fields, and the new form does not, as on the Web. They are plain text there,
+  not links: leaving the form would drop what was typed. The field carries `readOnlyList: true` and `readonly: true`, so it is never in
+  the request body.
+- **Optional foreign key.** When the child's foreign key is nullable, records can exist without the parent, so the forms attach and
+  detach them with a [picker](#relation-pickers), as the Web form does.
 - **Not covered.** A file list (`x-fileType`) keeps the placeholder.
 
-The fixture entity is `mobile_category` (`mobile_tickets`); `mobile/e2e/independent-child-list.spec.ts` covers it.
+The fixture entity is `mobile_category` (`mobile_tickets`, required; `mobile_articles`, optional); `mobile/e2e/independent-child-list.spec.ts` covers it.
 
 ## Audit log
 
@@ -793,7 +796,7 @@ schema's tabs and the entity specs need the fixture entities:
 
 | Mode | Schema of the copy | Specs | Tests |
 |------|--------------------|-------|-------|
-| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields`, `independent-child-list` (15 specs) | 122 |
+| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields`, `independent-child-list` (15 specs) | 123 |
 | `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header`, `home`, `network-failure`, `search` (8 specs) | 28 |
 | `scheduled` | default plus `code_generator/tests/fixtures/scheduled_task_e2e_gate/`, the test user holds the `ScheduledTaskRunner` role | `scheduled-task` (1 spec) | 6 |
 
@@ -885,8 +888,8 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
   (`mobile_step.children`: free records offered, a record owned elsewhere, the record itself and its ancestors
   not offered, the changed set sent as `children_ids`), and the organization picker offering
   only organizations the user belongs to. The fixture mode seeds the records it needs.
-- `mobile/e2e/independent-child-list.spec.ts` covers the read-only child list: the composite label, the links, an edit that does not send
-  the list and leaves its records, and a new record.
+- `mobile/e2e/independent-child-list.spec.ts` covers the read-only child list (the composite label, the links, the edit form, an edit that
+  does not send the list and leaves its records, a new record) and a list over an optional foreign key (attach and detach).
 - `mobile/e2e/inline-create-checkout.spec.ts` covers *Create new* (the target form in a modal, the new record
   selected, the hosting form's values kept, cancel, the target's validation, no control without the
   server's create flag or without the key) and the checkout (the hosted URL opened after the save, the

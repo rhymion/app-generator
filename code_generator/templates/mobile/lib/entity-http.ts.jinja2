@@ -145,8 +145,8 @@ export type FieldSpec = {
   createInline?: boolean;
   /** The target has a detail screen of its own: the detail screen links each related record to it. */
   viewLink?: boolean;
-  /** An independent child list: the detail screen shows its records; the form neither draws nor sends it. */
-  detailOnly?: boolean;
+  /** An independent child list: the detail and edit screens show its records; the form never sends it. */
+  readOnlyList?: boolean;
   /** A row field only: the schema default, which starts a new row and which the server applies when the field is left blank. */
   defaultValue?: string;
   /** A `child_rows` field only: the fields each row draws (`bodyKey` and `relationName` name the property array). */

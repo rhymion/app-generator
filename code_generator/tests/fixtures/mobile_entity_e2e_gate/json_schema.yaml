@@ -277,14 +277,47 @@ definitions:
         type: one-to-many
         target: mobile_ticket
         labelField: [code, title]
+      mobile_articles:
+        type: one-to-many
+        target: mobile_article
+        labelField: title
     properties:
       name: {}
-      # An independent child: required foreign key, screens of its own. Listed read-only on the detail screen.
+      # An independent child: required foreign key, screens of its own. Listed read-only on the detail and edit screens.
       mobile_tickets:
         type: array
         x-outputType: list
         items:
           $ref: "#/definitions/mobile_ticket"
+      # The same with an optional foreign key: records are attached and detached here.
+      mobile_articles:
+        type: array
+        x-outputType: list
+        items:
+          $ref: "#/definitions/mobile_article"
+
+  # A child with an optional foreign key: mobile_category's forms attach and detach existing records (a picker).
+  mobile_article:
+    x-generate:
+      list: true
+      view: true
+      new: true
+      edit: true
+      delete: true
+      invalidate: false
+      api: true
+      test: false
+    x-display:
+      table:
+        - title:
+            primary: true
+    properties:
+      title: {}
+      mobile_category_id:
+        x-relationship:
+          type: many-to-one
+          target: mobile_category
+          labelField: name
 
   mobile_ticket:
     x-generate:

@@ -991,18 +991,28 @@ def test_other_children_keep_the_placeholder_and_the_reason_names_the_field(over
     assert mobile_ineligible_reason(ctx) == 'has a child (others) the mobile screens cannot show'
 
 
-def test_an_independent_list_is_shown_on_the_detail_screen_only(out):
+def test_an_independent_list_is_shown_read_only_on_the_detail_and_edit_screens(out):
     field = {f['key']: f for f in _fields(out, 'mobile_category', 'MOBILE_CATEGORY')}['mobile_tickets']
     assert (field['kind'], field['target'], field['labelField']) == ('relation_many', 'mobile_ticket', ['code', 'title'])
-    assert field['detailOnly'] is True and field['viewLink'] is True
+    assert field['readOnlyList'] is True and field['viewLink'] is True
     # formDataToBody() and the form's submit both skip a readonly field.
     assert field['readonly'] is True
     form = _read(out, 'components/mobile_category/FormUpsert.tsx')
-    assert 'const FORM_FIELDS = BASE_FIELDS.filter((spec) => !spec.detailOnly);' in form
+    assert 'const FORM_FIELDS = BASE_FIELDS.filter((spec) => !spec.readOnlyList);' in form
+    # `record` is null on the create form, so only the edit form lists the records, without links.
+    assert '{record ? LISTS.map((spec) => (' in form
+    assert 'onOpen' not in form
     assert 'useLocalizedFields(FORM_FIELDS)' in form
     assert 'useLocalizedFields(BASE_FIELDS)' in _read(out, 'components/mobile_category/FormView.tsx')
     # An entity without such a child keeps the plain form.
     assert 'FORM_FIELDS' not in _read(out, 'components/mobile_note/FormUpsert.tsx')
+
+
+def test_a_list_child_with_an_optional_foreign_key_is_a_picker_of_another_entity(out):
+    field = {f['key']: f for f in _fields(out, 'mobile_category', 'MOBILE_CATEGORY')}['mobile_articles']
+    assert (field['kind'], field['target'], field['readonly']) == ('relation_many', 'mobile_article', False)
+    assert 'readOnlyList' not in field
+    assert field['bodyKey'] in (out / 'app/api/mobile_category/[id]/route.ts').read_text()
 
 
 def test_the_parent_routes_return_an_independent_list_and_never_write_it(out):
