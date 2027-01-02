@@ -4579,6 +4579,16 @@ def build_context(entity: dict, schema: dict, has_reactions: bool = False) -> di
             except ValueError:
                 continue
             _merge_include(consumer_includes, other_built.get('prisma_include') or {})
+        # A list child's label is declared on the parent's `x-relationships`, and the parent's picker
+        # reads it from the same option search (Issue #1619).
+        for other_rel in (other_def.get('x-relationships') or {}).values():
+            if not isinstance(other_rel, dict) or other_rel.get('target') != entity['model'] or not other_rel.get('labelField'):
+                continue
+            try:
+                other_built = build_label_expression('item', other_rel['labelField'], entity['model'], schema)
+            except ValueError:
+                continue
+            _merge_include(consumer_includes, other_built.get('prisma_include') or {})
 
     # Union: take own includes (already deepened by labelField on this entity)
     # and merge in the cross-entity consumer paths.

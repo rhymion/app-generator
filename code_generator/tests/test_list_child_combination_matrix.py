@@ -503,6 +503,37 @@ def test_server_action_reads_the_list_only_when_the_parent_can_attach_children()
     assert seen == {True, False}, 'the table must hold both an (A) and a (C) row'
 
 
+@pytest.mark.parametrize('row,shape', [c for c in CASES if _attaches_by_nullable_link(c[0]) and not c[0]['self_ref']],
+                         ids=[_case_id(r, s) for r, s in CASES if _attaches_by_nullable_link(r) and not r['self_ref']])
+def test_the_form_labels_an_attached_list_by_the_declared_label_field(row, shape):
+    """Issue #1619: both the records in the list and the picker's candidates, as the view page does."""
+    from helpers.label_field import build_label_expression
+    _, _, form = _generated_action_and_form(row, shape)
+    kid = _names(row, shape)[1]
+    in_list = build_label_expression('f', _label(row), kid, SCHEMA)['expression']
+    candidate = build_label_expression('item', _label(row), kid, SCHEMA)['expression']
+    assert f'label: {in_list},' in form, _describe(row)
+    # the search results and the options loaded with the page
+    assert form.count(f'label: {candidate}') == 2, _describe(row)
+    if row['dotted']:
+        getters = _rendered('getters.ts.jinja2', build_context(_kid_entity(row, shape), SCHEMA))
+        assert 'owner: true' in getters
+
+
+def test_the_option_search_fetches_every_relation_a_declared_list_label_walks():
+    """A label two relations away is not among the target's own relations, so only the declaration asks for it."""
+    def model(**props):
+        return {'type': 'object', 'required': ['id', 'name'], 'properties': {'id': {'type': 'string'}, 'name': {'type': 'string'}, **props}}
+    schema = {'definitions': {
+        'region': model(), 'owner': model(region_id=_fk('region')), 'kid': model(owner_id=_fk('owner'), par_id=_fk('par', nullable=True)),
+        'par': {**model(kids={'type': 'array', 'x-outputType': 'list', 'items': {'$ref': '#/definitions/kid'}}),
+                'x-relationships': {'kids': {'type': 'one-to-many', 'target': 'kid', 'labelField': 'owner.region.name'}}},
+    }}
+    config = {k: True for k in ('list', 'view', 'new', 'edit', 'delete')} | {'api': False, 'test': False, 'fields': None}
+    kid = {'parent': 'kid', 'model': 'kid', 'definition_key': 'kid', 'children': [], 'generate_config': config}
+    assert 'owner: { include: { region: true } }' in _rendered('getters.ts.jinja2', build_context(kid, schema))
+
+
 def _kid_entity(row, shape):
     parent, kid, _ = _names(row, shape)
     key = ('kid', kid)

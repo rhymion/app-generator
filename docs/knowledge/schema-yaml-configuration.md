@@ -1328,6 +1328,9 @@ for any independent child collection (has its own `x-generate`) whose primary di
 is **not** `name`. Without this, the generated components assume `.name` on the child objects
 and produce a TypeScript build error.
 
+Every screen reads this label: the view page, the read-only list of a child with a required foreign key, and, for a child
+with a nullable one, the form's list and the candidates of its "Add" dialog (Issue #1619). A dotted path is fetched with them.
+
 The `type: one-to-many` entry does not change how the UI or service works — it only supplies
 the `labelField` metadata to the generator. The relationship itself is still driven by the FK
 on the child model.

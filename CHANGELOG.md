@@ -13,6 +13,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 - **The mobile detail, edit and new screens are headed with the entity name** (Issue #1616).
 
 ### Fixed
+- **The Web form labels an attached list by its declared `labelField`** (Issue #1619): a one-to-many `x-outputType: list` child with a nullable
+  foreign key was always labelled by `name`, and `generate-code` failed when the child has no `name` column.
 - **The iOS build of the mobile app no longer fails in `react-native-worklets`** (Issue #1614): the template pins it, `react-native-reanimated` and
   `react-native-gesture-handler` at the versions Expo 58 expects, and `npm run check:mobile-dependencies` also checks packages installed only
   as peers. Not confirmed with a device build. **Action:** run `generate-code`, then `npm install` in `mobile/`.
