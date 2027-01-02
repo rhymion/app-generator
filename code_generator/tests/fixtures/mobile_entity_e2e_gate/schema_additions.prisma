@@ -172,6 +172,7 @@ model mobile_category {
 
 model mobile_ticket {
   id                 String          @id @default(cuid())
+  code               String?
   title              String
   mobile_category_id String
   mobile_category    mobile_category @relation(fields: [mobile_category_id], references: [id])

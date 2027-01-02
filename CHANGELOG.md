@@ -8,6 +8,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 ### Added
 - **The mobile home screen shows the user's sections** (Issue #1617), the ones `x-home` declares, and a fixed Home tab in the footer leads back to
   it. See `docs/knowledge/mobile-app.md` ("Home screen").
+- **An entity that lists independent child records gets mobile screens** (Issue #1615): a one-to-many `x-outputType: list` child with its own
+  write pages is shown read-only on the detail screen, with links. `mobile/MOBILE_ENTITIES.md` now names the child that keeps an entity out.
 - **The mobile detail, edit and new screens are headed with the entity name** (Issue #1616).
 
 ### Fixed

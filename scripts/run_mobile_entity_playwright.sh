@@ -25,7 +25,8 @@
 #                           mobile/e2e/approval-actions.spec.ts, mobile/e2e/split-action.spec.ts,
 #                           mobile/e2e/reservation.spec.ts, mobile/e2e/attachments.spec.ts,
 #                           mobile/e2e/child-rows.spec.ts, mobile/e2e/entity-select.spec.ts,
-#                           mobile/e2e/bridge-attachments.spec.ts, mobile/e2e/custom-components.spec.ts and mobile/e2e/url-fields.spec.ts
+#                           mobile/e2e/bridge-attachments.spec.ts, mobile/e2e/custom-components.spec.ts, mobile/e2e/url-fields.spec.ts
+#                           and mobile/e2e/independent-child-list.spec.ts
 #   MODE=default            unmodified schema; runs every other spec in mobile/e2e/
 #   MODE=scheduled          the scheduled-task-e2e-gate fixture (three scheduled tasks) merged and the
 #                           test user made a ScheduledTaskRunner; runs mobile/e2e/scheduled-task.spec.ts
@@ -217,6 +218,14 @@ WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
 INSERT INTO organization (id, name, updated_at, creator_id, updater_id)
 SELECT v.id, v.name, now(), actor.id, actor.id FROM actor, (VALUES ('org-own', 'Mobile Own Org'), ('org-foreign', 'Mobile Foreign Org')) AS v(id, name);
 INSERT INTO "_UserOrganizations" ("A", "B") SELECT 'org-own', id FROM "user" WHERE email = 'admin@example.com';
+-- a category with two tickets (an independent child, listed read-only on the category) and one without
+WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
+INSERT INTO mobile_category (id, name, updated_at, creator_id, updater_id)
+SELECT v.id, v.name, now(), actor.id, actor.id FROM actor, (VALUES ('category-seed-1', 'Seeded Category'), ('category-seed-2', 'Category without tickets')) AS v(id, name);
+WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
+INSERT INTO mobile_ticket (id, code, title, mobile_category_id, updated_at, creator_id, updater_id)
+SELECT v.id, v.code, v.title, 'category-seed-1', now(), actor.id, actor.id FROM actor,
+  (VALUES ('ticket-seed-1', 'T-1', 'First ticket'), ('ticket-seed-2', NULL, 'Ticket without code')) AS v(id, code, title);
 -- a self-referencing one-to-many list (children): free records, one owned by step-holder, and two small trees
 WITH actor AS (SELECT id FROM "user" ORDER BY created_at LIMIT 1)
 INSERT INTO mobile_step (id, name, parent_id, updated_at, creator_id, updater_id)
@@ -307,7 +316,7 @@ SELECT v.id, v.message, 'thread-commentable-4', now(), CASE WHEN v.mine THEN act
 FROM actor, (VALUES ('comment-edit-1', 'Editable comment', true, 1), ('comment-edit-2', 'Look at this, @[user_id:user-other] please', true, 2),
   ('comment-del-1', 'Delete me', true, 3), ('comment-del-2', 'Keep me', true, 4), ('comment-other', 'Written by someone else', false, 5)) AS v(id, message, mine, ord);
 SQL
-  PW_TARGET="entity-crud.spec.ts relation-pickers.spec.ts list-capabilities.spec.ts inline-create-checkout.spec.ts comments.spec.ts approval-actions.spec.ts split-action.spec.ts reservation.spec.ts attachments.spec.ts child-rows.spec.ts entity-select.spec.ts bridge-attachments.spec.ts custom-components.spec.ts url-fields.spec.ts"
+  PW_TARGET="entity-crud.spec.ts relation-pickers.spec.ts list-capabilities.spec.ts inline-create-checkout.spec.ts comments.spec.ts approval-actions.spec.ts split-action.spec.ts reservation.spec.ts attachments.spec.ts child-rows.spec.ts entity-select.spec.ts bridge-attachments.spec.ts custom-components.spec.ts url-fields.spec.ts independent-child-list.spec.ts"
   export MOBILE_PW_IGNORE=""
 elif [ "$MODE" = "scheduled" ]; then
   echo "-- the test user holds the ScheduledTaskRunner role --"
@@ -320,7 +329,7 @@ SQL
   export MOBILE_PW_IGNORE=""
 else
   PW_TARGET=""
-  export MOBILE_PW_IGNORE="**/{entity-crud,relation-pickers,list-capabilities,inline-create-checkout,comments,approval-actions,split-action,reservation,attachments,child-rows,entity-select,bridge-attachments,custom-components,url-fields,scheduled-task}.spec.ts"
+  export MOBILE_PW_IGNORE="**/{entity-crud,relation-pickers,list-capabilities,inline-create-checkout,comments,approval-actions,split-action,reservation,attachments,child-rows,entity-select,bridge-attachments,custom-components,url-fields,independent-child-list,scheduled-task}.spec.ts"
 fi
 
 echo "-- installing the Expo dependencies --"

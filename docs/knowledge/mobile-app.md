@@ -180,8 +180,8 @@ the server stores the string as is. In the default
 schema `approval_flow` (`entity_name`) and `permission` (`name`) qualify.
 
 An entity is left on the placeholder screen when it has no REST routes or no list screen, declares a
-child that is neither a picker nor an [editable child collection](#child-rows) (an independent child with its own screens,
-or a row with a field the row editor cannot draw), a one-to-one bridge other than the ones to `approvable` (with `ApprovalSection`), `commentable` and `attachable` (with `AttachmentSection`), an `ApprovalSection` or `AttachmentSection` component without its bridge, virtual
+child that is neither a picker, an [editable child collection](#child-rows) nor an [independent child list](#independent-child-lists)
+(the reason names the child; a row field the row editor cannot draw is named too), a one-to-one bridge other than the ones to `approvable` (with `ApprovalSection`), `commentable` and `attachable` (with `AttachmentSection`), an `ApprovalSection` or `AttachmentSection` component without its bridge, virtual
 columns, `x-splittable` without the approval section, a state machine, edit/delete
 guards without an approval or `x-self-only`, relates to an entity that has no
 REST routes. A URL column (`format: uri`, including `x-uri-kind: image` and `file`) is not a reason: the app draws it as a plain text input that takes a pasted URL and has no file upload path (a file that needs uploading is a `type: direct` attachment FK). Hand-written components
@@ -668,13 +668,27 @@ without `x-outputType`) is drawn as a row editor, so the parent keeps its native
   Everything else is checked by the server, as for the Web grid.
 - **Detail.** The collection is listed read-only, one line per row (`Field: value, Field: value`), with a relation shown
   by its label.
-- **Not covered.** A child that is independent (it has its own screens and writes itself), a many-to-many without
-  `x-outputType: list`, a `list` child that is not a many-to-many (such as a self-referencing `children` list) and a row
+- **Not covered.** A child that is independent (it has its own screens and writes itself) and declared without `x-outputType: list`, a many-to-many without
+  `x-outputType: list`, a `list` child with a required foreign key and no write pages of its own, and a row
   field the editor cannot draw (entity select, custom upsert component) keep the entity on the placeholder
   screen; the generation log names the property and, for a row field, the field.
 
 The fixture entity is `mobile_invoice` (`lines`: text, number, enum with a default, date and a required foreign key);
 `mobile/e2e/child-rows.spec.ts` creates, edits (keeping, changing, removing and adding rows) and reloads it.
+
+## Independent child lists
+
+A one-to-many `x-outputType: list` child that has its own new / edit / delete pages and a required foreign key to the parent
+(`category.articles`) is written only through its own screens. As on the Web, the parent shows it read-only (Issue #1615).
+
+- **Detail.** Each record is shown by the `labelField` of the parent's `x-relationships` entry (`name` without one) and
+  links to its own detail screen when it has one, as in [Related records](#related-records). `GET /api/<parent>/<id>` already
+  returned the records. Like the Web detail page, it lists them without checking the read permission for the child entity.
+- **Form.** The field carries `detailOnly: true` and `readonly: true`: the new and edit forms do not draw it, and it is never in the
+  request body. (The Web edit page also lists the records; the app shows them on the detail screen only.)
+- **Not covered.** A file list (`x-fileType`) keeps the placeholder.
+
+The fixture entity is `mobile_category` (`mobile_tickets`); `mobile/e2e/independent-child-list.spec.ts` covers it.
 
 ## Audit log
 
@@ -779,7 +793,7 @@ schema's tabs and the entity specs need the fixture entities:
 
 | Mode | Schema of the copy | Specs | Tests |
 |------|--------------------|-------|-------|
-| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 119 |
+| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields`, `independent-child-list` (15 specs) | 122 |
 | `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header`, `home`, `network-failure`, `search` (8 specs) | 28 |
 | `scheduled` | default plus `code_generator/tests/fixtures/scheduled_task_e2e_gate/`, the test user holds the `ScheduledTaskRunner` role | `scheduled-task` (1 spec) | 6 |
 
@@ -871,6 +885,8 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
   (`mobile_step.children`: free records offered, a record owned elsewhere, the record itself and its ancestors
   not offered, the changed set sent as `children_ids`), and the organization picker offering
   only organizations the user belongs to. The fixture mode seeds the records it needs.
+- `mobile/e2e/independent-child-list.spec.ts` covers the read-only child list: the composite label, the links, an edit that does not send
+  the list and leaves its records, and a new record.
 - `mobile/e2e/inline-create-checkout.spec.ts` covers *Create new* (the target form in a modal, the new record
   selected, the hosting form's values kept, cancel, the target's validation, no control without the
   server's create flag or without the key) and the checkout (the hosted URL opened after the save, the
