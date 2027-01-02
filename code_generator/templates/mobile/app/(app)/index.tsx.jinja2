@@ -1,17 +1,173 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { APP_TITLE } from '@/lib/nav';
+import { useCallback, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { toRecordDisplayText } from '@/components/native/FieldInput';
+import { apiFetch } from '@/lib/api-base';
+import { ENTITY_SCREENS, type EntityColumns } from '@/lib/entity-registry';
+import { useLocalizedFields, useMessages } from '@/lib/messages';
 
-export default function HomeScreen() {
+/** Listed entity -> the EntityLabel key that names it. */
+const LABEL_KEYS: Record<string, string> = {{ home_labels_json }};
+
+const SECTION_TITLES: Record<string, string> = {
+  profile: 'Home.sectionProfile',
+  approval_inbox: 'Home.sectionApprovalInbox',
+  assigned: 'Home.sectionAssigned',
+  my_submissions: 'Home.sectionMySubmissions',
+  my_decisions: 'Home.sectionMyDecisions',
+  recent: 'Home.sectionRecent',
+};
+
+type Row = { id: string } & Record<string, unknown>;
+type Named = { id: string; name: string };
+type EntityRows = { entity: string; rows: Row[]; total: number; hidden: number };
+type Section =
+  | { type: 'profile'; profile: { roles: Named[]; organizations: Named[] } }
+  | { type: 'approval_inbox' | 'assigned' | 'my_submissions' | 'my_decisions' | 'recent'; days: number | null; entities: EntityRows[] };
+type HomeData = { name: string; sections: Section[] };
+
+/** The roles or organizations of the user, each a link to its detail screen when the app has one. */
+function NamedLinks({ entity, items, empty }: { entity: string; items: Named[]; empty: string }) {
+  if (items.length === 0) return <Text style={styles.muted} testID={`home-${entity}-empty`}>{empty}</Text>;
+  const canOpen = Boolean(ENTITY_SCREENS[entity]?.View);
   return (
-    <View style={styles.container} testID="home-screen">
-      <Text style={styles.title}>{APP_TITLE}</Text>
-      <Text style={styles.subtitle}>Choose a section from the bar below.</Text>
+    <View style={styles.links}>
+      {items.map((item) => (
+        <Pressable
+          key={item.id}
+          disabled={!canOpen}
+          onPress={() => router.push(`/entity/${entity}/${item.id}` as never)}
+          accessibilityRole="link"
+          testID={`home-${entity}-${item.id}`}
+        >
+          <Text style={canOpen ? styles.link : null}>{item.name}</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
 
+/** The records of one entity, with the columns of its list screen. */
+function RecordRows({ entity, columns, rows }: { entity: string; columns: EntityColumns; rows: Row[] }) {
+  const { t } = useMessages();
+  const fields = useLocalizedFields(columns.fields);
+  const href = (id: string) => (ENTITY_SCREENS[entity].View ? `/entity/${entity}/${id}` : `/entity/${entity}`);
+  return (
+    <>
+      {rows.map((row) => (
+        <Pressable key={row.id} style={styles.row} onPress={() => router.push(href(row.id) as never)} testID={`home-row-${entity}-${row.id}`}>
+          {columns.keys.map((key, index) => {
+            const spec = fields.find((field) => field.key === key);
+            const text = spec ? toRecordDisplayText(spec, row, t) : String(row[key] ?? '-');
+            return (
+              <Text key={key} style={index === 0 ? styles.rowTitle : styles.rowDetail}>
+                {index === 0 ? text : `${spec?.label ?? key}: ${text}`}
+              </Text>
+            );
+          })}
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
+function EntityBlock({ item }: { item: EntityRows }) {
+  const { t, tl } = useMessages();
+  const screens = ENTITY_SCREENS[item.entity];
+  const label = tl(`EntityLabel.${LABEL_KEYS[item.entity] ?? item.entity}`, screens?.title ?? item.entity);
+  return (
+    <View style={styles.entity} testID={`home-entity-${item.entity}`}>
+      <Text style={styles.entityTitle} accessibilityRole="header">
+        {item.total > item.rows.length ? `${label} (${item.rows.length} / ${item.total})` : label}
+      </Text>
+      {screens?.columns ? <RecordRows entity={item.entity} columns={screens.columns} rows={item.rows} /> : null}
+      {!screens?.columns && item.total > 0 ? (
+        <Text style={styles.muted} testID={`home-unavailable-${item.entity}`}>{t('Search.notAvailable')}</Text>
+      ) : null}
+      {item.hidden > 0 ? (
+        <Text style={styles.muted} testID={`home-hidden-${item.entity}`}>{t('Home.hiddenRecords', { count: item.hidden, entity: label })}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function SectionCard({ section }: { section: Section }) {
+  const { t } = useMessages();
+  return (
+    <View style={styles.card} testID={`home-section-${section.type}`}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">{t(SECTION_TITLES[section.type])}</Text>
+      {section.type === 'profile' ? (
+        <>
+          <Text style={styles.entityTitle}>{t('Home.roles')}</Text>
+          <NamedLinks entity="role" items={section.profile.roles} empty={t('Home.noRoles')} />
+          <Text style={styles.entityTitle}>{t('Home.organizations')}</Text>
+          <NamedLinks entity="organization" items={section.profile.organizations} empty={t('Home.noOrganizations')} />
+        </>
+      ) : (
+        <>
+          {section.days ? <Text style={styles.muted}>{t('Home.period', { days: section.days })}</Text> : null}
+          {section.entities.length === 0 ? <Text style={styles.muted}>{t('Home.empty')}</Text> : null}
+          {section.entities.map((item) => <EntityBlock key={item.entity} item={item} />)}
+        </>
+      )}
+    </View>
+  );
+}
+
+/**
+ * The signed-in user's home: the sections `x-home` declares, as on the Web top page (GET /api/mobile/home
+ * decides what they hold). It is read again each time the screen is opened.
+ */
+export default function HomeScreen() {
+  const { t } = useMessages();
+  const [data, setData] = useState<HomeData | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      apiFetch<HomeData>('/api/mobile/home')
+        .then((next) => {
+          if (cancelled) return;
+          setData(next);
+          setFailed(false);
+        })
+        .catch(() => {
+          if (!cancelled) setFailed(true);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} testID="home-screen">
+      {failed ? <Text style={styles.error} testID="home-error">{t('Errors.unknown')}</Text> : null}
+      {!data && !failed ? <ActivityIndicator testID="home-loading" /> : null}
+      {data ? (
+        <>
+          <Text style={styles.title} accessibilityRole="header" testID="home-welcome">{t('Home.welcome', { name: data.name })}</Text>
+          {data.sections.map((section) => <SectionCard key={section.type} section={section} />)}
+        </>
+      ) : null}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  container: { flex: 1 },
+  content: { padding: 16, gap: 16 },
   title: { fontSize: 22, fontWeight: '600' },
-  subtitle: { fontSize: 14, color: '#666' },
+  card: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, padding: 12, gap: 8 },
+  sectionTitle: { fontSize: 17, fontWeight: '600' },
+  entity: { gap: 2 },
+  entityTitle: { fontSize: 14, fontWeight: '600', color: '#374151' },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  link: { color: '#2563eb' },
+  row: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb', gap: 2 },
+  rowTitle: { fontSize: 16, fontWeight: '500' },
+  rowDetail: { fontSize: 13, color: '#6b7280' },
+  muted: { fontSize: 13, color: '#6b7280' },
+  error: { color: '#b91c1c' },
 });

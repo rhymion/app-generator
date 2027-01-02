@@ -37,7 +37,8 @@ from nav_config import (
 DEFAULT_ENTITY_ICON = ('MaterialIcons', 'description')
 DEFAULT_GROUP_ICON = ('MaterialIcons', 'folder')
 
-# Footer search tab: UI-only, not tied to any entity's x-nav.
+# Fixed footer tabs: UI-only, not tied to any entity's x-nav.
+HOME_TAB_ICON = ('MaterialIcons', 'home')
 SEARCH_TAB_ICON = ('MaterialIcons', 'search')
 
 # Every name in nav_config.NAV_ICON_ALLOWLIST -> (icon family, glyph) in
@@ -129,6 +130,7 @@ def build_mobile_nav(
     Returns:
         {
           'tabs': [node, ...],      # footer tabs, in display order
+          'home_tab': {...},        # fixed leading tab, not schema-driven
           'search_tab': {...},      # fixed trailing tab, not schema-driven
           'icon_substitutions': [...],
         }
@@ -236,6 +238,13 @@ def build_mobile_nav(
     tabs = [strip(n) for n in flat_tabs + group_tabs]
     return {
         'tabs': tabs,
+        'home_tab': {
+            'kind': 'home',
+            'key': 'home',
+            'label': 'Home',
+            'labels': _locale_labels(messages, ('Nav', 'home')),
+            'icon': _icon(HOME_TAB_ICON),
+        },
         'search_tab': {
             'kind': 'search',
             'key': 'search',

@@ -1,8 +1,7 @@
 // Generated from messages/<locale>.json: the namespaces the entity screens use.
 import { useMemo } from 'react';
 import { useLocale } from './locale';
-
-type Values = Record<string, string | number>;
+import { formatMessage, type MessageValues as Values } from './message-format';
 
 const MESSAGES: Record<string, Record<string, Record<string, string>>> = {{ messages_json }};
 
@@ -11,11 +10,6 @@ function lookup(locale: string, key: string): string | undefined {
   const namespace = key.slice(0, dot);
   const name = key.slice(dot + 1);
   return MESSAGES[locale]?.[namespace]?.[name] ?? MESSAGES['en']?.[namespace]?.[name];
-}
-
-function format(template: string, values?: Values): string {
-  if (!values) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
 }
 
 /**
@@ -28,7 +22,7 @@ export function useMessages() {
   const { locale } = useLocale();
   const t = (key: string, values?: Values): string => {
     const found = lookup(locale, key);
-    return found === undefined ? key : format(found, values);
+    return found === undefined ? key : values ? formatMessage(found, values, locale) : found;
   };
   const terr = (key: string, values?: Values): string => t(`Errors.${key}`, values);
   const tl = (key: string | undefined, fallback: string): string => (key ? lookup(locale, key) ?? fallback : fallback);

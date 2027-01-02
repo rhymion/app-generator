@@ -38,3 +38,22 @@ export function topLevelOf(nodes: NavNode[], slug: string): string | null {
   }
   return null;
 }
+
+function containsEntity(node: NavNode, entity: string): boolean {
+  return node.kind === 'link' ? node.entity === entity : node.children.some((child) => containsEntity(child, entity));
+}
+
+/**
+ * The key of the footer tab the screen at `pathname` belongs to, or null: `home`, `search`, the top-level
+ * group of a section, or the tab that holds the entity. Read from the path, so the back action, a link
+ * and a reload all light the right tab.
+ */
+export function activeTabKey(tabs: NavNode[], pathname: string): string | null {
+  const [screen, name] = pathname.split('/').filter(Boolean);
+  if (screen === undefined) return 'home';
+  if (screen === 'search') return 'search';
+  if (name === undefined) return null;
+  if (screen === 'section') return topLevelOf(tabs, name);
+  if (screen === 'entity') return tabs.find((tab) => containsEntity(tab, name))?.key ?? null;
+  return null;
+}

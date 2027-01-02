@@ -10,7 +10,8 @@ vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
 
-import RecordSection, { hiddenCount } from './RecordSection';
+import { hiddenCount } from '@/lib/home/visible';
+import RecordSection from './RecordSection';
 import ProfileSection from './ProfileSection';
 import type { SectionEntity } from '@/lib/home/sections';
 

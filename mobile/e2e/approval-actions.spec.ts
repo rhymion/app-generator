@@ -33,6 +33,24 @@ function captureActions(page: Page) {
   return calls;
 }
 
+test.describe('Approval sections on the home screen', () => {
+  test('a later stage that is not yet actionable and a request for another role are not in the inbox', async ({ page }) => {
+    await login(page);
+    const inbox = page.getByTestId('home-section-approval_inbox');
+    await expect(inbox).toBeVisible();
+    await expect(inbox.getByTestId('home-row-mobile_request-req-staged')).toHaveCount(0);
+    await expect(inbox.getByTestId('home-row-mobile_request-req-stranger')).toHaveCount(0);
+  });
+
+  test('a request waiting for the user opens from the inbox', async ({ page }) => {
+    // Listed before the tests that decide it; the sections are cached for 30 seconds at most.
+    await login(page);
+    await page.getByTestId('home-section-approval_inbox').getByTestId('home-row-mobile_request-req-approve').click();
+    await expect(page.getByTestId('view-mobile_request')).toBeVisible();
+    await expect(page.getByTestId('approval-section')).toBeVisible();
+  });
+});
+
 test.describe('Approval section on the detail screen', () => {
   test('a request for another role offers this user no action, and the record stays editable', async ({ page }) => {
     await openRecord(page, 'req-stranger');

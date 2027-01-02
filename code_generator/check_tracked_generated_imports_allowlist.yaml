@@ -64,6 +64,10 @@ exemptions:
     targets:
       - components/home/lists.tsx
     reason: The top page's record section renders the generated per-entity list registry (type only), which exists only in generated apps.
+  - path: app/api/mobile/home/route.ts
+    targets:
+      - lib/home/catalog.ts
+    reason: The mobile home route serves the generated x-home sections (Issue #1617); its unit test mocks the catalog.
   - path: app/[locale]/page.tsx
     targets:
       - lib/home/catalog.ts

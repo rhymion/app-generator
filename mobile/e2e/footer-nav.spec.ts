@@ -2,19 +2,20 @@ import { expect, test } from '@playwright/test';
 import { login } from './helpers';
 
 // The default schema declares one top-level group ("administration", the
-// settings icon) holding the administration entities, plus the fixed search
-// tab that is present whenever the app generates a search route.
+// settings icon) holding the administration entities, between the fixed Home tab
+// and the fixed search tab that is present whenever the app generates a search route.
 
 test.describe('Footer navigation', () => {
-  test('the footer shows the schema-driven group tab and the fixed search tab, icon first', async ({ page }) => {
+  test('the footer shows the Home tab, the schema-driven group tab and the fixed search tab, icon first', async ({ page }) => {
     await login(page);
     const bar = page.getByTestId('footer-bar');
     const tabs = bar.locator('[data-testid^="footer-tab-"]');
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(0)).toHaveAttribute('data-testid', 'footer-tab-administration');
-    await expect(tabs.nth(1)).toHaveAttribute('data-testid', 'footer-tab-search');
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.nth(0)).toHaveAttribute('data-testid', 'footer-tab-home');
+    await expect(tabs.nth(1)).toHaveAttribute('data-testid', 'footer-tab-administration');
+    await expect(tabs.nth(2)).toHaveAttribute('data-testid', 'footer-tab-search');
     // Icon first: the tab's first child is the icon-font glyph, drawn above the small label.
-    const [icon, label] = await tabs.nth(0).locator('> div').all();
+    const [icon, label] = await tabs.nth(1).locator('> div').all();
     await expect(icon).toHaveCSS('font-family', /material/i);
     await expect(label).toHaveText('Administration');
     const iconBox = await icon.boundingBox();
@@ -24,7 +25,7 @@ test.describe('Footer navigation', () => {
   });
 
   test('the footer scrolls horizontally so a tab past the visible width stays reachable', async ({ page }) => {
-    // Two 76px tabs do not fit in 120px; the second can only be reached by scrolling.
+    // Three 76px tabs do not fit in 120px; the last can only be reached by scrolling.
     await page.setViewportSize({ width: 120, height: 700 });
     await login(page);
     const scroller = page.getByTestId('footer-bar').locator('div').filter({ has: page.getByTestId('footer-tab-search') }).first();

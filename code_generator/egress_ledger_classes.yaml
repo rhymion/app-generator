@@ -94,6 +94,9 @@ routes:
   app/api/mobile/auth/sessions/[id]/route.ts:
     classes: []
     data: Status only.
+  app/api/mobile/home/route.ts:
+    classes: [business, personal]
+    data: The caller's own home sections - their name, roles and organizations, and the records the sections list, within the caller's read permissions.
   app/api/mobile/nav/route.ts:
     classes: []
     data: Navigation structure of the app; no record data.

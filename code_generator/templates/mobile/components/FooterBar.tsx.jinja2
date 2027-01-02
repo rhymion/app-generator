@@ -1,37 +1,37 @@
-import { useState } from 'react';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavIcon } from '@/components/NavIcon';
-import { SEARCH_TAB } from '@/lib/nav';
-import type { NavNode, SearchTab } from '@/lib/nav';
+import { HOME_TAB, SEARCH_TAB } from '@/lib/nav';
+import type { FixedTab, NavNode } from '@/lib/nav';
 import { useLocale } from '@/lib/locale';
 import { useNav } from '@/lib/nav-context';
+import { activeTabKey } from '@/lib/nav-tree';
 
-type Tab = NavNode | SearchTab;
+type Tab = NavNode | FixedTab;
 
 function tabId(tab: Tab): string {
   if (tab.kind === 'group') return tab.slug;
   if (tab.kind === 'link') return tab.entity;
-  return 'search';
+  return tab.kind;
 }
 
 function hrefOf(tab: Tab): string {
   if (tab.kind === 'group') return `/section/${tab.slug}`;
   if (tab.kind === 'link') return `/entity/${tab.entity}`;
-  return '/search';
+  return tab.kind === 'home' ? '/' : '/search';
 }
 
 /**
- * Footer tab bar: icon first, small label below. The bar scrolls
+ * Footer tab bar: Home first, then the schema's tabs, then Search; icon first, small label below. The bar scrolls
  * horizontally, so every tab stays reachable however many there are.
  */
 export function FooterBar() {
   const { tabs, failed } = useNav();
   const { labelOf } = useLocale();
   const insets = useSafeAreaInsets();
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const allTabs: Tab[] = SEARCH_TAB ? [...tabs, SEARCH_TAB] : tabs;
+  const activeKey = activeTabKey(tabs, usePathname());
+  const allTabs: Tab[] = [HOME_TAB, ...tabs, ...(SEARCH_TAB ? [SEARCH_TAB] : [])];
 
   return (
     <View style={[styles.bar, { paddingBottom: insets.bottom }]} testID="footer-bar">
@@ -51,11 +51,9 @@ export function FooterBar() {
               testID={`footer-tab-${tabId(tab)}`}
               accessibilityRole="button"
               accessibilityLabel={labelOf(tab)}
+              aria-selected={active}
               style={[styles.tab, active ? styles.tabActive : null]}
-              onPress={() => {
-                setActiveKey(tab.key);
-                router.navigate(hrefOf(tab) as never);
-              }}
+              onPress={() => router.navigate(hrefOf(tab) as never)}
             >
               <NavIcon icon={tab.icon} color={active ? '#2563eb' : '#374151'} />
               <Text numberOfLines={1} style={[styles.label, active ? styles.labelActive : null]}>

@@ -1,0 +1,59 @@
+// Fills the ICU messages of messages/<locale>.json: `{name}` arguments and `{count, plural, ...}`.
+// Pure TypeScript (no React, no react-native), so it runs under Node in the generator's unit tests.
+
+export type MessageValues = Record<string, string | number>;
+
+/** The index of the brace that closes the one at `open`, or -1. */
+function closingBrace(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function pluralCategory(count: number, locale: string): string {
+  // Hermes does not have Intl.PluralRules on every platform.
+  if (typeof Intl !== 'undefined' && typeof Intl.PluralRules === 'function') return new Intl.PluralRules(locale).select(count);
+  return count === 1 ? 'one' : 'other';
+}
+
+/** The text of the `plural` branch for `count`: `=N` first, then the locale's category, then `other`. */
+function pluralBranch(source: string, count: number, locale: string): string | undefined {
+  const branches: Record<string, string> = {};
+  let at = 0;
+  while (at < source.length) {
+    const open = source.indexOf('{', at);
+    const close = open < 0 ? -1 : closingBrace(source, open);
+    if (close < 0) break;
+    branches[source.slice(at, open).trim()] = source.slice(open + 1, close);
+    at = close + 1;
+  }
+  const branch = branches[`=${count}`] ?? branches[pluralCategory(count, locale)] ?? branches.other;
+  return branch?.replace(/#/g, String(count));
+}
+
+/** `template` with its arguments filled in; an argument without a value stays as it is written. */
+export function formatMessage(template: string, values: MessageValues, locale: string): string {
+  let out = '';
+  let at = 0;
+  while (at < template.length) {
+    const open = template.indexOf('{', at);
+    const close = open < 0 ? -1 : closingBrace(template, open);
+    if (close < 0) return out + template.slice(at);
+    out += template.slice(at, open);
+    const argument = template.slice(open + 1, close);
+    const plural = /^\s*(\w+)\s*,\s*plural\s*,/.exec(argument);
+    const name = plural ? plural[1] : argument.trim();
+    const branch = plural && name in values ? pluralBranch(argument.slice(plural[0].length), Number(values[name]), locale) : undefined;
+    if (branch !== undefined) out += formatMessage(branch, values, locale);
+    else if (!plural && name in values) out += String(values[name]);
+    else out += template.slice(open, close + 1);
+    at = close + 1;
+  }
+  return out;
+}

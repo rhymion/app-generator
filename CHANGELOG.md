@@ -6,6 +6,8 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The mobile home screen shows the user's sections** (Issue #1617), the ones `x-home` declares, and a fixed Home tab in the footer leads back to
+  it. See `docs/knowledge/mobile-app.md` ("Home screen").
 - **The mobile detail, edit and new screens are headed with the entity name** (Issue #1616).
 
 ### Fixed

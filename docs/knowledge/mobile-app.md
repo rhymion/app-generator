@@ -53,7 +53,8 @@ embeds in `mobile/lib/nav.ts`. It mirrors `lib/nav-tree.ts` `buildRootTree`.
 
 | Desktop sidebar | Mobile |
 |---|---|
-| Flat (ungrouped) entity links, in order | One footer tab each, first |
+| Home link | The fixed **Home** tab, first |
+| Flat (ungrouped) entity links, in order | One footer tab each, after Home |
 | Top-level groups, sorted by `order` | One footer tab each, after the flat tabs |
 | A group's sub-groups and entity links | Rows on the main screen after tapping the group's tab |
 | Nested group (up to `MAX_NAV_DEPTH`, 8) | One more pushed screen per level; the same screen serves every depth |
@@ -63,7 +64,10 @@ embeds in `mobile/lib/nav.ts`. It mirrors `lib/nav-tree.ts` `buildRootTree`.
 Footer tabs show the icon with a small label below. The bar scrolls horizontally, so every tab stays
 reachable however many there are; none is dropped or truncated. A fixed **Search** tab is appended after
 the schema-driven tabs when the app generates a search route (`app/api/search`); it is not tied to any
-entity's `x-nav`.
+entity's `x-nav`. The fixed **Home** tab (`HOME_TAB`) comes first and is there even when the menu could not be loaded.
+
+The highlighted tab is read from the current path (`activeTabKey()` in `lib/nav-tree.ts`), not remembered from the last press, so
+it is right after the back action, a link to a record and a reload: a record's screens light the tab that holds its entity.
 
 The Search screen calls `GET /api/search`. A result opens the record's detail screen (`/entity/<name>/<id>`)
 when the entity has one, the entity's list when it has screens but no detail screen, and nothing when it has
@@ -96,11 +100,26 @@ without an icon uses `folder`. Both defaults are constants in `mobile_nav.py`
 ### Labels and language
 
 Labels come from the same derivation as the sidebar (`to_title_case` of the entity or group name) and,
-per locale, from `messages/<locale>.json` (`Nav.groups.<slug>`, `Nav.<camelCaseEntity>`). The fixed Search tab
-reads `Nav.search` when a project defines it, else `Common.search`, the word every locale file has. The language
+per locale, from `messages/<locale>.json` (`Nav.groups.<slug>`, `Nav.<camelCaseEntity>`). The fixed Home tab
+reads `Nav.home`; the fixed Search tab reads `Nav.search` when a project defines it, else `Common.search`, the word every locale file has. The language
 button in the header cycles through the locales found in `messages/`; the choice is stored on the device.
 The entity screens follow the same choice for entity and field names (see
 [Field and entity names](#field-and-entity-names)).
+
+## Home screen
+
+`/` shows the signed-in user the sections `x-home` declares, in order, like the Web top page ([home-page.md](home-page.md)).
+`GET /api/mobile/home` decides what they hold; the screen reads it again each time it is opened.
+
+- **Profile:** the user's roles and organizations, each a link to its detail screen.
+- **Record sections:** the entities with records, each with its list screen's columns (`columns` in `lib/entity-registry.ts`). A row
+  opens the record's detail screen, or the entity's list when it has no detail screen. A section longer than the page size shows
+  `10 / 45` behind the entity name. An entity without native screens is named and marked "Not available in the app".
+- Records the user cannot read are only counted (`Home.hiddenRecords`).
+- The saved page size and period apply. They are changed on the Web only.
+
+All text comes from the `Home` messages. `lib/message-format.ts` fills in `{name}` arguments and `{count, plural, ...}`; other ICU
+forms (`select`, dates) are not supported in the app and stay as written.
 
 ## Header
 
@@ -760,8 +779,8 @@ schema's tabs and the entity specs need the fixture entities:
 
 | Mode | Schema of the copy | Specs | Tests |
 |------|--------------------|-------|-------|
-| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 117 |
-| `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header` (5 specs) | 17 |
+| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 119 |
+| `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header`, `home`, `network-failure`, `search` (8 specs) | 28 |
 | `scheduled` | default plus `code_generator/tests/fixtures/scheduled_task_e2e_gate/`, the test user holds the `ScheduledTaskRunner` role | `scheduled-task` (1 spec) | 6 |
 
 ```bash
@@ -823,7 +842,7 @@ headers), so the browser blocks the sign-in request and the navigation lookup.
 
 When the server cannot be reached (server down, device offline, or a request the browser blocked), the sign-in screen
 shows "Could not reach the server" instead of an error screen. When only the navigation lookup (`GET /api/mobile/nav`)
-fails, the footer shows only the fixed Search tab plus a notice that the menu could not be loaded (`nav-load-failed`).
+fails, the footer shows only the fixed Home and Search tabs plus a notice that the menu could not be loaded (`nav-load-failed`).
 The footer stays fail-closed in that case: the notice explains the empty footer, it does not reveal anything. An empty
 footer with that notice is a connection problem, not missing permissions. `mobile/e2e/network-failure.spec.ts` covers
 these screens.
@@ -901,6 +920,8 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
 - `mobile/scripts/real-browser-verify.js` is the reusable real-browser check. It selects a preset with
   `FLOW_TYPE` (`assert`, `drill`); a new need adds a preset instead of a new script. Never launch
   Chromium with `--disable-web-security` — it hides the CORS-class gaps this check exists to catch.
+- `mobile/e2e/home.spec.ts` (default schema) covers the home screen (the real route, records, an entity without screens, unreadable
+  records, the language, a failed request) and the Home tab with its highlight; `approval-actions.spec.ts` covers the approval inbox there.
 - `mobile/e2e/audit-log.spec.ts` (default schema) covers the Audit Log link under Administration, the real
   list route answering 200 to the mobile access token, paging with the newest-first sort, the detail with its metadata and no edit or delete action,
   a missing entry, a link hidden by the nav route and a refused request.
@@ -912,7 +933,7 @@ does for the other end-to-end fixtures, and signs in as the seeded administrator
   descriptions, the *Create new* wiring and the checkout flow, the attachment upload helpers and the two attachment
   routes, that the screens and pickers call the shared modules and the options route, the REST client
   and the React version the shared hooks need.
-- `cypress/e2e/api/mobile_auth.cy.ts`, `mobile_nav.cy.ts` and `mobile_permissions.cy.ts` cover the REST routes.
+- `cypress/e2e/api/mobile_auth.cy.ts`, `mobile_nav.cy.ts`, `mobile_home.cy.ts` and `mobile_permissions.cy.ts` cover the REST routes.
 
 The suite runs the web bundle, not native rendering, so native-only behavior (secure storage prompts,
 the biometric lock, native icon fonts) is not exercised by it. `npm run test:e2e:mobile:pw` is a path-triggered
@@ -1019,6 +1040,7 @@ although the app does not import them. Raise the three together: each `react-nat
   fields, the attachments of an `attachable` bridge, the approval section, the comment thread with its comment box and
   mentions, creating the referenced record in place, payment checkout and the insertion points for
   [hand-written components](#hand-written-components): child grids (an `x-bridge` child is one).
+- Changing the home screen's display settings (page size and period); the saved ones apply.
 - Submitting a record for approval (the "(re)submit" button). Resubmitting is a Server Action
   (`submit_for_approval.ts`) with no REST route, so the app has nothing to call.
 - The paid / waiting status of an `x-payment` record (no REST route exposes it).

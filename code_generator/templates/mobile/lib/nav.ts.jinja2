@@ -32,8 +32,9 @@ export type GroupNode = {
 
 export type NavNode = LinkNode | GroupNode;
 
-export type SearchTab = {
-  kind: 'search';
+/** A fixed tab, not part of the schema's navigation. */
+export type FixedTab = {
+  kind: 'home' | 'search';
   key: string;
   label: string;
   labels: Record<string, string>;
@@ -46,8 +47,11 @@ export const APP_TITLE: string = Constants.expoConfig?.name || {{ app_title_json
 /** Footer tabs: the desktop sidebar's root level, in the same order. */
 export const NAV_TABS: NavNode[] = {{ tabs_json }};
 
+/** Fixed leading tab: the home screen. */
+export const HOME_TAB: FixedTab = {{ home_tab_json }};
+
 /** Fixed trailing tab, present only when the app generates a search route. */
-export const SEARCH_TAB: SearchTab | null = {{ search_tab_json }};
+export const SEARCH_TAB: FixedTab | null = {{ search_tab_json }};
 
 /** Locales that carry navigation labels; the first is the default. */
 export const NAV_LOCALES: string[] = {{ locales_json }};
