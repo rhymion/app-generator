@@ -80,7 +80,7 @@ type Props = {
  */
 export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
   const isEdit = Boolean(id);
-  const { t, terr, tmsg } = useMessages();
+  const { t, tl, terr, tmsg } = useMessages();
   // Field labels in the current language; the English titles where the dictionary has no word.
   const FIELDS = useLocalizedFields(BASE_FIELDS);
   const [values, setValues] = useState<Record<string, FieldValueState>>(() =>
@@ -283,6 +283,9 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
 
   return (
     <ScrollView style={styles.container} testID={isEdit ? 'form-edit-{{ name }}' : 'form-new-{{ name }}'}>
+      <Text style={styles.title} accessibilityRole="header" testID="form-title">
+        {t(isEdit ? 'Common.editEntity' : 'Common.addEntity', { entity: tl({{ title_key | tojson }}, {{ title | tojson }}) })}
+      </Text>
       {FIELDS.map((spec) => {% if custom_fields | selectattr('custom.upsert') | list %}CUSTOM_UPSERT[spec.key] ? createElement(CUSTOM_UPSERT[spec.key], {
         key: spec.key,
         value: values[spec.key] as string | boolean,
@@ -336,6 +339,7 @@ export function {{ pascal }}FormUpsert({ id, onCreated, onCancel }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
+  title: { fontSize: 20, fontWeight: '600', marginBottom: 12 },
   error: { color: '#b91c1c', marginVertical: 8 },
   actions: { flexDirection: 'row', gap: 12, marginTop: 8, marginBottom: 24 },
   primary: { backgroundColor: '#2563eb', borderRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },

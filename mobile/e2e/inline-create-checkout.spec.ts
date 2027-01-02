@@ -22,6 +22,8 @@ test.describe('Create the referenced record in place (x-create-inline)', () => {
     await page.getByTestId('picker-create-mobile_category_id').click();
     const modal = page.getByTestId(CREATE_MODAL);
     await expect(modal.getByTestId('form-new-mobile_category')).toBeVisible();
+    // The modal covers the hosting form, so its own heading is the only one on screen.
+    await expect(modal.getByTestId('form-title')).toHaveText('Add Mobile Category');
     await modal.getByTestId('field-name').fill('Fresh Category');
     await modal.getByTestId('form-save').click();
     await expect(page.getByTestId(CREATE_MODAL)).toHaveCount(0);

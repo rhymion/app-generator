@@ -607,7 +607,9 @@ Field labels and entity names come from the same dictionary words the Web screen
 `generators_i18n._collect_field_keys` writes the keys) next to its English `label`, and the entity carries
 `EntityLabel.<camelCase>`. The screens resolve them through `mobile/lib/messages.ts`: `useLocalizedFields()` gives the
 list, detail and form screens (and the split section) their field specs with each label in the current language,
-child-row fields included, and `tl(key, fallback)` gives the entity name on the list title and the delete confirmation.
+child-row fields included, and `tl(key, fallback)` gives the entity name on the list title, the delete confirmation and the headings:
+the detail screen (`view-title`, the entity name) and the form (`form-title`, `Common.addEntity` or `Common.editEntity`). A form opened by
+`x-create-inline` keeps its heading, because its modal covers the hosting form.
 A word the dictionary does not have falls back to the English title. `generate-code` bundles exactly the `Fields` and
 `EntityLabel` words the screens use (`mobile_label_keys()` in `generate.py`); for a fixture or a new entity the
 non-English files hold the English placeholder until someone translates it (the build log lists those keys). Option
@@ -758,7 +760,7 @@ schema's tabs and the entity specs need the fixture entities:
 
 | Mode | Schema of the copy | Specs | Tests |
 |------|--------------------|-------|-------|
-| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 116 |
+| `fixture` | default plus `code_generator/tests/fixtures/mobile_entity_e2e_gate/` | `entity-crud`, `relation-pickers`, `list-capabilities`, `inline-create-checkout`, `comments`, `approval-actions`, `split-action`, `reservation`, `attachments`, `child-rows`, `entity-select`, `bridge-attachments`, `custom-components`, `url-fields` (14 specs) | 117 |
 | `default` | default, unmodified | `audit-log`, `auth`, `drill-down`, `footer-nav`, `header` (5 specs) | 17 |
 | `scheduled` | default plus `code_generator/tests/fixtures/scheduled_task_e2e_gate/`, the test user holds the `ScheduledTaskRunner` role | `scheduled-task` (1 spec) | 6 |
 

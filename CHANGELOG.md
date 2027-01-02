@@ -5,6 +5,9 @@ and this project adheres to Semantic Versioning (https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **The mobile detail, edit and new screens are headed with the entity name** (Issue #1616).
+
 ### Fixed
 - **The iOS build of the mobile app no longer fails in `react-native-worklets`** (Issue #1614): the template pins it, `react-native-reanimated` and
   `react-native-gesture-handler` at the versions Expo 58 expects, and `npm run check:mobile-dependencies` also checks packages installed only

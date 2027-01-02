@@ -7,7 +7,7 @@ import { formatAuditTimestamp } from '@/components/audit_log/format';
 
 /** Read-only detail of one audit entry (GET /api/audit_log/<id>). */
 export function AuditLogView({ id }: { id: string }) {
-  const { t } = useMessages();
+  const { t, tl } = useMessages();
   const [record, setRecord] = useState<AuditLogEntry | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
 
@@ -42,6 +42,7 @@ export function AuditLogView({ id }: { id: string }) {
       <Pressable onPress={() => router.replace('/entity/audit_log' as never)} testID="view-back" style={styles.back}>
         <Text style={styles.link}>{t('Common.goBack')}</Text>
       </Pressable>
+      <Text style={styles.title} accessibilityRole="header" testID="view-title">{tl('EntityLabel.auditLog', 'Audit Log')}</Text>
       {fields.map((field) => (
         <View key={field.key} style={styles.field}>
           <Text style={styles.label}>{field.label}</Text>
@@ -60,7 +61,8 @@ export function AuditLogView({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
-  back: { marginBottom: 12 },
+  back: { marginBottom: 8 },
+  title: { fontSize: 20, fontWeight: '600', marginBottom: 12 },
   link: { color: '#2563eb' },
   field: { marginBottom: 14, gap: 2 },
   label: { fontSize: 13, fontWeight: '600', color: '#374151' },

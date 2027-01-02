@@ -47,6 +47,19 @@ test.describe('Native entity screens: create, edit, delete, list', () => {
     expect(requested).toEqual(['0', '1']);
   });
 
+  test('the new, detail and edit screens are headed with the entity name', async ({ page }) => {
+    await openList(page, 'mobile_note');
+    await page.getByTestId('list-new').click();
+    await expect(page.getByTestId('form-title')).toHaveText('Add Mobile Note');
+    await page.getByTestId('form-cancel').click();
+    await createNote(page, 'Headed');
+    await expect(page.getByTestId('view-title')).toHaveText('Mobile Note');
+    await page.getByTestId('view-edit').click();
+    await expect(page.getByTestId('form-title')).toHaveText('Edit Mobile Note');
+    await page.getByTestId('header-locale').click();
+    await expect(page.getByTestId('form-title')).toHaveText('Mobile Noteを編集');
+  });
+
   test('creating a record shows it on the detail screen and in the list', async ({ page }) => {
     await openList(page, 'mobile_note');
     await createNote(page, 'Created from the phone');
