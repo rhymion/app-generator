@@ -994,11 +994,19 @@ undecided. See [dependency-and-resource-controls.md](dependency-and-resource-con
 React Native, Expo and the native modules work only as one tested set; Expo publishes which versions belong together. Issue #1603 showed
 what happens otherwise: `react-native` was fixed at 0.88.0 while `~` ranges let the Expo packages move on, and every iOS build crashed at
 start. The generator pins **exact** versions in `templates/mobile/package.json.jinja2` (Expo SDK 58: React 19.3, React Native 0.88.2,
-`expo-router` 58.1), so nothing moves by itself. `code_generator/tests/test_mobile_dependency_versions.py` refuses a range.
+`expo-router` 58.1), so no listed package moves by itself. `code_generator/tests/test_mobile_dependency_versions.py` refuses a range.
 
-- **Check:** `npm run check:mobile-dependencies` generates `mobile/` in a temporary copy and runs `npx expo install --check`, which asks
-  Expo for the current set. `.github/workflows/mobile-dependencies.yml` does the same every week, and on a pull request that changes
-  the versions. A failure means that Expo has published newer matching versions, or that one package does not fit.
+**Native packages that arrive as peer dependencies must be listed too.** `expo-router` and its dependencies name
+`react-native-gesture-handler`, `react-native-reanimated` and `react-native-worklets` as peers with open ranges, so npm installed the
+newest ones, and the iOS build failed on a `react-native-worklets` that Expo 58 does not support (Issue #1614). The template lists them
+although the app does not import them. Raise the three together: each `react-native-reanimated` accepts one minor version of
+`react-native-worklets`.
+
+- **Check:** `npm run check:mobile-dependencies` installs the template's packages in a temporary folder and runs `npx expo install --check`, which asks
+  Expo for the current set but reads only the packages the template lists. `scripts/check_mobile_installed_versions.py` then compares
+  every installed package with `node_modules/expo/bundledNativeModules.json`, so a package that is only a peer is reported too. `.github/workflows/mobile-dependencies.yml` does the same every week, and on a pull request that changes
+  the versions. A failure means that Expo has published newer matching versions, or that one package does not fit. If the second
+  check names a package that the template does not list, add it with the version Expo expects.
 - **Raise:** run `npx expo install --fix` in a generated `mobile/`, copy the versions of all packages into the template, run the check
   again, and build the app for iOS and Android. Never raise one package alone.
 - `@playwright/test` is not part of the SDK and is pinned separately.

@@ -141,7 +141,8 @@ ruleset in the same change. Read the current list with
 ## Mobile package versions workflow
 
 `.github/workflows/mobile-dependencies.yml` runs weekly, on demand and on a pull request that touches the mobile package template. It
-generates `mobile/` and asks Expo whether the pinned versions belong together (`npm run check:mobile-dependencies`). It is path-filtered,
+generates `mobile/` and asks Expo whether the pinned versions belong together, and compares every installed package, peers included, with
+Expo's list (`npm run check:mobile-dependencies`). It is path-filtered,
 so it must stay out of the required checks. See `mobile-app.md` ("Package versions").
 
 ## Dynamic Scans workflow

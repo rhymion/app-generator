@@ -3,6 +3,13 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog (https://keepachangelog.com/),
 and this project adheres to Semantic Versioning (https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **The iOS build of the mobile app no longer fails in `react-native-worklets`** (Issue #1614): the template pins it, `react-native-reanimated` and
+  `react-native-gesture-handler` at the versions Expo 58 expects, and `npm run check:mobile-dependencies` also checks packages installed only
+  as peers. Not confirmed with a device build. **Action:** run `generate-code`, then `npm install` in `mobile/`.
+
 ## [9.2.0] - 2027-01-01
 Regenerate after upgrading. No migration is required, and a schema change only when `generate-code` stops at an
 entity that is not isolated by organization (see Security). On GCP, AWS and Azure the next deployment can create a
